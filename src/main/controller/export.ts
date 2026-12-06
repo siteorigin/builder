@@ -67,7 +67,7 @@ import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from '../pr
 import { readIfExists, sha, toJson } from '../project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner, deliveredEntries, entryRoute, findEntry, isDraftEntry } from '@shared/collections';
-import { buildProject, serveBuiltServer, type BuildOutcome } from '../runtime/manager';
+import { EXTERNAL_TOOLS_UNSET, buildProject, copyServed, serveBuiltServer, type BuildOutcome } from '../runtime/manager';
 import { type BuildTools, KeptTools } from '../runtime/stage';
 import { placeTools, toolsLocation } from '../runtime/project-tools';
 import { linkTools } from '../runtime/tools-view';
@@ -1617,6 +1617,9 @@ export class ExportCoordinator {
       // what the build writes lands in the copy all the same, and is served by it until the staging folder goes.
       if (placement.placement === 'external') {
         this.stagingTools.set(staging, placeTools(project, placement.root));
+        // Those of the lock the copy holds: a project moved onto another install since it was copied (its lock edited
+        // outside the app) is not built with tools that are not the copy's.
+        if (!(await copyServed(project))) throw new Error(EXTERNAL_TOOLS_UNSET);
         await timed('export.linkTools', () => linkTools(toolsLocation(project)))();
         tools = { keep: async () => undefined };
       } else tools = await timed('export.copyTools', () => (this.keptTools ??= new KeptTools(join(this.stagingRoot(), 'tools'))).take(s.dir, project, s.settleMs))();

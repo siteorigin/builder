@@ -130,6 +130,22 @@ export async function toolsViewCurrent(tools: ToolsLocation): Promise<boolean> {
   }
 }
 
+/**
+ * Whether the folder `view` holds nothing but links (and, in a scope's folder, links), beside what tools write there
+ * (`.vite-temp`, `$app`): a view of an install kept elsewhere, or an empty folder, never packages of the project's own.
+ */
+export async function isToolsView(view: string): Promise<boolean> {
+  const entries = await fs.readdir(view, { withFileTypes: true }).catch(() => null);
+  if (!entries) return false;
+  for (const entry of entries) {
+    if (ownName(entry.name) || entry.isSymbolicLink()) continue;
+    if (!entry.isDirectory() || !entry.name.startsWith('@')) return false;
+    const inside = await fs.readdir(join(view, entry.name), { withFileTypes: true }).catch(() => null);
+    if (!inside || inside.some((child) => !ownName(child.name) && !child.isSymbolicLink())) return false;
+  }
+  return true;
+}
+
 /** Where `dir` really is, links resolved; as written when it cannot be read. */
 const realFolder = (dir: string) => {
   try {

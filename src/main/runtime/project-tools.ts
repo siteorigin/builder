@@ -86,6 +86,13 @@ export function placeTools(dir: string, root: string): () => void {
   };
 }
 
+/** Whether a project, or a private copy of one, is served by the install at `root` now (placeTools). */
+export function toolsInUse(root: string): boolean {
+  const at = placeKey(root);
+  for (const entries of placed.values()) if (entries.some((e) => placeKey(e.root) === at)) return true;
+  return false;
+}
+
 /** Where `project`'s website tools are. Reads nothing, so every path may ask it. */
 export function toolsLocation(project: string): ToolsLocation {
   const view = join(project, 'node_modules');

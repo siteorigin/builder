@@ -6836,14 +6836,18 @@ function createScenario(name: 'create' | 'createAgain', after: 'launch' | 'creat
       const deps = after('create.dependencies');
       m.span(`${name}.dependencies`, deps);
       const within = (n: string) => trace.all(n, inProc('main'), startOf(deps) ?? Infinity, deps?.t ?? -Infinity);
-      m.span(`${name}.tools.seedCache`, m.need('tools.seedCache', within('tools.seedCache')[0]));
-      const checks = within('tools.check');
-      if (!checks.length) m.need('tools.check', undefined);
-      else m.ms(`${name}.tools.check`, checks.reduce((n, r) => n + (r.ms ?? NaN), 0));
+      // A project whose lock's install is in the shared store already (#3826; `createAgain` from the starter) is linked
+      // to it with no npm at all: then none of npm's steps, nor a marker, are there to measure.
       const npm = within('tools.npm');
-      if (!npm.length) m.need('tools.npm', undefined);
-      else m.ms(`${name}.tools.npm`, npm.reduce((n, r) => n + (r.ms ?? NaN), 0));
-      m.span(`${name}.tools.marker`, m.need('tools.marker', within('tools.marker')[0]));
+      if (npm.length) {
+        m.span(`${name}.tools.seedCache`, m.need('tools.seedCache', within('tools.seedCache')[0]));
+        const checks = within('tools.check');
+        if (!checks.length) m.need('tools.check', undefined);
+        else m.ms(`${name}.tools.check`, checks.reduce((n, r) => n + (r.ms ?? NaN), 0));
+        m.ms(`${name}.tools.npm`, npm.reduce((n, r) => n + (r.ms ?? NaN), 0));
+        const marker = within('tools.marker')[0];
+        if (marker) m.span(`${name}.tools.marker`, marker);
+      }
       m.span(`${name}.makeWay`, inside('create.makeWay'));
       m.span(`${name}.attach`, inside('controller.attach'));
       m.span(`${name}.startRuntime`, after('controller.startRuntime'));

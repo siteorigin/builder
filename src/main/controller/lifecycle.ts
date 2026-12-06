@@ -41,7 +41,7 @@ import { PUBLISHED_FILE } from '@shared/published';
 import type { FolderWatch } from '../folder-watch';
 import { bundledSampleBuild, importSamples, type SampleCache } from '../project/starter-samples';
 import { cloudFiles, downloadCloudOnly, removeConflictCopies } from '../runtime/cloud-files';
-import { DevServer, dependenciesReady, nativeCheckStuck, prepareDependencies, previewOutputReady, resolvePackageFiles, stageDependencies, starterTools, unmarkTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from '../runtime/manager';
+import { DevServer, dependenciesReady, nativeCheckStuck, prepareDependencies, prepareSharedTools, previewOutputReady, resolvePackageFiles, retireStoreTools, stageDependencies, starterTools, unmarkTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from '../runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from '../runtime/packages';
 import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools, seededHostToolsLock } from '../runtime/host-tools';
 import { declaredTestScript, VITEST, withVitestScript } from '../runtime/project-tests';
@@ -2261,10 +2261,7 @@ export class ProjectLifecycle {
    * project's install staged beside it (`held.created`, #3830) is moved in (or, when it cannot be, run here) and taken.
    */
   private async setUpTools(session: ProjectSession, unservableHere: string | null, signal?: AbortSignal, held?: { created: ProjectLifecycle['createdTools'] }): Promise<{ ok: true } | { ok: false; error?: unknown }> {
-    if (session.readOnly) {
-      this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });
-      return { ok: false };
-    }
+    if (session.readOnly) return this.setUpSharedTools(session, signal);
     // The lock is read again first: a takeover the heartbeat has not seen yet must not get an install.
     if (!(await session.stillOwner()) || this.context.session !== session) return { ok: false };
     this.status({ state: 'preparing', message: 'Setting up website tools…' });
@@ -2319,6 +2316,38 @@ export class ProjectLifecycle {
       return { ok: false, error: new Error(TRUST_CHANGED) };
     }
     return { ok: true };
+  }
+
+  /**
+   * Set up the website tools of a project open read-only (setUpTools), whose preview runs from a private copy: the
+   * shared store's install for its package files, installed there once when it is not, nothing written into the
+   * project. A project the store does not serve has tools of its own, which only a writable session sets up.
+   */
+  private async setUpSharedTools(session: ProjectSession, signal?: AbortSignal): Promise<{ ok: true } | { ok: false; error?: unknown }> {
+    const unset = () => this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });
+    if (this.context.session !== session) return { ok: false };
+    const abort = (this.prepareAbort = new AbortController());
+    const stop = () => abort.abort();
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+    const line = (l: string) => {
+      if (this.context.session !== session || abort.signal.aborted || !plainSetupLine(l)) return;
+      this.status({ state: 'preparing', message: l.slice(0, 120) });
+    };
+    try {
+      this.status({ state: 'preparing', message: 'Setting up website tools…' });
+      if (await prepareSharedTools(session.dir, line, abort.signal)) return { ok: true };
+      unset();
+      return { ok: false };
+    } catch (e) {
+      if (abort.signal.aborted) return { ok: false };
+      this.status({ state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
+      return { ok: false, error: e };
+    } finally {
+      if (!abort.signal.aborted) this.toolsLooked.add(session);
+      signal?.removeEventListener('abort', stop);
+      if (this.prepareAbort === abort) this.prepareAbort = null;
+    }
   }
 
   /** startRuntimeWork's checks and start, with the server started early for this opening to take over, if any. */
@@ -3046,8 +3075,12 @@ export class ProjectLifecycle {
         const tools = toolsLocation(s.dir);
         if (tools.owner === 'project') await fs.rm(tools.modules, { recursive: true, force: true });
         // Of tools kept outside the project only its view goes, made again by the setup that follows: its links, never
-        // what they lead to.
-        else await fs.rm(tools.view, { recursive: true, force: true });
+        // what they lead to. The shared store's install for its lock goes too, installed again by that setup, unless
+        // another project, or a copy of one, is served by it now.
+        else {
+          await fs.rm(tools.view, { recursive: true, force: true });
+          await retireStoreTools(s.dir);
+        }
         // Vite's cache is always the project's own, and goes too: what it optimized from the old tools is no use to the new.
         // Only while it really is inside the project (never through a link out of it), and a cache that cannot go stops
         // nothing: the setup that follows is what matters.

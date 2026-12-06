@@ -4,7 +4,7 @@ import { createServer } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, promises as fs, mkdirSync } from 'node:fs';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PUBLIC_NPM_REGISTRY } from '@shared/starter-packages';
 import { fileURLToPath } from 'node:url';
@@ -23,8 +23,9 @@ import { NETWORK_CODES, ToolsDownloadError, cacheCoverage, installedForLock, loc
 import { perf } from '../perf';
 import { cloudFiles, makeLocalFolder, markMadeFolder } from './cloud-files';
 import { nativeStore, shareNatives } from './native-store';
-import { projectTools, toolsLocation, toolsRun, type ToolsLocation } from './project-tools';
-import { linkTools, toolsViewCurrent } from './tools-view';
+import { placeTools, privateInstall, projectTools, toolsIdentity, toolsInUse, toolsLocation, toolsRun, type ToolsLocation, type ToolsPackageFiles } from './project-tools';
+import { isToolsView, linkTools, toolsViewCurrent } from './tools-view';
+import { ToolsStore, type EntryFiles } from './tools-store';
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -113,6 +114,8 @@ const toolsMarker = (dir: string) => join(dir, '.siteorigin', 'cache', 'deps.jso
  * again for want of the marker.
  */
 export async function dependenciesReady(dir: string, opts: { copy?: boolean } = {}): Promise<boolean> {
+  // Served from the store, when it serves the project as its package files are now (placeFromStore).
+  await placeFromStore(dir);
   const tools = toolsLocation(dir);
   // Kept outside the project: never set up by it, so ready while they serve it and its view of them is whole. With
   // `copy`, the tools run for a private copy of the project, which makes a view of its own (createPreviewStage).
@@ -158,14 +161,205 @@ export const EXTERNAL_TOOLS_UNSET = 'The website tools kept for this project out
  * of its own (privateInstall). Reads the install, never writes it.
  */
 async function externalToolsServe(dir: string, tools: ToolsLocation): Promise<boolean> {
-  if (!existsSync(join(tools.modules, '@sveltejs', 'kit', 'package.json'))) return false;
-  const machine = { platform: process.platform, arch: process.arch, libc: npmLibc(npmDir()) };
-  const [project, install] = await Promise.all([projectTools(dir, {}, machine), projectTools(tools.root, {}, machine)]);
-  if (project.private || !project.identity || project.identity.key !== install.identity?.key) return false;
+  const project = await projectTools(dir, {}, thisMachine());
+  if (project.private || !project.identity) return false;
   const read = (name: string) => fs.readFile(join(dir, name), 'utf8').then((t) => object(parsed(t)), () => null);
   const [pkg, shrinkwrap, lock] = await Promise.all([read('package.json'), read('npm-shrinkwrap.json'), read('package-lock.json')]);
   if (!lockAsAsked(pkg, shrinkwrap ?? lock)) return false;
-  return (await notedRecord(tools.root)) !== null && (await installedForLock(npmDir(), tools.root).catch(() => false));
+  return installServes(tools.root, project.identity.key);
+}
+
+/**
+ * Whether the website tools kept outside the project a private copy of it was made from serve the copy (`copy`, placed
+ * on them): those of the lock the copy holds, which a change to the project since the copy was made (an edit outside
+ * the app) may have moved the project itself off.
+ */
+export const copyServed = (copy: string): Promise<boolean> => externalToolsServe(copy, toolsLocation(copy));
+
+/** This computer, as npm picks the packages a lock installs on it. */
+const thisMachine = () => ({ platform: process.platform, arch: process.arch, libc: npmLibc(npmDir()) });
+
+/** The installs found whole in this app (installServes), by folder, with what they were found whole with. */
+const foundWhole = new Map<string, string>();
+
+/**
+ * Whether `root` holds a whole install (installedForLock) the app finished (its note of npm's record) of the lock whose
+ * identity has `key` (toolsIdentity), for this computer. Nothing installs into an install kept outside a project once
+ * it is made, so one found whole is taken as whole again in this app while its lock, its package.json and npm's record
+ * there are still the ones it was found with. Reads the install, never writes it.
+ */
+async function installServes(root: string, key: string): Promise<boolean> {
+  if (!existsSync(join(root, 'node_modules', '@sveltejs', 'kit', 'package.json'))) return false;
+  const pkg = await fs.readFile(join(root, 'package.json'), 'utf8').catch(() => null);
+  if (pkg === null || (await projectTools(root, { 'package.json': pkg }, thisMachine())).identity?.key !== key) return false;
+  const record = await notedRecord(root);
+  const seen = record === null ? null : `${key}\0${sha(pkg)}\0${sha(record)}`;
+  if (seen !== null && foundWhole.get(root) === seen) return true;
+  const whole = seen !== null && (await installedForLock(npmDir(), root).catch(() => false));
+  if (whole) foundWhole.set(root, seen);
+  else foundWhole.delete(root);
+  return whole;
+}
+
+/** The store of website tools every project shares (tools-store.ts, #3826), once the app keeps one (setToolsStore). */
+let store: ToolsStore | null = null;
+
+/** Each project's placement on the store (placeFromStore), by its folder: the entry it is placed on, and what ends that. */
+const storePlaced = new Map<string, { root: string; release: () => void }>();
+/** The work on each project's placement under way, by its folder: one at a time, each from what the last left. */
+const placing = new Map<string, Promise<unknown>>();
+const folderKey = (dir: string) => (process.platform === 'win32' ? resolve(dir).toLowerCase() : resolve(dir));
+
+/** Run `fn` once the work on `dir`'s placement before it has ended (placing). */
+function serially<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const key = folderKey(dir);
+  const next = (placing.get(key) ?? Promise.resolve()).catch(() => undefined).then(fn);
+  placing.set(key, next);
+  void next
+    .finally(() => {
+      if (placing.get(key) === next) placing.delete(key);
+    })
+    .catch(() => undefined);
+  return next;
+}
+
+/**
+ * Keep every project's website tools in one store in `root` (the app's data folder's STORE_FOLDER) from now on, each
+ * install shared by the projects with its lock; null keeps each project's in the project, as tests do by default.
+ */
+export function setToolsStore(root: string | null): void {
+  for (const { release } of storePlaced.values()) release();
+  storePlaced.clear();
+  foundWhole.clear();
+  store = root
+    ? new ToolsStore(root, {
+        // Installed as a project's own install is (installTools), in a folder of the store's, and noted once it ends.
+        install: async (dir, onLine, signal) => {
+          const natives = await installTools(dir, onLine, signal, ownership(signal, async () => true));
+          await noteRecord(dir, await readRecord(dir));
+          return natives;
+        },
+        serves: installServes,
+        inUse: toolsInUse
+      })
+    : null;
+}
+
+/** Remove the store's entries no project has used for a while, and what crashed installs left (ToolsStore.sweep). */
+export const sweepToolsStore = (): Promise<string[]> => store?.sweep() ?? Promise.resolve([]);
+
+/** The store's entry for a project's package files, and the files it is installed from. */
+interface StoreChoice {
+  key: string;
+  files: EntryFiles;
+}
+
+/**
+ * The store's entry for the package files a project has (`files`, the manifest and the locks as read), or null when
+ * the project keeps an install of its own: one it must (workspaces, packages from its own folders: privateInstall), or
+ * one with no lock to name it by, or whose package.json asks for other packages than its lock (npm says why, as it
+ * installs in the project).
+ */
+function choiceFor(files: ToolsPackageFiles): StoreChoice | null {
+  const pkg = files['package.json'] ?? null;
+  const lock = files['npm-shrinkwrap.json'] ?? files['package-lock.json'] ?? null;
+  if (!store || pkg === null || lock === null || privateInstall(pkg, lock)) return null;
+  const identity = toolsIdentity(lock, thisMachine());
+  if (!identity || !lockAsAsked(object(parsed(pkg)), object(parsed(lock)))) return null;
+  return { key: identity.key, files: { 'package.json': pkg, [files['npm-shrinkwrap.json'] != null ? 'npm-shrinkwrap.json' : 'package-lock.json']: lock } };
+}
+
+/**
+ * The store's entry for `dir`'s package files as they are now (choiceFor), or null when it keeps an install of its
+ * own: also one with npm settings of its own (its `.npmrc`, whose registry and credentials no install other projects
+ * use should be made with), or with packages in its node_modules the app did not install there (the author's, never
+ * replaced). The app's own install there, its note of npm's record still matching, gives way to the shared one; so does
+ * a view of one.
+ */
+async function storeChoice(dir: string): Promise<StoreChoice | null> {
+  if (!store) return null;
+  const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(() => null);
+  const [pkg, lock, shrinkwrap, npmrc, modules] = await Promise.all([read('package.json'), read('package-lock.json'), read('npm-shrinkwrap.json'), fs.lstat(join(dir, '.npmrc')).catch(() => null), fs.lstat(join(dir, 'node_modules')).catch(() => null)]);
+  if (npmrc) return null;
+  const choice = choiceFor({ 'package.json': pkg, 'package-lock.json': lock, 'npm-shrinkwrap.json': shrinkwrap });
+  if (!choice || !modules) return choice;
+  if (!modules.isDirectory()) return null;
+  return (await isToolsView(join(dir, 'node_modules'))) || (await notedRecord(dir)) !== null ? choice : null;
+}
+
+/**
+ * Place `dir` on the store's entry for its package files as they are now (storeChoice), whether that entry is there
+ * yet or not, or on nothing when the store does not serve it: its tools are then where the contract says
+ * (toolsLocation), and set up once that entry is whole and the project's view links to it (dependenciesReady). Only the
+ * store's own placement of `dir` is ever replaced or ended. Writes nothing in the project; notes the entry used.
+ */
+export function placeFromStore(dir: string): Promise<StoreChoice | null> {
+  return serially(dir, async () => {
+    const key = folderKey(dir);
+    const choice = await storeChoice(dir).catch(() => null);
+    const held = storePlaced.get(key);
+    let root = choice && store ? store.entry(choice.key) : null;
+    if (!held || held.root !== root) {
+      let release: (() => void) | null = null;
+      try {
+        if (root) release = placeTools(dir, root);
+      } catch {
+        // The app's data folder is inside the project: its tools stay its own.
+        root = null;
+      }
+      if (release && root) storePlaced.set(key, { root, release });
+      else storePlaced.delete(key);
+      held?.release();
+    }
+    if (!root || !choice) return null;
+    void store?.touch(choice.key);
+    return choice;
+  });
+}
+
+/**
+ * For a reinstall of `dir`'s website tools from nothing (the dependency manager's repair): its placement on the store
+ * ends, and its entry is removed unless another project, or a copy of one, is served by it now, so the setup that
+ * follows installs it again. Whether the entry went.
+ */
+export function retireStoreTools(dir: string): Promise<boolean> {
+  return serially(dir, async () => {
+    const key = folderKey(dir);
+    const held = storePlaced.get(key);
+    if (!held || !store) return false;
+    storePlaced.delete(key);
+    held.release();
+    foundWhole.delete(held.root);
+    return store.retire(basename(held.root));
+  });
+}
+
+/**
+ * Make ready the store's entry for `dir`'s package files, installed there once when it is not, for a private copy of
+ * the project to run from (a read-only project's preview, stagePreview): nothing is written into the project. Whether
+ * the store serves it.
+ */
+export async function prepareSharedTools(dir: string, onLine: (line: string) => void, signal?: AbortSignal): Promise<boolean> {
+  const choice = await placeFromStore(dir);
+  if (!choice || !store) return false;
+  await store.acquire(choice.key, choice.files, onLine, signal);
+  return true;
+}
+
+/**
+ * Before a project is linked to a shared install: its marker goes (it was for an install of its own), and so does an
+ * install the app made in its node_modules, its note of npm's record still matching, which the view takes the place of.
+ * Anything else there is left: a view is refreshed, and packages of the author's own stop the view (linkTools says so).
+ * `stillMine` is asked before each removal.
+ */
+async function replaceOwnInstall(dir: string, stillMine: () => Promise<void>): Promise<void> {
+  await stillMine();
+  await fs.rm(toolsMarker(dir), { force: true });
+  const modules = join(dir, 'node_modules');
+  if (!(await fs.lstat(modules).catch(() => null))?.isDirectory() || (await notedRecord(dir)) === null) return;
+  await stillMine();
+  trace('preview', 'removing the website tools the app installed in the project: it uses the shared ones now');
+  await fs.rm(modules, { recursive: true, force: true });
 }
 
 /**
@@ -247,6 +441,13 @@ async function checkTools(dir: string, caches: string[], signal?: AbortSignal): 
  * created and with the same check setup makes: the shipped cache counts, because setup seeds the user cache from it.
  */
 export async function starterTools(dir: string): Promise<WebsiteTools> {
+  // Already in the store: a project made from it is linked to that install, and nothing is downloaded.
+  if (store) {
+    const read = (name: string) => fs.readFile(join(dir, name), 'utf8').catch(() => null);
+    const [pkg, lock] = await Promise.all([read('package.json'), read('package-lock.json')]);
+    const choice = choiceFor({ 'package.json': pkg, 'package-lock.json': lock });
+    if (choice && (await store.lookup(choice.key))) return 'local';
+  }
   const bundled = bundledCache();
   const tools = await checkTools(dir, bundled && existsSync(bundled) ? [userCache(), bundled] : [userCache()]);
   return !tools ? 'unknown' : tools.offline ? 'local' : 'download';
@@ -270,15 +471,31 @@ const CACHE_PROBLEMS = new Set(['ENOTCACHED', 'EINTEGRITY']);
  */
 export async function prepareDependencies(dir: string, onLine: (line: string) => void, signal?: AbortSignal, mayWrite: () => Promise<boolean> = async () => true, mayLoad: () => Promise<boolean> = async () => false): Promise<void> {
   const stillMine = ownership(signal, mayWrite);
+  const choice = await placeFromStore(dir);
   const placed = toolsLocation(dir);
   // Tools kept outside the project are never installed, unmarked or marked from it: only its view of them is made.
   if (placed.placement === 'external') {
+    // The store's entry for the project's lock is installed there once when it is not, outside the project, for every
+    // project with that lock (#3826).
+    const shared = choice && store?.entry(choice.key) === placed.root ? choice : null;
+    let natives: string[] = [];
+    if (shared && store) {
+      trace('preview', `website tools for install ${shared.key.slice(0, 12)} from the shared store`);
+      ({ natives } = await store.acquire(shared.key, shared.files, onLine, signal));
+      await stillMine();
+      // Its package files changed while it was installed: the next start sets the tools up for them.
+      await placeFromStore(dir);
+      if (toolsLocation(dir).root !== placed.root) return;
+    }
     if (!(await externalToolsServe(dir, placed))) throw new Error(EXTERNAL_TOOLS_UNSET);
     await stillMine();
     trace('preview', `linking the project to its website tools at ${placed.root}`);
+    if (shared) await replaceOwnInstall(dir, stillMine);
     // Made as the project's own tools' folder is, never to be synced by a cloud drive, which would follow its links.
     await makeLocalFolder(dir, 'node_modules');
     await linkTools(placed);
+    // Installed just now for package files the user trusted: their native modules are loaded once in the background.
+    if (natives.length && (await mayLoad())) warmInPlace(placed.root, natives, signal);
     return;
   }
   // npm never writes the package files here: changed while it ran (#1480), or since what is installed was compared with
@@ -759,6 +976,8 @@ export interface StagedDependencies {
  * relative). Aborting `signal` stops it.
  */
 export function stageDependencies(dir: string, files: PackageFiles, signal?: AbortSignal): StagedDependencies {
+  const shared = choiceFor(files);
+  if (shared && store) return storeDependencies(store, dir, files, shared, signal);
   const abort = new AbortController();
   const stop = () => abort.abort();
   if (signal?.aborted) stop();
@@ -905,6 +1124,49 @@ export function stageDependencies(dir: string, files: PackageFiles, signal?: Abo
       stop();
       await remove();
       await ended();
+    }
+  };
+}
+
+/**
+ * A new project's website tools from the store (#3826), for package files it serves (`shared`): its entry is looked for
+ * at once, and installed there when it is not, while the project is made, so a second project with the starter's lock
+ * runs no npm at all. Nothing is written into the project until `adopt`, which links it to the entry as any setup does
+ * (prepareDependencies), once it is this app's to write; package files changed since go through that setup as they
+ * are then. `discard` stops this project's wait, and the install with it unless another project waits on it too.
+ */
+function storeDependencies(shared: ToolsStore, dir: string, files: PackageFiles, choice: StoreChoice, signal?: AbortSignal): StagedDependencies {
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  if (signal?.aborted) stop();
+  else signal?.addEventListener('abort', stop, { once: true });
+  // As lockHash reads the project's own.
+  const hash = sha(files['package-lock.json'] + files['package.json']);
+  let sink: ((line: string) => void) | null = null;
+  const held: string[] = [];
+  // Until the creation adopts it, only the latest lines are kept: they are what its progress shows.
+  const onLine = (line: string) => (sink ? sink(line) : held.push(line) > HELD_LINES && held.shift());
+  const acquiring = shared.acquire(choice.key, choice.files, (line) => onLine(line), abort.signal);
+  acquiring.catch(() => undefined);
+  const done = () => signal?.removeEventListener('abort', stop);
+  return {
+    async adopt(lines, owner) {
+      sink = lines;
+      for (const line of held.splice(0)) lines(line);
+      try {
+        // A download that failed is said as a setup in the project would say it, and tried again by the next start.
+        const got = await acquiring;
+        await prepareDependencies(dir, lines, signal, () => owner.mayWrite());
+        // Installed just now from the package files the app wrote, the ones the new project is trusted with.
+        if (got.natives.length && toolsLocation(dir).root === got.root && (await lockHash(dir)) === hash) warmInPlace(got.root, got.natives, signal);
+      } finally {
+        done();
+      }
+    },
+    async discard() {
+      stop();
+      await acquiring.catch(() => undefined);
+      done();
     }
   };
 }
