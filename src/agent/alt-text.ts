@@ -15,7 +15,9 @@ function assetAt(state: ProjectState, d: Diagnostic): string {
   const tree = treeFor(state, d.owner as OwnerRef);
   const node = tree && Object.hasOwn(tree.nodes, d.nodeId) ? tree.nodes[d.nodeId] : undefined;
   if (!node) return '';
-  let v: unknown = node.kind === 'image' ? node.image : node.kind === 'instance' && Object.hasOwn(node.props, d.at.prop) ? node.props[d.at.prop] : undefined;
+  // A placement with no value of its own shows its component's default, as the validator reads it.
+  const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  let v: unknown = node.kind === 'image' ? node.image : node.kind !== 'instance' ? undefined : Object.hasOwn(node.props, d.at.prop) ? node.props[d.at.prop] : def && Object.hasOwn(def.properties, d.at.prop) ? def.properties[d.at.prop].default : undefined;
   const { itemId, field } = d.at;
   if (itemId !== undefined) v = Array.isArray(v) ? (v as Array<Record<string, unknown>>).find((x) => x && typeof x === 'object' && x.id === itemId) : undefined;
   if (field !== undefined) v = v && typeof v === 'object' ? (v as Record<string, unknown>)[field] : undefined;
@@ -53,7 +55,7 @@ export function missingAltNudge(found: readonly Diagnostic[]): string {
   return [
     'Pictures this request placed have no alt text, so screen readers and search engines get nothing for them:',
     ...lines,
-    "You cannot see them. Use a picture's altSuggestion when it has one. Otherwise ask the author with request_clarification what each shows (one question, with a choice to set it later), then write their words as its alt text, or mark a picture decorative when they say it shows nothing a visitor needs. Never use a picture's description, a private note. If the author has already chosen to set it later, do not ask again: finish, and say in your reply that its alt text still needs writing."
+    "You cannot see them. Use a picture's altSuggestion when it has one. Otherwise ask the author with request_clarification what each shows (one question, with a choice to set it later), then write their words as its alt text, or mark a picture decorative when they say it shows nothing a visitor needs. Never use a picture's description, a private note. Never ask again about a picture the author already chose to set later: leave it, and say in your reply that its alt text still needs writing."
   ].join('\n');
 }
 
