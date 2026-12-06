@@ -19,7 +19,7 @@ import type { NetworkRead, ParsedSource, WordPressBackup } from '../../src/main/
 import { archiveStamp } from '../../src/main/posts-import/files';
 import { siteFolder } from '../../src/main/posts-import/review-store';
 import { WPRESS_HEADER, scanWpress, type WpressMember } from '../../src/main/wpress';
-import { KITCHEN, KITCHEN_SITE, MAIN_SITE, NETWORK, PRIVATE, ai1wmDump, multisiteSite, networkFiles, siteFiles, siteTables, wpress, type SiteShape, type WpressFile, type WpressShape } from './fixtures/wpress';
+import { KITCHEN, KITCHEN_SITE, MAIN_SITE, NETWORK, PRIVATE, ai1wmDump, multisiteSite, networkFiles, packageJson, siteFiles, siteTables, wpress, type SiteShape, type WpressFile, type WpressShape } from './fixtures/wpress';
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'posts-import-wpress-')));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -524,6 +524,27 @@ describe('a backup of a WordPress network, one of its sites chosen (#3710)', () 
     expect(again.source).toEqual(fresh);
     // From what was kept: the database is not read again.
     expect(again.progress.some((p) => p.phase === 'database')).toBe(false);
+  });
+
+  it.each(['gzip', 'bzip2'] as const)('offers the sites of a %s backup, and reads the one chosen with its own pictures', async (compression) => {
+    // Its list of sites never compressed, as the plugin writes it; its database and uploads compressed.
+    const files = networkFiles(MAIN, OWN).map((f) => (f.name === 'package.json' ? { ...f, bytes: packageJson(MAIN_SITE, { Compression: { Enabled: true, Type: compression } }) } : f));
+    const file = backup(files, `network-${compression}.wpress`, { compression, chunk: 1000 });
+    expect((await readSites(file)).sites).toEqual([
+      { id: '1', name: 'Riverside Bakery', address: NETWORK, main: true },
+      { id: '2', name: 'Kitchen Notes', address: KITCHEN }
+    ]);
+    const { source } = await read(file, { site: '2' });
+    expect(source).toMatchObject({ siteKey: KITCHEN, pictures: { compression } });
+    expect(source.posts.map((p) => p.title)).toEqual(['Soup of the day', 'Spring menu']);
+    const loaf = media(source, inline(source))!;
+    expect(media(source, source.posts[0].featured)).toMatchObject({ notFound: true });
+    const reader = await openPictures(source.pictures);
+    try {
+      expect(await reader.read(loaf.path!, loaf.stamp, 1024)).toEqual({ bytes: OWN['2019/03/loaf.jpg'], name: 'loaf.jpg' });
+    } finally {
+      await reader.close();
+    }
   });
 
   it('says the site chosen is gone from a backup that no longer lists it', async () => {
