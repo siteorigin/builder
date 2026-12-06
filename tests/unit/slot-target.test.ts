@@ -6,7 +6,7 @@ import type { ComponentDefinition, ElementNode, ElementRef, InstanceNode, OwnerR
 import type { EditOperation } from '@shared/ops';
 import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { ProjectSession } from '../../src/main/project/session';
 import { insertAt, insertOps, slotWhere, whereText } from '@shared/insert-at';
 import { layerSlots, placeOps } from '../../src/renderer/src/lib/layer-drop';

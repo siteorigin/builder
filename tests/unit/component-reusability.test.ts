@@ -11,9 +11,9 @@ import { getTheme, listThemes } from '@catalogue/index';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { featuresGrid, reusabilityDesigns } from './fixtures/component-reusability-designs';
 import { P, item, prop, tok, type ComponentSpec } from '@catalogue/dsl';
-import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@engine/validate';
+import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@pipeline/validate';
 import { componentReusabilityDiagnostics, isMicroLabel, isReusabilityWarning } from '@engine/reusability';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 
 const { managed } = FOUNDATION_AUTHOR;
 const fresh = () => createStarterState('business', 'Test Studio', false);

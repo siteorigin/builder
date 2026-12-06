@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { ChatContext } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { executeTool, MAX_BATCH_OPERATIONS, TOOL_ARGS, toolDefinitions, toolsForRun, type ToolHost } from '@agent/tools';

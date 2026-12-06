@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { colorFromPicker, colorWithAlpha, hsvToRgb, opacityOf, paintableColor, parseColor, pickerHex, retirePicks, rgbToHsv, toHex6 } from '@shared/color';
 import { validateStyleValue } from '@shared/styles';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
 

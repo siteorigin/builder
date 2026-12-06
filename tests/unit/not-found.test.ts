@@ -11,7 +11,7 @@ import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import type { LinkNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
 import { ERROR_PAGE_FILE, NOT_FOUND_COMPONENT, NOT_FOUND_DIR, NOT_FOUND_PAGE_JS, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, VISITOR_TEXT_FILE, generateLayout, generateNotFound, generateProject, generateServerHook, generateSiteHandle, generateVisitorTextJs } from '@generator/index';
 import { notFoundSectionRoutes, pageIds } from '@generator/checks';

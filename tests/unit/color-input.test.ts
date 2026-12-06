@@ -7,8 +7,9 @@ import { colorFieldProblem, parseColor, pickerHex } from '@shared/color';
 import { backgroundImageLayers, isScrim, isValidGradient, validateStyleValue } from '@shared/styles';
 import { paletteChanges } from '@shared/palette';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { effectiveTokens, generateProject } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 
 const fresh = () => createStarterState('blank', 'Blank', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];

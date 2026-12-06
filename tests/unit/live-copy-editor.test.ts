@@ -10,7 +10,7 @@ import { catalogueComponent, findTheme, listThemes, registerPacks } from '@catal
 import type { ThemePack } from '@catalogue/pack';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { copyEditableLookup, copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { copyBatchProblem, copyEditableCode, copyEditableListsOf, copyEditablePropsOf, copyEditableText, copyEditing } from '../../src/renderer/src/lib/copy-only';
 import { remoteSnapshot } from '@shared/remote-snapshot';

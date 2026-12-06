@@ -6,10 +6,10 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { archiveGraphScript, documentGraph } from '@generator/structured-data';
-import { publishedState } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import type { GraphNode, SeoGraph } from '@generator/seo-graph';
-import { applyOperations } from '@engine/apply';
-import { runSeoAudit } from '@engine/seo-audit';
+import { applyOperations } from '@pipeline/apply';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { typePhrase, inspectEntryStructuredData } from '@shared/entry-structured-data';
 import { run, seoSite } from './fixtures/seo-site';
 

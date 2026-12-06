@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { headerMenu } from '@engine/tree';
 import { pageRows, parentFirstOrder } from '@shared/page-tree';
 import { executeTool, type ToolHost } from '@agent/tools';

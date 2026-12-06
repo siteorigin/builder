@@ -8,9 +8,9 @@ import type { ComponentDefinition, InstanceNode, ProjectState, RichText } from '
 import { cleanBlocks, linkFromTarget, mergeLists, parseRichText, richTextToMarkdown, richTextToParagraphs, richTextToPlain, toRichText, withoutArticleForms } from '@shared/richtext';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
-import { applyOperations, pageLinkReferences } from '@engine/apply';
+import { applyOperations, pageLinkReferences } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { normalizeRichText } from '@engine/values';
 import { fieldValue } from '../../src/main/sources/mapping';
 import { P } from '@catalogue/dsl';

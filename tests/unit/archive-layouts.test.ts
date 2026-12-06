@@ -9,9 +9,10 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { ARCHIVE_LAYOUTS, resolveArchivePreset, type ArchivePreset } from '@shared/archive-presets';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
-import { generateProject, publishedState } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
+import { generateProject } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { publicationPlan, siteLinks } from '@generator/checks';
 import { visitorTextFor } from '@shared/visitor-text';
 

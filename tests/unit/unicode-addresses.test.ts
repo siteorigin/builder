@@ -6,8 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
 import { generateProject, pageFile, redirectFile } from '@generator/index';
 import { linkFromTarget } from '@shared/richtext';
 import { normalizeRichText } from '@engine/values';

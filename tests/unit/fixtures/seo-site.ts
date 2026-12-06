@@ -11,7 +11,7 @@
 import type { AssetRecord, InstanceNode, PageDoc, ProjectState, RichText } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 
 export const image = (id: string, extra: Partial<AssetRecord> = {}): AssetRecord => ({
   id,

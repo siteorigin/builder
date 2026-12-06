@@ -21,7 +21,7 @@ const ENTRY = [
   "import { createElement as h, Fragment } from 'react';",
   "import { createRoot } from 'react-dom/client';",
   "import { flushSync } from 'react-dom';",
-  `import { applyOperations } from ${src('engine/apply')};`,
+  `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { SeoPanel, SeoView } from ${src('renderer/src/panels/SeoView')};`,
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
@@ -72,7 +72,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

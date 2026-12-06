@@ -7,6 +7,7 @@ const ALIASES: Record<string, string> = {
   '@shared': 'src/shared',
   '@engine': 'src/engine',
   '@generator': 'src/generator',
+  '@pipeline': 'src/pipeline',
   '@catalogue': 'src/catalogue',
   '@agent': 'src/agent',
   '@runtime': 'src/runtime'

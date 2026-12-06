@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { addressSlug, normalizeRoute, numberedSlug, readablePath, routeUrl, slugify, suggestRoute, validateRoute } from '@shared/routes';
 
 describe('slugify', () => {

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { TokenDef } from '@shared/types';
 import { parseColor } from '@shared/color';
 import { evaluatePairs, formatRatio, isFailing, pairsOf, suggestForeground, type ContrastPair, type PairResult } from '@shared/contrast';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { getTheme, listThemes } from '@catalogue/index';
 import { BUNDLED_PACK_IDS } from '@catalogue/pack';
 import { createStarterState, startersFor } from '@catalogue/starters';

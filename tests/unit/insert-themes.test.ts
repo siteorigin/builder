@@ -8,7 +8,7 @@ import type { ComponentDefinition, InstanceNode, OwnerRef, ProjectState } from '
 import { createStarterState } from '@catalogue/starters';
 import { findTheme, listThemes, registerPacks } from '@catalogue/index';
 import type { ThemePack } from '@catalogue/pack';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { catalogueRole } from '@engine/insert-role';
 import { ALL_VIEW, foreignRootRefusal, insertThemes, settledView, SITE_VIEW, themeComponentItems, viewShows } from '../../src/renderer/src/lib/insert-themes';
 import { searchItems } from '@shared/insert-search';

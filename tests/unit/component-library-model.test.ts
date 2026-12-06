@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { SavedComponent } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/definition-hash';
 import { componentLibrary, filterLibrary, forkFamilies, insertableOwn, insertableSaved, LIBRARY_SOURCES, type InstalledEntry, type LibraryEntry } from '../../src/renderer/src/lib/component-library';

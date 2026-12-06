@@ -6,7 +6,7 @@ import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, InstanceNode, ListItem, ListProp, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { ProjectSession } from '../../src/main/project/session';
 import { emptyPickNote, mergeChoice, movePick, overNote, pickAnnouncement, pickedImage, pickImagesField, pickLabel, pickOperations, pickRoom, planChoice, planPicks, sampleRows, startingSamples, togglePick, type PickStep } from '../../src/renderer/src/lib/gallery-picks';
 

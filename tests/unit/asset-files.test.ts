@@ -59,7 +59,7 @@ const { imageProblem } = await import('../../src/main/project/media');
 const { missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets } = await import('../../src/main/export');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
-const { applyOperations, assetUsages } = await import('@engine/apply');
+const { applyOperations, assetUsages } = await import('@pipeline/apply');
 const { createStarterState } = await import('@catalogue/starters');
 const { sampleId, themeSampleFiles } = await import('./theme-samples');
 /** Foundation's sample pictures the Business kit shows, by the asset IDs a project gives them. */

@@ -8,7 +8,7 @@ import type { ComponentDefinition, InstanceNode, ProjectState, TableValue } from
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { cellWords } from '@shared/table-cells';
 import { toolDefinitions } from '@agent/tools';

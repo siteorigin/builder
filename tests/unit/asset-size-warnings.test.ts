@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AssetRecord } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { assetSizeWarnings } from '../../src/main/export';
 
 const asset = (id: string, name: string, kind: AssetRecord['kind'], mime: string, bytes: number) =>

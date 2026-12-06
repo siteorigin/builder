@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import { repeatProp } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { P } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
 import { withManaged } from './fixtures/component-contract-designs';

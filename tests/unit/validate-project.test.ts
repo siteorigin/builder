@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
 import { catalogueComponent } from '@catalogue/index';
 import { executeTool, toolDefinitions, toolsForRun, type ToolHost } from '@agent/tools';
-import { validateState, type Diagnostic } from '@engine/validate';
+import { validateState, type Diagnostic } from '@pipeline/validate';
 import { makeInstance } from '@engine/install';
 import { compileProject } from '../../src/main/compile';
 import { projectDesign } from './fixtures/packs';

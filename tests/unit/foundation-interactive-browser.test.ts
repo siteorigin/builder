@@ -19,8 +19,9 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { toRichText } from '@shared/richtext';
-import { applyOperations } from '@engine/apply';
-import { defFile, generateProject } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://showcase.test';

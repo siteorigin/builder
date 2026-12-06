@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import type { SavedComponent } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme, getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
 import { badgeOf, cardCopy, componentsFilters, componentsView, editedNote, inUse, reachLine, searchText, type ComponentsQuery } from '../../src/renderer/src/lib/components-view';
 import { isVersionOf, versionIndex } from '@shared/component-lineage';

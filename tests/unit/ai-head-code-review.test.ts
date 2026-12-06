@@ -15,7 +15,7 @@ const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => env.userData, isPackaged: false } }));
 
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { formRoutingPrompt, formRoutingQuestion, formRoutingRefusal, formRoutingReview } = await import('@engine/form-routing');
 const { headCodeChange } = await import('@engine/head-code-review');
 const { ProjectSession } = await import('../../src/main/project/session');

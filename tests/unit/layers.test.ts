@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { breadcrumb } from '@shared/model';
 import { contentSection, installThemeDesigns, servicesGrid } from './fixtures/inspector-workflows-designs';
 import { clip, everySizeEdits, eyeAction, eyeFace, hideHereEdits, layerLabel, ownVisibility, rowVisibility, showHereEdits, type Size, type VisibilityEdit } from '@shared/layers';

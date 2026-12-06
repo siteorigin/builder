@@ -10,7 +10,7 @@ import { COPY_EDITOR_CELL_SOURCE, copyEditorOperationProblem } from '@shared/liv
 import { TABLE_LIMITS } from '@engine/table';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { copyEditableLookup, copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { copyBatchProblem, copyEditablePropsOf, copyEditableTablesOf } from '../../src/renderer/src/lib/copy-only';
 import { checkHeld, readFields } from '@shared/held';

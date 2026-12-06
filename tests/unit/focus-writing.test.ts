@@ -9,7 +9,7 @@ import type { ProjectState } from '@shared/types';
 import type { ProjectSnapshot } from '@shared/api';
 import type { EditorViewMenuSnapshot, ViewMenuAction } from '@shared/view-menu';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { focusWritingShown, focusWritingTarget } from '../../src/renderer/src/lib/focus-writing';
 
 vi.stubGlobal('window', {

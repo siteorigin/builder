@@ -14,7 +14,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InstanceNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { HEADER_MENU_SCRIPT } from '@generator/static-pages';
 

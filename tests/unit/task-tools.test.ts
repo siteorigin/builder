@@ -475,7 +475,7 @@ describe('ticking off after a refused change, and reading the list from a narrow
 describe('to-do list changes on the result card (#1928)', () => {
   it('says where each task ended up, keeps tasks of the same title apart, and names a task added and removed in one run', async () => {
     const { describeOps } = await import('@agent/report');
-    const { applyOperations } = await import('@engine/apply');
+    const { applyOperations } = await import('@pipeline/apply');
     const base = createStarterState('business', 'Test', false);
     const before: ProjectState = { ...base, tasks: { schemaVersion: 1, items: [OPEN, { ...FORM, title: OPEN.title }, { ...DONE, note: 'old' }] } };
     const ops = [

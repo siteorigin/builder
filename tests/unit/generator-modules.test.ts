@@ -125,7 +125,7 @@ describe('generator stage modules', () => {
       }
     }
     expect(differ).toEqual([]);
-    expect(forwarded).toEqual(expect.arrayContaining(['resolveLink', 'effectiveTokens', 'generateTokensCss', 'nodeClass', 'usesLanguageSelector', 'stateActionWorks', 'defFile', 'js', 'ARTICLE_BODY_CLASS', 'generateLayout', 'generateEntry', 'generateNotFound', 'generateManagedComponent', 'generateSiteHandle', 'entryFile', 'liveRedirects', 'SEARCH_NOINDEX_META', 'generateSitemap', 'generateRobots', 'generateRedirectModule', 'ERROR_PAGE_SVELTE']));
-    expect(forwarded.length).toBeGreaterThan(130);
+    expect(forwarded).toEqual(expect.arrayContaining(['resolveLink', 'packFileCopies', 'generateTokensCss', 'groupStateSelector', 'usesLanguageSelector', 'stateActionWorks', 'designCalled', 'js', 'ARTICLE_BODY_CLASS', 'generateLayout', 'generateEntry', 'generateNotFound', 'generateManagedComponent', 'generateSiteHandle', 'entryFile', 'generateRedirect', 'SEARCH_NOINDEX_META', 'generateSitemap', 'generateRobots', 'generateRedirectModule', 'ERROR_PAGE_SVELTE']));
+    expect(forwarded.length).toBeGreaterThan(110);
   });
 });

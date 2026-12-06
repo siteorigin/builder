@@ -10,7 +10,7 @@ import { generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { archiveMetadata, createSeoResolver } from '@generator/seo-metadata';
 import { siteArchives } from '@generator/archive';
-import { runSeoAudit } from '@engine/seo-audit';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { structuredPreview } from '../../src/renderer/src/lib/seo-preview';
 import { run, seoSite } from './fixtures/seo-site';
 

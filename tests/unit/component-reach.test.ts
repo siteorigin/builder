@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { instancesOf, placesOf } from '@engine/tree';
 import { withManaged } from './fixtures/component-contract-designs';
 import { componentReachText, editReach, emptyContentNote, emptyContentWays, reachOf, sharedReach } from '../../src/renderer/src/lib/component-reach';

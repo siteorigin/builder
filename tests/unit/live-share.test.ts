@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { LiveHostState, LiveJoinRequest, LiveRun, LiveStartResult, ProjectSnapshot, ProviderStatus } from '@shared/api';
 import type { Participant, Presence } from '@shared/live/messages';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { entryRoute } from '@shared/collections';
 import { admittedGuests, distinctNames, hostAiProblem, OFFERED_ROLES, ROLE_LABELS, ROLES_HINT, waitingGuests } from '../../src/renderer/src/lib/live-session';
 

@@ -26,7 +26,7 @@ const HOSTED = { savedVersions, aiRuns, externalChanges, projectLocking, canonic
 const HOSTED_FILES = ['session-saved-versions', 'session-ai-runs', 'session-external-changes', 'session-lock', 'session-conflicts', 'session-writes', 'session-commands', 'session-history'].map((m) => `src/main/project/${m}.ts`);
 const MODULES = [...HOSTED_FILES, ...['project-lock', 'session-shared', 'session-types'].map((m) => `src/main/project/${m}.ts`)];
 const SESSION = 'src/main/project/session.ts';
-const ALIASES: Record<string, string> = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime', '@renderer': 'src/renderer/src' };
+const ALIASES: Record<string, string> = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@pipeline': 'src/pipeline', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime', '@renderer': 'src/renderer/src' };
 
 /** The source file a specifier names, or null for a package or an asset. */
 function sourceOf(from: string, spec: string): string | null {

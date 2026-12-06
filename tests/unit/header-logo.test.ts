@@ -1,7 +1,7 @@
 /** The header logo Site details links to (#3777): the shared header's placement with a Logo picture, in the page's language. */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { headerLogo, subtreeIds } from '@engine/tree';
 import { shownShellRoots } from '@shared/shell-languages';
 

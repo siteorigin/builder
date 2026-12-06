@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ListItem, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { clearFormDestinations, formDestinationProp, startFreshSite } from '@engine/fresh-site';
 import { makeInstance } from '@engine/install';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';

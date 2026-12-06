@@ -2,7 +2,7 @@
 // under "Linked from" too, and each entry's row opens that entry.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations, assetUsages } from '@engine/apply';
+import { applyOperations, assetUsages } from '@pipeline/apply';
 import type { AssetRecord, EntryDoc, ProjectState } from '@shared/types';
 
 vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' }, addEventListener: () => undefined, removeEventListener: () => undefined });

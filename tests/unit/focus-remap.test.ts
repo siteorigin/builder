@@ -4,7 +4,7 @@
  * parts showing it. A rule shared with other pictures stays as it is.
  */
 import { describe, expect, it } from 'vitest';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { createStarterState } from '@catalogue/starters';
 import { sampleAssetId } from '@engine/theme-content';
 import { editedPoint } from '@shared/image-edit';

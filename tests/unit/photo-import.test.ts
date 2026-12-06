@@ -79,7 +79,7 @@ const { WEB_EDGE: WORKER_WEB_EDGE } = await import('../../src/main/project/image
 const { cleanPhoto, photoMetadata } = await import('../../src/main/project/photo-metadata');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
-const { assetUsages } = await import('@engine/apply');
+const { assetUsages } = await import('@pipeline/apply');
 const { createStarterState } = await import('@catalogue/starters');
 const { themeSampleFiles } = await import('./theme-samples');
 /** The theme's sample pictures, Foundation's: the first is its hero picture, which the Business kit shows. */

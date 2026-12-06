@@ -8,7 +8,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent, getTheme } from '@catalogue/index';
 import { rebuildBrief, rebuildPrompt } from '@agent/theme-rebuild';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent } from '@engine/install';
 import { placesOriginal, rebuildApplies, rebuildRefusal } from '@shared/theme-rebuild';
 import { versionsOf } from '@shared/component-lineage';

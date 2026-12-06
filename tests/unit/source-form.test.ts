@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { droppedLinksText, sourceDocProblem } from '@shared/sources';
 import type { EditOperation } from '@shared/ops';
 import { converterTemplate, detachOps, draftSecretNames, freeSourceId, kindChange, possessive, sourceDraft, sourceForm, sourceOfCollection, syncSummary } from '../../src/renderer/src/lib/sources';

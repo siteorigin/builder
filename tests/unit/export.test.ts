@@ -11,8 +11,10 @@ import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync, inflate
 import { createStarterState } from '@catalogue/starters';
 import { sampleAssetId } from '@engine/theme-content';
 import { findTheme, installedThemeRequirement, listThemes, registerPacks } from '@catalogue/index';
-import { applyOperations, assetUsages } from '@engine/apply';
-import { defFile, generateProject, publishedState, RUNTIME_DIR } from '@generator/index';
+import { applyOperations, assetUsages } from '@pipeline/apply';
+import { generateProject, RUNTIME_DIR } from '@generator/index';
+import { publishedState } from '@engine/published-state';
+import { defFile } from '@shared/component-paths';
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';

@@ -10,7 +10,7 @@ import { join, relative, sep } from 'node:path';
 import { SCHEMA_VERSION, type InstanceNode, type ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { foreignDocument, readState } from '../../src/main/project/documents';
 import { ProjectSession } from '../../src/main/project/session';

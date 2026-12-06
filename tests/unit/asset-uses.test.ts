@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { describeOps } from '@agent/report';
 import { executeTool, toolDefinitions, type ToolHost } from '@agent/tools';
 import type { EditOperation } from '@shared/ops';

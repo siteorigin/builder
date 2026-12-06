@@ -5,8 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ElementNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
 
 const warnings = (s: ProjectState) => validateState(s).filter((d) => d.code === 'FONT_FAMILY_MISSING');
 const KESTREL = "'Kestrel Folio', Georgia, serif";

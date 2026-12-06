@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent } from '@engine/install';
 import { emptyShopifyChoices } from '@engine/shopify-bindings';
 import type { EditOperation } from '@shared/ops';

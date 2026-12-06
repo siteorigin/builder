@@ -8,7 +8,7 @@ import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { copyEditorBatchProblem } from '@engine/copy-editor';
 import { guestEditProblem } from '@engine/guest-edits';
 import { copyBatchProblem } from '../../src/renderer/src/lib/copy-only';

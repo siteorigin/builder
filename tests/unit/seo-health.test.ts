@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { SeoFinding } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
-import { runSeoAudit } from '@engine/seo-audit';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { auditForHealth, seoCheckBeforePublishText, seoCountsText, seoFilterCounts, seoPillarGroups, seoReadiness, seoSeverityChoices, SEO_PILLAR_NAMES } from '../../src/renderer/src/lib/seo-health';
 import { copy, run, auditSite } from './fixtures/seo-site';
 

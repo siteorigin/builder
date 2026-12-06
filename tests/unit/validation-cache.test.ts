@@ -10,8 +10,8 @@ import { createStarterState } from '@catalogue/starters';
 import { listThemes, registerPacks } from '@catalogue/index';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { makeInstance } from '@engine/install';
-import { applyOperations, assetUsages } from '@engine/apply';
-import { adviceValidation, blocksSaving, coreValidation, joinValidation, type Diagnostic } from '@engine/validate';
+import { applyOperations, assetUsages } from '@pipeline/apply';
+import { adviceValidation, blocksSaving, coreValidation, joinValidation, type Diagnostic } from '@pipeline/validate';
 import { ValidationCache } from '@engine/validation-cache';
 import { trackedNestingChecker } from '@engine/semantic-tags';
 

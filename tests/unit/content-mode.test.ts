@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
+import { contentModeOn, contentModeRefusal } from '@pipeline/content-mode';
 import { placedItemId } from '@engine/install';
 import { ProjectSession, type HistoryEntry } from '../../src/main/project/session';
 import { publicationState } from '../../src/main/publication';

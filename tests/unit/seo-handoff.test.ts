@@ -6,11 +6,11 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import type { ChatEditScope, ChatMode, ProjectSnapshot } from '@shared/api';
 import type { SeoFinding } from '@shared/seo';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { runSeoAudit } from '@engine/seo-audit';
+import { applyOperations } from '@pipeline/apply';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { withTypedSeo } from '../../src/renderer/src/lib/seo-preview';
 import { archiveHandoff, diagnosticHandoff, findingHandoff, guestCanSend, previewHandoff, seoFieldActionLabel, type SeoHandoff } from '@shared/seoHandoff';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 
 const newConversation = vi.fn();
 const send = vi.fn();

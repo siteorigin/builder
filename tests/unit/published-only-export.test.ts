@@ -27,7 +27,7 @@ vi.mock('electron', () => ({
 const { Controller, sourceExportOptions } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { sha } = await import('../../src/main/project/fsutil');
 
 const filesIn = (dir: string): string[] =>

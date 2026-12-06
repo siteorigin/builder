@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { compile } from 'svelte/compiler';
 import type { ElementNode, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { isEmptyLayout } from '@engine/tree';
 import { generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';

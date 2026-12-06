@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceNode, LinkValue, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { shellMenu } from '@engine/tree';
 import { followNote, followsSiteDescription, siteDescriptionNote } from '@shared/site-name';
 import { visibleReach } from '@agent/preview-check';

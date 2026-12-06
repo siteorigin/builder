@@ -6,7 +6,7 @@ import type { ProjectState, TextStyleValue } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { fontFamilies, installedFontFamilies, installedFonts } from '@catalogue/fonts';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { FONTS_DIR, generateProject, packFileCopies } from '@generator/index';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { parseFontFaces } from '../../src/main/packs/build';

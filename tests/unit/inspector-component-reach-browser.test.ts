@@ -13,7 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 // The Inspector is bundled from a string below, which Vitest's import graph can't see: these let a change to it pick this test.
 import '../../src/renderer/src/panels/Inspector.tsx?raw';
 import.meta.glob('../../src/renderer/src/panels/inspector/*', { query: '?raw', eager: true });
@@ -33,7 +33,7 @@ const ENTRY = [
   `import { MakeUniqueModal } from ${renderer('panels/Dialogs')};`,
   `import { useStore } from ${renderer('store')};`,
   `import { keepViewValid } from ${JSON.stringify(resolve('src/shared/model'))};`,
-  `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
+  `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   // As the editor does before it first renders.
   'window.packs = (list) => registerPacks(list);',
@@ -78,7 +78,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

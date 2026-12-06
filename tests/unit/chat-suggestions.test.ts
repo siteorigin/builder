@@ -5,13 +5,13 @@
 import { describe, expect, it } from 'vitest';
 import type { AssetRecord, ElementRef, GraphNode, InstanceNode, LinkNode, PageDoc, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { headerMenu, shellMenu } from '@engine/tree';
-import { assetUsages } from '@engine/apply';
+import { assetUsages } from '@pipeline/apply';
 import { chatSuggestions, countChatStarters, type ChatSuggestion, type SuggestionInput } from '@shared/chatSuggestions';
 import type { SeoFinding } from '@shared/seo';
-import { runSeoAudit } from '@engine/seo-audit';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { sectionDesign } from './fixtures/unlinked-buttons-designs';
 import { managedFoundation } from './fixtures/agent-designs';
 import { withManaged } from './fixtures/component-contract-designs';

@@ -6,7 +6,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ElementNode, GraphNode, ImageNode, ImageValue, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { assetUsages } from '@engine/apply';
+import { assetUsages } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { projectDesign } from './fixtures/packs';
 import { GALLERY } from './fixtures/image-drop-designs';

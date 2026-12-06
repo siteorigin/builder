@@ -9,8 +9,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { ElementNode, GraphNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { generateProject, publishedState } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { entryRuleOps, readEntryRule } from '../../src/renderer/src/lib/entry-conditions';
 import { checkHeld, readFields } from '@shared/held';
 

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { validateOperation } from '@shared/ops';
 import { findEntry } from '@shared/collections';
 import { entryMetadata } from '@generator/seo-metadata';

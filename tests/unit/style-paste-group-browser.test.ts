@@ -12,7 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://style-paste-group.test';
@@ -35,7 +35,7 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('div', { className: 'side-panel-view' }, h(LayersPanel)), h(Modals))));",
   'window.store = useStore;',
   // A change to the project landing while the review is open (the AI, a live host): the next snapshot.
-  `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
+  `import { applyOperations } from ${JSON.stringify(resolve('src/pipeline/apply'))};`,
   'window.change = (ops, manifest) => { const snap = useStore.getState().snapshot; const next = applyOperations(snap.state, ops).state; useStore.setState({ snapshot: { ...snap, state: manifest ? { ...next, manifest: { ...next.manifest, ...manifest } } : next, revision: snap.revision + 1 } }); };'
 ].join('\n');
 
@@ -56,7 +56,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

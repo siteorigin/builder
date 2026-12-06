@@ -60,10 +60,12 @@ vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await origina
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { checkBuiltPage } = await import('../../src/main/page-check');
 const { reviewPages } = await import('@shared/review-edition');
-const { defFile, generateProject, publishedState } = await import('@generator/index');
+const { generateProject } = await import('@generator/index');
+const { defFile } = await import('@shared/component-paths');
+const { publishedState } = await import('@engine/published-state');
 const { brokenPagesStop, checkedPage, errorPageDetail, routeCodeComponents, sizesWriters } = await import('../../src/main/export');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 

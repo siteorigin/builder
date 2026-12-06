@@ -179,7 +179,7 @@ describe('the checks Publish changes and the dialog share', () => {
   });
 
   it('stops at a collection whose source’s last sync failed, to review only, until a sync succeeds again (#2812)', async () => {
-    const { applyOperations } = await load('../../src/engine/apply');
+    const { applyOperations } = await load('../../src/pipeline/apply');
     const made: ProjectState = applyOperations(clean, [
       { type: 'collection.create', collectionId: 'catalog', name: 'Catalog' },
       { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
@@ -229,7 +229,7 @@ describe('the checks Publish changes and the dialog share', () => {
 
   it('counts a form whose service can’t work on the host it publishes to, as Publish to web names it (#2657)', async () => {
     const { installComponent, makeInstance } = await load('../../src/engine/install');
-    const { applyOperations } = await load('../../src/engine/apply');
+    const { applyOperations } = await load('../../src/pipeline/apply');
     const s: ProjectState = applyOperations(clean, [{ type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', route: '/lookbook/' }]).state;
     const node = makeInstance(s.components[installComponent(s, 'contact.form')], { provider: 'netlify', formName: 'enquiries' });
     s.pages.pg_lookbook.nodes[node.id] = node;

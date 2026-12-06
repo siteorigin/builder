@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, GraphNode, ImageNode, InstanceNode, LinkNode, OwnerRef, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
 import { contentFieldHolding } from '@engine/content-field';
 import { destinationForDiagnostic, destinationLabel, diagnosticTarget, styleDestination } from '../../src/renderer/src/lib/destinations';
 

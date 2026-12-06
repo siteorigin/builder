@@ -41,7 +41,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
-const { contentModeOn } = await import('@engine/content-mode');
+const { contentModeOn } = await import('@pipeline/content-mode');
 
 const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];

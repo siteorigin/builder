@@ -3,7 +3,7 @@
 // as the snapshot, so the Inspector never says the element no longer exists and the AI is never limited to it.
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { keepViewValid, listPropFor, refExists } from '@shared/model';

@@ -41,7 +41,7 @@ import { chromium, type Browser, type BrowserContext, type Page, type Request } 
 import { readPackFile } from '../../src/main/packs/files';
 import { loadBundledPacks } from '../../src/main/packs/installed';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject, packFileCopies } from '@generator/index';
 import { STATIC_PAGE_JS, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import { CLOUDFLARE_BEACON, FATHOM_SCRIPT, GTAG_SCRIPT, PLAUSIBLE_HOST, UMAMI_HOST, type IntegrationId } from '@shared/integrations';

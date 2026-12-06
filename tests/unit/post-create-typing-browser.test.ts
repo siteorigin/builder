@@ -13,7 +13,7 @@ import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { assetUsages } from '@engine/apply';
+import { assetUsages } from '@pipeline/apply';
 import { run } from './fixtures/seo-site';
 import { starterCollectionOps } from '@shared/content';
 
@@ -28,7 +28,7 @@ const ENTRY = [
   `import { PostsPanel } from ${src('renderer/src/panels/PostsPanel')};`,
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  `import { applyOperations } from ${src('engine/apply')};`,
+  `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { registerPacks } from ${src('catalogue/index')};`,
   'registerPacks(window.__packs);',
   // The writer is put away while the open post is previewed, as the editor does.
@@ -100,7 +100,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

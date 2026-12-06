@@ -9,13 +9,14 @@ import { join } from 'node:path';
 import type { AssetRecord, ProjectState, SiteRedirect } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
-import { generateProject, generateSiteHandle, publishedState, redirectFile, redirectModuleFile } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
+import { generateProject, generateSiteHandle, redirectFile, redirectModuleFile } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { CLOUDFLARE_RULES_MAX, EXCESS_RULES_MESSAGE, excessHostRules, generateHostRedirects, generateHtaccess, generateVercelConfig, HOST_REDIRECTS_FILE, hostRuleMessages, HTACCESS_FILE, overlongHostRules, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { publicationPlan } from '@generator/checks';
 import { resolveRedirects } from '@shared/redirects';
-import { runSeoAudit } from '@engine/seo-audit';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { redirectsRead } from '@agent/context';
 import { fileAtAddress, withheldRoutes, withheldStaticFiles } from '../../src/main/export';
 

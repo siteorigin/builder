@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';

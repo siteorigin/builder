@@ -28,7 +28,7 @@ const ENTRY = [
   `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  `import { applyOperations } from ${src('engine/apply')};`,
+  `import { applyOperations } from ${src('pipeline/apply')};`,
   `import { liveBinding } from ${src('renderer/src/lib/publish-posts-live')};`,
   'window.mount = (state, extra) => {',
   '  flushSync(() => useStore.setState({',
@@ -104,7 +104,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

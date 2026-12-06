@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { checkEditBatch } from '@shared/live/capabilities';
 import { findContent, planReplace, type ContentMatch } from '@shared/find-content';

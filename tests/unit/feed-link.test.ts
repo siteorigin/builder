@@ -5,12 +5,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { linkFromTarget, linkToTarget } from '@shared/richtext';
 import { linkShown } from '@shared/archives';
 import { hasSiteFeed, siteFeedGap } from '@generator/rss';
-import { generateProject, publishedState, resolveLink } from '@generator/index';
+import { generateProject, resolveLink } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { siteLinks } from '@generator/checks';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
 import { describeLink } from '@shared/find-content';

@@ -6,8 +6,8 @@ import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { instancesOf } from '@engine/tree';
-import { applyOperations } from '@engine/apply';
-import { developerModeReason } from '@engine/developer-mode';
+import { applyOperations } from '@pipeline/apply';
+import { developerModeReason } from '@pipeline/developer-mode';
 import { themeDefinition } from '@engine/install';
 import { ProjectSession } from '../../src/main/project/session';
 

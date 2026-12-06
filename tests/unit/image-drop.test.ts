@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition, ImageValue, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { makeInstance } from '@engine/install';
 import { findParent } from '@engine/tree';
 import { P, item, prop } from '@catalogue/dsl';

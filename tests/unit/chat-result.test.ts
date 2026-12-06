@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { ChatMessage } from '@shared/api';
 import type { InstanceNode, ListItem } from '@shared/types';
 import { picturedEntryId, saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges, resumableId, retryableId, standingNote, storedLocations, undoableId } from '../../src/renderer/src/lib/result';

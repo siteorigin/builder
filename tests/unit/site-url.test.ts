@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { GEN_ROOT, generateProject, generateRedirect, generateRobots, generateSitemap } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject, generateRedirect, generateRobots, generateSitemap } from '@generator/index';
+import { GEN_ROOT } from '@shared/component-paths';
 import { checkPublicUrl, checkSiteUrl, hostPublicUrl, publicUrl, publicUrlStanding, publicUrlUnset, siteMount } from '@shared/public-url';
 import { LANGUAGE_CODE_ERROR, siteLanguageProblem } from '@shared/languages';
 import { publicUrlWarning } from '../../src/main/export';

@@ -14,7 +14,7 @@ import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { NOT_FOUND_COMPONENT, RUNTIME_DIR, STYLES_DIR, generateProject, notFoundLanguageSections, routeId, type LanguageSection } from '@generator/index';
 import { GenerationCache } from '@generator/cache';

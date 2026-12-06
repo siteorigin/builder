@@ -9,10 +9,12 @@ import type { InstanceNode, ListItem, OwnerRef, ProjectState, RepeatNode } from 
 import { describeOps } from '@agent/report';
 import { EditOperationSchema, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
-import { validateState } from '@engine/validate';
-import { STYLES_DIR, defFile, generateProject, pageFile, publishedState } from '@generator/index';
+import { validateState } from '@pipeline/validate';
+import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { publishedState } from '@engine/published-state';
+import { defFile } from '@shared/component-paths';
 import { GenerationCache } from '@generator/cache';
 import { archiveFile } from '@generator/archive';
 import { removeRendered, serverHtml } from './generated-site';

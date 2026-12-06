@@ -3,9 +3,9 @@ import type { InstanceNode, ListItem, PageDoc, ProjectState } from '@shared/type
 import { createStarterState } from '@catalogue/starters';
 import { groupFields, listItemImage, listRowTitle } from '@shared/fields';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { CRAWLER_PRESET_LABELS } from '@shared/crawler-policy';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { P } from '@catalogue/dsl';
 import { installComponent, makeInstance } from '@engine/install';
 import { embedHiddenProps } from '@shared/embed';

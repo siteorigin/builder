@@ -27,7 +27,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildSync } from 'esbuild';
 import { chromium } from 'playwright';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { marketCookieName } from '@generator/shopify-cart';
 import { SERVER_HEADERS_FILE } from '@generator/host-redirects';

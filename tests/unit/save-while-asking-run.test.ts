@@ -30,7 +30,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { readFields } = await import('@shared/held');
 const { upsertCreatesIn } = await import('@agent/completeness');
 const { PreviewCheck } = await import('@agent/preview-check');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { makeNote, notePlace, NotesStore } = await import('../../src/main/project/notes');
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;

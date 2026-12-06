@@ -11,10 +11,11 @@ import { createStarterState, startersFor } from '@catalogue/starters';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { prop, P, type ComponentSpec } from '@catalogue/dsl';
 import { makeInstance } from '@engine/install';
-import { applyOperations } from '@engine/apply';
-import { blocksSaving, introducedDiagnostics, validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
 import { nestingProblems, tagOptions, tagProblem } from '@engine/semantic-tags';
-import { defFile, generateProject } from '@generator/index';
+import { generateProject } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { ELEMENT_TAG_GROUPS, TEXT_TAG_GROUPS, standingReason, tagSelectOptions, unavailableReasons } from '../../src/renderer/src/lib/tag-options';
 
 const managed = (spec: ComponentSpec) => FOUNDATION_AUTHOR.managed(spec);

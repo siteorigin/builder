@@ -10,7 +10,7 @@ import { BUNDLED_PACKS, BUNDLED_PACK_IDS, PACK_MANIFEST, type PackManifest } fro
 import type { ThemePack } from '@catalogue/pack';
 import { defaultTheme, findTheme } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { buildSearchIndex } from '@generator/search';
 import { pageHeadings, renderedContent } from '@generator/checks';
 import { loadPackDir } from '../../src/main/packs/loader';

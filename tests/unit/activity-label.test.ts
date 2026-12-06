@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ProjectState, SourceDoc } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { displayName } from '@engine/tree';
 import { pagesPrefix } from '@shared/collections';
 import { activityLabel, UNKNOWN_TOOL_LABEL, type LabelContext } from '@agent/activity-label';

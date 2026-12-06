@@ -19,7 +19,7 @@ import { reviewEntryId, reviewNote, standingNote, undoableId } from '../../src/r
 import { reviewPlan, stepChangeText, turnName } from '../../src/renderer/src/lib/turn-review';
 import { ownAddress, ownAddresses, sideChanges, stepChanges } from '../../src/main/project/turn-review';
 import { withManaged } from './fixtures/component-contract-designs';
-import { defFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];

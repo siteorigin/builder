@@ -15,9 +15,9 @@ import { foundationDesign, projectDesign, restorePacks } from './fixtures/packs'
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 import { generateProject, pageFile } from '@generator/index';
 import { formFieldKey } from '@shared/form-contract';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { planSwap, swapTarget } from '@engine/swap';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { ProjectSession } from '../../src/main/project/session';
 import { swapChoices } from '../../src/renderer/src/lib/swap-choices';
 

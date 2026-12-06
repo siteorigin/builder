@@ -10,10 +10,11 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState, startersFor } from '@catalogue/starters';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
-import { applyOperations } from '@engine/apply';
-import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@engine/validate';
-import { bodyPaints, elementContrastDiagnostics, scrimColor } from '@engine/element-contrast';
-import { defKey, effectiveTokens } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@pipeline/validate';
+import { bodyPaints, elementContrastDiagnostics, scrimColor } from '@pipeline/element-contrast';
+import { effectiveTokens } from '@engine/effective-tokens';
+import { defKey } from '@shared/component-paths';
 
 /** The class prefix of the test's card design (`p_card`), as the generator names it. */
 const CARD_CLASS = `so-${defKey('p_card')}`;

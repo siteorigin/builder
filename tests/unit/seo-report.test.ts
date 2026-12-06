@@ -11,7 +11,7 @@ import { projectSummary } from '@agent/context';
 import { FINDINGS_PER_PART } from '@agent/seo-report';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
 import { selectionTarget } from '@agent/selection';
-import { runSeoAudit } from '@engine/seo-audit';
+import { runSeoAudit } from '@pipeline/seo-audit';
 import { copy, run, auditSite } from './fixtures/seo-site';
 
 const MAX_RESULT_CHARS = 24000;

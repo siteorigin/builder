@@ -12,8 +12,10 @@ import type { AssetRecord, ComponentDefinition, ElementNode, ImageNode, Instance
 import { PARALLAX_PRESETS, partStyleControls, stateStyleError, styleSetFor, styleToCss, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { prop } from '@catalogue/dsl';
-import { applyOperations } from '@engine/apply';
-import { defFile, generateProject, generateSiteCss, nodeClass, pageFile, pageNodeClass } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject, generateSiteCss, pageFile } from '@generator/index';
+import { nodeClass, pageNodeClass } from '@shared/component-names';
+import { defFile } from '@shared/component-paths';
 import { PARALLAX_CSS, setsParallax, whereMoving } from '@generator/parallax';
 import { GenerationCache } from '@generator/cache';
 import { staticPageIds } from '@generator/static-pages';

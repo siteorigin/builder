@@ -15,9 +15,10 @@ import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } fro
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { GenerationCache } from '@generator/cache';
-import { SCRIPTS_CLASS, defFile, generateProject, pageFile } from '@generator/index';
+import { SCRIPTS_CLASS, generateProject, pageFile } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticHtmlReason, staticHtmlVerdict, staticPageIds, staticPageModule } from '@generator/static-pages';
 import { sha256Hex } from '@shared/sha256';
 import { withoutCodeMarkers } from '../../src/main/codecheck';

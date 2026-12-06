@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ComponentDefinition, ElementRef, ImageNode, InstanceNode, LinkNode, ProjectState, TextNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { readField } from '@shared/held';
 import { ProjectSession } from '../../src/main/project/session';

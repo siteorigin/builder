@@ -11,7 +11,7 @@ import type { ProjectState, TokenDef } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { restorePacks } from './fixtures/packs';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject, generateTokensCss } from '@generator/index';
 import { TYPE_SCALE_ROLES } from '@shared/type-scale';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';

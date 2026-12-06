@@ -6,8 +6,9 @@ import { compile } from "svelte/compiler";
 import { describe, expect, it } from "vitest";
 import { createStarterState } from "@catalogue/starters";
 import { catalogueEntries, listThemes } from "@catalogue/index";
-import { applyOperations } from "@engine/apply";
-import { defFile, generateProject } from "@generator/index";
+import { applyOperations } from "@pipeline/apply";
+import { generateProject } from "@generator/index";
+import { defFile } from '@shared/component-paths';
 
 describe("generated components", () => {
   for (const theme of listThemes()) {

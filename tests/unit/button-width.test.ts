@@ -16,7 +16,7 @@ import type { ProjectState } from '@shared/types';
 import { MEDIA_QUERIES } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 
 type Op = Parameters<typeof applyOperations>[1][number];

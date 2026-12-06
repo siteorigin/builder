@@ -25,8 +25,8 @@ import {
   type FormSite
 } from '@shared/form-contract';
 import { installComponent, makeInstance } from '@engine/install';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
 
 /** Foundation's contact form, as the app loads it. */
 const contactForm = getTheme('foundation').components.find((c) => c.componentId === 'contact.form')!;

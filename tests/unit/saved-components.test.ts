@@ -49,7 +49,7 @@ vi.mock('electron', () => ({
 }));
 
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { codeBrought, packagedDefinitions } = await import('@engine/component-package');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { buildComponentPackage, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
@@ -57,7 +57,7 @@ const { Controller } = await import('../../src/main/controller');
 const { updateSettings } = await import('../../src/main/settings');
 const store = await import('../../src/main/saved-components');
 const { describeOps } = await import('@agent/report');
-const { defFile } = await import('@generator/index');
+const { defFile } = await import('@shared/component-paths');
 
 type Session = InstanceType<typeof ProjectSession>;
 const openFile = fsp.open.bind(fsp);

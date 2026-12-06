@@ -9,10 +9,10 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { orderedEntries } from '@shared/collections';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { csvText } from '@shared/csv';
 import { MAX_RECORD_COLUMNS, MAX_RECORD_ROWS, RecordFileError, readCsvTable, readJsonTable, readRecordTable } from '@shared/record-table';
-import { collectionSheet, fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, type RecordMapping } from '@engine/record-import';
+import { collectionSheet, fieldsLeftOut, planRecordImport, recordTargets, suggestMapping, type RecordMapping } from '@pipeline/record-import';
 
 /** A Business site with Courses: records at /courses/, with a code, a duration, tuition, a level, a start date, a page and a summary. */
 function courses(): ProjectState {

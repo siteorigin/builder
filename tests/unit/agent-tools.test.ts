@@ -19,7 +19,7 @@ import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/compo
 import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, UPSERT_BRIEF, upsertToolSchema, withStoredFields } from '@agent/macros';
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { VISITOR_TEXT_KEYS, ownVisitorTextFor, visitorTextLimit } from '@shared/visitor-text';
 import { siteLanguage } from '@shared/languages';
 import type { EditOperation } from '@shared/ops';
@@ -39,13 +39,14 @@ import { checkExample, retrieveExamples } from '@agent/examples';
 import { contrastRatio, derivedBrandTokens } from '@agent/brand';
 import { TYPE_SCALE_CHOICES, TYPE_SCALE_ROLES, scaleMetrics } from '@shared/type-scale';
 import { ProjectSession } from '../../src/main/project/session';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { installComponent, makeInstance } from '@engine/install';
 import { compileProject } from '../../src/main/compile';
-import { effectiveTokens, resolveInstanceProps } from '@generator/index';
+import { resolveInstanceProps } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { evaluatePairs } from '@shared/contrast';
 import { PALETTE_MOODS, harmonizePalette } from '@shared/palette';
-import { applyOperation } from '@engine/apply';
+import { applyOperation } from '@pipeline/apply';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[];
 type JsonSchemaLike = { type?: string; description?: string; anyOf?: JsonSchemaLike[]; properties?: Record<string, JsonSchemaLike> };

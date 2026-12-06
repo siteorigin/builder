@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ProjectState, ResponsiveScope, ResponsiveStyles } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { styleToCss, VIEWPORT_PRESETS } from '@shared/styles';
 import { designStyles } from '@shared/variants';
-import { generateComponentsCss, generateSiteCss, nodeClass, overrideClass, variantClass } from '@generator/index';
+import { generateComponentsCss, generateSiteCss } from '@generator/index';
+import { nodeClass, overrideClass, variantClass } from '@shared/component-names';
 import { readStyleNumber, refinementShown, styleReached, styleUnder } from '../../src/renderer/src/lib/style-source';
 import { STICKY_BELOW_HEADER, STYLE_PROP_MAP } from '@shared/styles';
 import { makeInstance } from '@engine/install';

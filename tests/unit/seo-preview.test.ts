@@ -8,7 +8,8 @@ import type { ProjectState } from '@shared/types';
 import type { SeoSubject } from '@shared/seo';
 import { createSeoResolver } from '@generator/seo-metadata';
 import { documentGraph } from '@generator/structured-data';
-import { generateEntry, generatePage, publishedState } from '@generator/index';
+import { generateEntry, generatePage } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { lengthMeter, previewDocument, resultDate, resultNoun, structuredPreview, withTypedSeo } from '../../src/renderer/src/lib/seo-preview';
 import { copy, run, seoSite } from './fixtures/seo-site';
 

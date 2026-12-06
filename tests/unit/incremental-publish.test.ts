@@ -6,9 +6,9 @@ import { basename, dirname, join, relative as nativeRelative, sep } from 'node:p
 import type { InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { isSampleFinding } from '@engine/sample-content';
-import type { Diagnostic } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { isSampleFinding } from '@pipeline/sample-content';
+import type { Diagnostic } from '@pipeline/validate';
 import { generateProject, packFileCopies, pageFile } from '@generator/index';
 import { ProjectSession, statTrusted, type SessionEvent } from '../../src/main/project/session';
 import { stateToAuthoredSources } from '../../src/main/project/documents';

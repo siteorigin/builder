@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { shellMenu } from '@engine/tree';
 import { dropHeaderLinks, headerOrder, keepHeaderOrder, menuBefore } from '@engine/header-order';
 import { pagesTouched } from '../../src/agent/report';

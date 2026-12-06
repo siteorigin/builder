@@ -10,8 +10,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { defFile, generateProject } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { restorePacks } from './fixtures/packs';
 import { registerManaged } from './fixtures/component-contract-designs';
 

@@ -10,9 +10,10 @@ import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } fro
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
-import { applyOperations } from '@engine/apply';
-import { blocksSaving, introducedDiagnostics, validateState } from '@engine/validate';
-import { defFile, generateProject, keptPanels } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { blocksSaving, introducedDiagnostics, validateState } from '@pipeline/validate';
+import { generateProject, keptPanels } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { UTIL_JS } from '@generator/runtime-files';
 import { getTheme } from '@catalogue/index';
 import { P, eq, prop, uiState, type ComponentSpec } from '@catalogue/dsl';

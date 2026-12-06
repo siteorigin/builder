@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
 import { FIRST_STEPS, firstStepsDone, firstStepsStart, headingTarget, readFirstSteps, type FirstStepsRecord } from '@shared/first-steps';
 

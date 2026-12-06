@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStarterState, isUntouchedStarterSite, markStarterPictures, startersFor } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { ProjectState } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 

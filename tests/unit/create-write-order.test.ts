@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { EditOperation } from '@shared/ops';
 import { ProjectSession } from '../../src/main/project/session';
 import { eachAtMost } from '../../src/main/project/fsutil';

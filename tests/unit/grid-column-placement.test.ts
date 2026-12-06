@@ -9,7 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState, ResponsiveStyles } from '@shared/types';
 import { VIEWPORT_PRESETS, flattenStyles, validateStyleValue, wideOnlyStyle, type StyleLayer } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
-import { generateComponentsCss, generateSiteCss, nodeClass, overrideClass, variantClass } from '@generator/index';
+import { generateComponentsCss, generateSiteCss } from '@generator/index';
+import { nodeClass, overrideClass, variantClass } from '@shared/component-names';
 import { withManaged } from './fixtures/component-contract-designs';
 import { styleUnder } from '../../src/renderer/src/lib/style-source';
 

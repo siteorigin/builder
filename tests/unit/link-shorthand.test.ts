@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizeLink, normalizeRichText } from '@engine/values';
 import { linkFromTarget } from '@shared/richtext';
 import { resolveLink } from '@generator/index';

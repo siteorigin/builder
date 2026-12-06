@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { entryQuery } from '@shared/entry-feed';
 
 type FeedQueryFieldProps = { prop: string; label: string; value: unknown; query: unknown; state: ProjectState; onChange: (v: string) => void };

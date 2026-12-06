@@ -7,10 +7,10 @@ import { describe, expect, it } from 'vitest';
 import type { InstanceNode, LinkValue, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance, placedDefaultItems } from '@engine/install';
 import { EngineError } from '@engine/tree';
-import { blocksSaving, validateState } from '@engine/validate';
+import { blocksSaving, validateState } from '@pipeline/validate';
 import { managedContactDetails } from './fixtures/contact-links-designs';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);

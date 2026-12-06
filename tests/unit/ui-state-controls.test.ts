@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ElementNode, LinkNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { validateState } from '@engine/validate';
+import { applyOperations } from '@pipeline/apply';
+import { validateState } from '@pipeline/validate';
 import {
   actionWords,
   addOptionOp,

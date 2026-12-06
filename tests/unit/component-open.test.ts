@@ -9,7 +9,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { ComponentDefinition, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
 
 vi.stubGlobal('window', {

@@ -29,8 +29,8 @@ const { updateSettings } = await import('../../src/main/settings');
 const { setEditorHandOff } = await import('../../src/main/external-editor');
 const { sha } = await import('../../src/main/project/fsutil');
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
-const { defFile } = await import('@generator/index');
+const { applyOperations } = await import('@pipeline/apply');
+const { defFile } = await import('@shared/component-paths');
 const { NO_TEST_FILES } = await import('../../src/main/runtime/project-tests');
 
 const dirs: string[] = [];

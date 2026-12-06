@@ -10,7 +10,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { publishedHead } from '@generator/index';
 import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS, publishedHeadParts } from '@generator/privacy-consent';
 import { formEventsScript } from '@generator/form-events';

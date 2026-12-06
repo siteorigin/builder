@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { InspectionChecks, InspectionIssue } from '../../src/shared/inspection';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject, routeId } from '@generator/index';
 import { pageDirection } from '@shared/languages';
 import { bridge } from './bridge-script';

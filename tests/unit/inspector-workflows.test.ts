@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ElementNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations, captureClipboard } from '@engine/apply';
+import { applyOperations, captureClipboard } from '@pipeline/apply';
 import { EngineError, anchorCapable, codeTakesOverrides, enclosingRepeatProp, entranceCapable } from '@engine/tree';
-import { validateState } from '@engine/validate';
-import { isSampleFinding } from '@engine/sample-content';
-import { defFile, generateProject, overrideClass } from '@generator/index';
+import { validateState } from '@pipeline/validate';
+import { isSampleFinding } from '@pipeline/sample-content';
+import { generateProject } from '@generator/index';
+import { overrideClass } from '@shared/component-names';
+import { defFile } from '@shared/component-paths';
 import { pageSections, planSectionPick } from '@generator/checks';
 import { columnLayoutPart } from '@shared/styles';
 import { P, item, prop } from '@catalogue/dsl';

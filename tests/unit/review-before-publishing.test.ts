@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { Diagnostic, ProjectSnapshot, PublishStatus } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { healthDiagnostics, neverPublished, reviewBeforePublishing, statusTallies } from '../../src/renderer/src/lib/sample-review';
 
 type Shown = Pick<ProjectSnapshot, 'state' | 'publishStatus' | 'unexported'>;

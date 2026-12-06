@@ -14,12 +14,14 @@ import { MEDIA_QUERIES, STATE_STYLE_PROPS, flattenStates } from '@shared/styles'
 import { createStarterState } from '@catalogue/starters';
 import { FOUNDATION_AUTHOR, projectDesign } from './fixtures/packs';
 import { P, item, prop } from '@catalogue/dsl';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
 import { tokenUsageCounts } from '@engine/tokens';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { makeInstance } from '@engine/install';
-import { defFile, generateProject, generateSiteCss, nestedStateClass, nodeClass, pageNodeClass, variantClass } from '@generator/index';
+import { generateProject, generateSiteCss, nestedStateClass } from '@generator/index';
+import { nodeClass, pageNodeClass, variantClass } from '@shared/component-names';
+import { defFile } from '@shared/component-paths';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);

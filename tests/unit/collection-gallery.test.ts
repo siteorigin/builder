@@ -8,11 +8,12 @@ import type { AssetRecord, GalleryItem, InstanceNode, ListProp, OwnerRef, Projec
 import { MAX_GALLERY_PHOTOS } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations, assetUsages } from '@engine/apply';
+import { applyOperations, assetUsages } from '@pipeline/apply';
 import { EngineError } from '@engine/tree';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { isDefaultLayout } from '@engine/collection-layouts';
-import { generateProject, publishedState } from '@generator/index';
+import { generateProject } from '@generator/index';
+import { publishedState } from '@engine/published-state';
 import { entryFieldSchema, entryFieldValue } from '@shared/entry-fields';
 import { galleryFitProblem, galleryListProp } from '@shared/gallery-field';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';

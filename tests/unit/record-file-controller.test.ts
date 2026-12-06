@@ -38,7 +38,7 @@ vi.mock('electron', () => ({
 }));
 
 const { createStarterState } = await import('@catalogue/starters');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { readCsvTable, MAX_RECORD_FILE_BYTES } = await import('@shared/record-table');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');

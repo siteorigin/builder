@@ -8,11 +8,12 @@ import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/ty
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { startFreshSite } from '@engine/fresh-site';
-import { validateState, websiteFormNotes } from '@engine/validate';
-import { RUNTIME_DIR, defFile, generateProject, generateVisitorTextJs, publishedHead } from '@generator/index';
+import { validateState, websiteFormNotes } from '@pipeline/validate';
+import { RUNTIME_DIR, generateProject, generateVisitorTextJs, publishedHead } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { consentPolicy, showsConsent } from '@generator/privacy-consent';
 import { TURNSTILE_KEYS, showsTurnstile } from '@generator/turnstile';
 import { formServiceSetup, formUnsendable, siteKeyTooLong, turnstileKeyProblem, turnstileOn } from '@shared/form-contract';

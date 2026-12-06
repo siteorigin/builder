@@ -19,7 +19,7 @@ import { catalogueComponent } from '@catalogue/index';
 import { P, prop } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
 import { definitionHash } from '@shared/definition-hash';
-import { applyOperations, sourceHash } from '@engine/apply';
+import { applyOperations, sourceHash } from '@pipeline/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { Orchestrator, type AgentImages, type AgentLibrary } from '@agent/orchestrator';
 import { buildComponentPackage, preparePackageImport } from '../../src/main/project/component-package';

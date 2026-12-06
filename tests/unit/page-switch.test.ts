@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { commandText, exactDetailFirst, isAddress, matchesWords, pageChoices, pageMenuItems } from '../../src/renderer/src/lib/page-switch';
 
 /** The issue's studio site: two pages titled Portfolio, at /lookbook/ and /portfolio-archive/. */

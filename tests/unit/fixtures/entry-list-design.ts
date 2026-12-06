@@ -5,7 +5,7 @@
  */
 import type { ListProp, PropSchema, ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { item, prop } from '@catalogue/dsl';
 import { projectDesign, type DesignSpec } from './packs';
 

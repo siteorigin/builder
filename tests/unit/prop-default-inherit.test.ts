@@ -3,15 +3,15 @@
 import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject } from '@generator/index';
 import { inheritsDefault } from '@engine/install';
-import { contentModeRefusal } from '@engine/content-mode';
+import { contentModeRefusal } from '@pipeline/content-mode';
 import { canEditOperation } from '@shared/live/capabilities';
 import { agentProps, inheritedProps } from '../../src/agent/context';
 import { rowsFromProperties, sourceDefaults } from '../../src/renderer/src/lib/prop-schema';
 import type { CodePropsTaken } from '@shared/api';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { homeHeading } from '@shared/first-steps';
 import { formToolDescription } from '@generator/webmcp';
 

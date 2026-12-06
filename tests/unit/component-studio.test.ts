@@ -7,8 +7,9 @@ import { PREVIEW_MODULE } from '@shared/component-preview';
 import { descOf, listPropFor, needsStudio, refExists, studioRef, studioCtx, studioDescOf, studioDesignCtx, studioPick, designCtx, type BridgeDesc } from '@shared/model';
 import { NEW_STUDIO, STUDIO_SETTLE_MS, StudioLoads, placementOption, swapHold, studioChoices, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioSpec, studioStates, studioVariants } from '@shared/studio';
 import { catalogueComponent } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
-import { defFile, generateProject } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { generateProject } from '@generator/index';
+import { defFile } from '@shared/component-paths';
 import { mediaBlock, servicesGrid } from './fixtures/component-studio-designs';
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 

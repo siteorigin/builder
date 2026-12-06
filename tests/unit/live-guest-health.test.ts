@@ -21,7 +21,7 @@ vi.mock('electron', () => ({
 const { Controller } = await import('../../src/main/controller');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
-const { keptSampleKey, isSampleFinding } = await import('@engine/sample-content');
+const { keptSampleKey, isSampleFinding } = await import('@pipeline/sample-content');
 
 type Attaching = { attach(s: unknown, workspace: object, runtime: object): Promise<void> };
 

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateProject, pageFile } from '@generator/index';
 import { createSeoResolver } from '@generator/seo-metadata';
 import { archiveWords } from '@shared/archives';

@@ -13,7 +13,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes, registerPacks, type ThemePack } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { executeTool, findsOtherThemes, FOCUSED_PAGE_OPERATIONS, toolDefinitions, type ToolHost } from '@agent/tools';

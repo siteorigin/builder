@@ -6,11 +6,11 @@
 import { describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { P } from '@catalogue/dsl';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { planSwap } from '@engine/swap';
 import { contractConflicts } from '@engine/theme-updates';
-import { validateState } from '@engine/validate';
+import { validateState } from '@pipeline/validate';
 import { normalizeProp } from '@engine/values';
 import { generateProject } from '@generator/index';
 import type { ShopifyBinding, ShopifyConnection } from '@shared/shopify/connection';

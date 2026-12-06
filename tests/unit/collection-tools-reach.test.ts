@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { checkAuthority, type Authority, type AuthorityGrants } from '@agent/scope';
 import { orderedEntries } from '@shared/collections';

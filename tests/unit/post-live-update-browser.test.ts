@@ -27,7 +27,7 @@ const ENTRY = [
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { Toasts } from ${src('renderer/src/components/ui')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
-  `import { applyOperations } from ${src('engine/apply')};`,
+  `import { applyOperations } from ${src('pipeline/apply')};`,
   // `extra` goes into the snapshot (its publishing status, a read-only opening, its key); `remote` is the live session.
   'window.mount = (state, extra, remote) => {',
   '  flushSync(() => useStore.setState({',
@@ -86,7 +86,7 @@ async function bundle(): Promise<string> {
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     define: { 'process.env.NODE_ENV': '"development"' },
     plugins: [
       {

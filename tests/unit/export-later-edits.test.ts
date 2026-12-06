@@ -64,7 +64,7 @@ const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { endpointParts, laterWebsiteEdits, unexportedChanges, withEndpoints } = await import('../../src/main/later-edits');
 const { endpointDigests } = await import('../../src/main/project/endpoints');
-const { applyOperations } = await import('@engine/apply');
+const { applyOperations } = await import('@pipeline/apply');
 const { updateSettings } = await import('../../src/main/settings');
 
 const dirs: string[] = [];

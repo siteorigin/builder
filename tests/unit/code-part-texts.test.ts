@@ -7,7 +7,7 @@ import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
-import { applyOperations, sourceHash } from '@engine/apply';
+import { applyOperations, sourceHash } from '@pipeline/apply';
 import { authorityFor, checkAuthority, codePartReach, type Authority } from '@agent/scope';
 import { selectionTools } from '@agent/selection';
 import { describeSelection } from '@agent/context';

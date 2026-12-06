@@ -13,7 +13,7 @@ import { validateOperation, type EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes, registerPacks } from '@catalogue/index';
 import { restorePacks } from './fixtures/packs';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { describeOps } from '../../src/agent/report';
 import { checkEditBatch } from '../../src/shared/live/capabilities';
 import { ProjectSession } from '../../src/main/project/session';

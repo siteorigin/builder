@@ -4,7 +4,7 @@ import type { ElementNode, OwnerRef, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { registerBeside, restorePacks, testPack } from './fixtures/packs';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import type { AssetRecord, InstanceNode } from '@shared/types';
 import { dropListSpecs, dropRefusal, dropTarget, incomingOrder, insertDestination, insertIndex, INSIDE_ITSELF, measuredLists, measureIds, MOVE_TOP, MOVE_UNSHOWN, moveDestination, savingProblems, slotKey, slotOfKey, type Measured } from '../../src/renderer/src/lib/insert-drop';
 import { imageInsertOps } from '../../src/renderer/src/lib/image-drop';

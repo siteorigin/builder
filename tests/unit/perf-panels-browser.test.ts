@@ -49,7 +49,7 @@ async function bundle(): Promise<string> {
     logLevel: 'silent',
     mode: 'production',
     oxc: { jsx: { runtime: 'automatic', development: false } },
-    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'pipeline', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
     // React DOM as the editor ships it: the counters read what its production build leaves on each fiber.
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [

@@ -12,7 +12,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { publishedHead } from '@generator/index';
 import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS, consentStorageKey } from '@generator/privacy-consent';
 import { builtInVisitorText } from '@shared/visitor-text';

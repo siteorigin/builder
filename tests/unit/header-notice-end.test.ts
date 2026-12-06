@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState, StringProp } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { HEADER_NOTICE_END, HEADER_NOTICE_EXPIRED, expiredHeaderNotices } from '@generator/checks';
 import { generateProject } from '@generator/index';

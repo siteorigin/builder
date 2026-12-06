@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { stateToDocs } from '../../src/main/project/documents';
 import { frozen } from '@engine/draft';
 import { mkdtempSync, rmSync } from 'node:fs';

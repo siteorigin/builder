@@ -6,7 +6,7 @@ import type { ElementNode, ElementRef, InstanceNode, NodeTree, OwnerRef, Project
 import type { EditOperation } from '@shared/ops';
 import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { ProjectSession } from '../../src/main/project/session';
 
 // Deleting a parent that holds a component placement or slot content asks first (#662): Delete all, Remove wrapper &

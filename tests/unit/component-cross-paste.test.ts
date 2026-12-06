@@ -49,7 +49,7 @@ vi.mock('electron', () => ({
 }));
 
 const { createStarterState } = await import('@catalogue/starters');
-const { validateState } = await import('@engine/validate');
+const { validateState } = await import('@pipeline/validate');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { collectionsRead } = await import('@engine/component-package');

@@ -15,8 +15,9 @@ import { chromium, webkit, type Browser, type BrowserContextOptions, type Browse
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ColorSchemeMode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
-import { STYLES_DIR, effectiveTokens, generateProject, pageFile } from '@generator/index';
+import { applyOperations } from '@pipeline/apply';
+import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
+import { effectiveTokens } from '@engine/effective-tokens';
 import { themeStorageKey, themeToggleJs } from '@generator/color-scheme';
 import { contrastBetween } from '@shared/contrast';
 import { parseColor } from '@shared/color';

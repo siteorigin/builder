@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OwnerRef, ProjectState, SourceDoc } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { isGeneratedReadme, projectReadme } from '../../src/main/export';
 import { HANDOVER_HEADING, projectHandover } from '../../src/main/handover';
 

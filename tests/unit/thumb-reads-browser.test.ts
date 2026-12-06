@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme, listThemes } from '@catalogue/index';
-import { applyOperations } from '@engine/apply';
+import { applyOperations } from '@pipeline/apply';
 import { generateComponentPreview } from '@generator/preview';
 import { PREVIEW_COMPONENT_STYLES, PREVIEW_MODULE } from '@shared/component-preview';
 import { parseReads, STILL_CSS, thumbReads } from '../../src/main/runtime/thumb-reads';

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { STYLE_PROP_MAP, menuTokens, validateStyleValue } from "@shared/styles";
 import type { ProjectState, TokenDef } from "@shared/types";
 import { createStarterState } from "@catalogue/starters";
-import { applyOperations } from "@engine/apply";
-import { validateState } from "@engine/validate";
+import { applyOperations } from "@pipeline/apply";
+import { validateState } from "@pipeline/validate";
 
 const c = (id: string): TokenDef => ({ id, label: id, group: "container", value: "720px" }) as TokenDef;
 const tokens = [c("container.gutter"), c("container.reading"), c("container.content"), { id: "space.md", label: "M", group: "space", value: "16px" } as TokenDef];

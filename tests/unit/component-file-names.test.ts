@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
-import { defFile, defKey, generateProject } from '@generator/index';
+import { generateProject } from '@generator/index';
+import { defFile, defKey } from '@shared/component-paths';
 import { projectDesign } from './fixtures/packs';
 import { HERO_SPLIT } from './fixtures/generator-designs';
 
