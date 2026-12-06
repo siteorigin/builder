@@ -159,7 +159,7 @@ type Win = {
   keyLook: () => { border: string; font: string };
   ink: (selector: string) => string;
   TIMES: { delay: number; handoff: number };
-  pointerInFrame: () => void;
+  pointerInFrame: (at?: number) => void;
 };
 
 describe.skipIf(!browserInstalled)('the app tooltip', () => {
@@ -420,9 +420,16 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await hover('alpha');
     await wait(times.delay + 50);
     const b = (await tip().boundingBox())!;
+    const bubble = () => page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await hover('frame', 1);
-    await wait(30);
-    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await wait(60);
+    await bubble();
+    expect(await tipText()).toBe('Alpha');
+    // Each crossing waits afresh: the first one's wait is over once the pointer is back.
+    await wait(10);
+    await hover('frame', 1);
+    await wait(100);
+    await bubble();
     await wait(times.delay * 3);
     expect(await tipText()).toBe('Alpha');
   });
@@ -438,14 +445,19 @@ describe.skipIf(!browserInstalled)('the app tooltip', () => {
     await page.evaluate(() => (globalThis as never as Win).pointerInFrame());
     await wait(times.delay);
     expect(await tip().count()).toBe(0);
-    // A report that comes once the pointer is back on the window's controls closes nothing.
+    // A report that comes once the pointer is back on the window's controls closes nothing, nor one made before it came back.
     await page.mouse.move(600, 500, { steps: 4 });
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     expect(await tipText()).toBe('Beta');
     await page.evaluate(() => (globalThis as never as Win).pointerInFrame());
+    await page.evaluate(() => (globalThis as never as Win).pointerInFrame(1));
     await wait(times.delay);
     expect(await tipText()).toBe('Beta');
+    // One the page made since says the pointer is on it, though the window never heard it go in (a frame drawn under a still pointer).
+    await page.evaluate(() => (globalThis as never as Win).pointerInFrame(Number.MAX_SAFE_INTEGER));
+    await wait(times.delay);
+    expect(await tip().count()).toBe(0);
   });
 
   it('closes when the window loses focus', async () => {

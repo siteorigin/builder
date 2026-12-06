@@ -70,7 +70,11 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     'pointerover',
     (e) => {
       inFrame = e.target instanceof HTMLIFrameElement;
-      if (inFrame) pointerInFrame();
+      if (inFrame) return pointerInFrame();
+      // Back on the window's controls: a wait begun in the frame is over, and the next crossing waits afresh.
+      hostAt = performance.timeOrigin + e.timeStamp;
+      if (frameTimer) clearTimeout(frameTimer);
+      frameTimer = null;
     },
     true
   );
@@ -78,15 +82,19 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 
 /** Whether the pointer is in a frame: so until the window hears it anywhere, as when it rests on the page from the start. */
 let inFrame = true;
+/** When the window last heard the pointer on its own controls, on the clock the page's reports use (`timeOrigin` + time). */
+let hostAt = 0;
 let frameTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
  * The pointer is in a frame (the preview's own report of a hover says so too): the tooltip on screen closes once it has
  * stayed there a moment. The frame keeps the pointer's moves from the window, so the tooltip would never hear it leave
- * the control and would stay over the page (#3762). A report that arrives once the pointer is back on the window's
- * controls closes nothing: the tooltip there may be the one it has just opened.
+ * the control and would stay over the page (#3762). A report made before the pointer came back to the window's controls
+ * closes nothing (the tooltip there may be the one it has just opened); one made since (`at`, when the page heard the
+ * pointer) says it is in the frame, even where the window never heard it go in (a frame drawn under a still pointer).
  */
-export function pointerInFrame() {
+export function pointerInFrame(at?: number) {
+  if (typeof at === 'number' && at > hostAt) inFrame = true;
   if (!inFrame || frameTimer || !open.size) return;
   frameTimer = setTimeout(() => {
     frameTimer = null;

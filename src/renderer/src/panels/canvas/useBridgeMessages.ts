@@ -802,7 +802,7 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       if (!m) return;
       // The person is working in the page: a tooltip the editor's chrome still shows gives way, whatever the canvas does with it.
       if (inPage(m)) {
-        if (m.type === 'hover') pointerInFrame();
+        if (m.type === 'hover') pointerInFrame(typeof m.payload.at === 'number' ? m.payload.at : undefined);
         else dismissTooltip();
       }
       // A page loaded, moved on in place or caught up with a change: what it reports from here on is about that.
