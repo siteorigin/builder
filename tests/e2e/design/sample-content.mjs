@@ -102,11 +102,11 @@ const skip = (state, why) => (skipped.push(state), console.log(`skipped ${state}
 const sites = join(WORK, 'sites');
 await createProject(win, { name: 'Harbour Lane Studio', parentDir: sites, starter: 'business', sampleImages: true });
 await pause(2500);
-// The scan has run once the count names anything at all.
-await win.locator('.status-bar button.problems', { hasText: /\d/ }).waitFor({ timeout: 60000 });
+// The scan has run once the bar asks for a review (#3763: placeholders are never counted there as warnings).
+await win.locator('.status-bar button.problems', { hasText: 'Review before publishing' }).waitFor({ timeout: 60000 });
 console.log('status bar:', (await win.locator('.status-bar button.problems').innerText()).replace(/\s+/g, ' '));
 
-await shot('sb-starter', '.status-bar button.problems', { area: 'status', text: /\d/ });
+await shot('sb-starter', '.status-bar button.problems', { area: 'status', text: 'Review before publishing' });
 
 await openHealth();
 await shot('health-starter', '.modal .health-summary', { area: 'modal' });
@@ -179,7 +179,7 @@ for (let kept = 0; (await contactRow.count()) && kept < 3; kept++) {
 }
 if (await contactRow.count()) throw new Error('the starter’s sample contact details are still listed after keeping them');
 await closeHealth();
-await shot('sb-samples-only', '.status-bar button.problems', { area: 'status', text: /\d/ });
+await shot('sb-samples-only', '.status-bar button.problems', { area: 'status', text: 'Review before publishing' });
 await openHealth();
 await shot('health-samples-only', '.modal .health-summary', { area: 'modal' });
 

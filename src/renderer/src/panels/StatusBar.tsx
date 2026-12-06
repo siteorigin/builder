@@ -25,7 +25,7 @@ import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '..
 import { openEditorDestination } from '../lib/open-destination';
 import { NotesControl } from './NotesPopover';
 import { PostReadStatus } from './PostReadStatus';
-import { healthDiagnostics, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
+import { healthDiagnostics, neverPublished, reviewBeforePublishing, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { diagnosticHandoff, findingHandoff, guestCanSend, type SeoHandoff } from '../lib/seoHandoff';
 import { conflictPanes, diffCaption, lineDiff, sameVersions, savedCopyDay, savedCopyLabel, shownVersions, type ConflictVersions } from '../lib/conflict-versions';
@@ -65,11 +65,13 @@ function runtimeInfo(runtime: RuntimeState, pageIssue: string | null, frameReady
  * person just settled, which the dialog confirms itself. Sample content is counted apart from the problems and warnings:
  * a change in its count is said as what is left ("104 sample items left to replace or keep"), alone or after the counts
  * it changed with, and an all-clear says what is left of it. `quietSamples` is asked, with the new count, whether that
- * change is exactly what one of Project health's own keeps already said, so it is not said twice.
+ * change is exactly what one of Project health's own keeps already said, so it is not said twice. The status bar
+ * (`bar`) counts the warnings it shows: none of what it sets apart as review before publishing (#3763).
  */
-function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (count: number) => boolean): string {
+function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (count: number) => boolean, bar = false): string {
   const health = useStore((s) => {
     const d = healthDiagnostics(s.snapshot?.state, s.snapshot?.diagnostics, s.keptSamples);
+    const unpublished = bar && neverPublished(s.snapshot?.state, s.snapshot?.publishStatus);
     const conflicts = s.snapshot?.conflicts.length ?? 0;
     const info = runtimeInfo(s.runtime, s.previewIssue, s.frameReady);
     const broken = info.broken;
@@ -77,7 +79,7 @@ function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (co
     // quiet until the page is ready, never "paused" for the moment before the preview begins.
     const phase = s.openingPage ? 'starting' : info.phase;
     // Sample content is counted apart from the warnings.
-    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length, conflicts, phase, d.filter(isSampleFinding).length].join(',');
+    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), d.filter((x) => x.severity === 'warning' && !isSampleFinding(x) && !(bar && reviewBeforePublishing(x, s.snapshot?.state, unpublished))).length, conflicts, phase, d.filter(isSampleFinding).length].join(',');
   });
   const opened = health.split(',')[3];
   const recovering = useRef(opened === 'broken');
@@ -140,7 +142,7 @@ export function StatusBar() {
   const parentRows = useRef<MenuItem[]>([]);
   const parentsNav = useRef<HTMLElement | null>(null);
   // The toolbar says when a conflict appears or clears.
-  const announce = useHealthAnnouncement(() => true);
+  const announce = useHealthAnnouncement(() => true, undefined, true);
   // The preview's button becomes text once it recovers: if it had focus, the Project health count takes it.
   const previewHadFocus = useRef(false);
   const problemsRef = useRef<HTMLButtonElement>(null);
@@ -165,10 +167,12 @@ export function StatusBar() {
   // With the page as it last rendered in its place, the preview is starting until the page takes over (#1766).
   const { dot, label, broken, phase } = openingPage ? { ...info, dot: 'busy', label: info.phase === 'opening' && !keptPageShown ? 'Opening page' : 'Starting preview', phase: 'starting' as const } : info;
   const errors = diagnostics.filter((d) => d.severity === 'error' && d.code !== 'CONFLICT').length + snap.conflicts.length + (broken ? 1 : 0) + (snap.saveFailure ? 1 : 0);
-  // Sample content the website still shows is the author's to replace, not a fault: counted apart, after the warnings,
-  // in neutral ink, so a real warning keeps its colour and its count.
-  const samples = diagnostics.filter(isSampleFinding).length;
-  const warnings = diagnostics.filter((d) => d.severity === 'warning' && !isSampleFinding(d)).length;
+  // The placeholders a starter came with are the author's to replace before the site goes out, not a fault (#3763):
+  // one calm "Review before publishing" after the warnings, in neutral ink and with no count, so a brand-new site never
+  // opens under warning triangles and a real warning keeps the colour to itself. Project health has the counts.
+  const unpublished = neverPublished(snap.state, snap.publishStatus);
+  const review = diagnostics.some((d) => reviewBeforePublishing(d, snap.state, unpublished));
+  const warnings = diagnostics.filter((d) => d.severity === 'warning' && !isSampleFinding(d) && !reviewBeforePublishing(d, snap.state, unpublished)).length;
   // While editing a component everywhere, the path starts at the component (plum), never at a page: its
   // overview, then the design's own layers down to the selection.
   const def = definitionMode && !covered ? snap.state.components[definitionMode.definitionId] : undefined;
@@ -313,14 +317,14 @@ export function StatusBar() {
               {plural(warnings, 'warning')}
             </span>
           )}
-          {(errors > 0 || warnings > 0) && samples > 0 && <span className="sr-only">, </span>}
-          {samples > 0 && (
+          {(errors > 0 || warnings > 0) && review && <span className="sr-only">, </span>}
+          {review && (
             <span className="tally sample">
               <SquarePen aria-hidden="true" />
-              {plural(samples, 'sample item')}
+              Review before publishing
             </span>
           )}
-          {!errors && !warnings && !samples && (
+          {!errors && !warnings && !review && (
             <span className="tally ok">
               <CircleCheck aria-hidden="true" />
               No problems
@@ -1425,7 +1429,8 @@ export function HealthModal() {
     </button>
   );
 
-  // Conflicts are listed with their actions, so their diagnostic copies are skipped. The counts match the status bar's.
+  // Conflicts are listed with their actions, so their diagnostic copies are skipped. The counts are the status bar's,
+  // with what it sets apart as review before publishing counted here too.
   const listedDiagnostics = diagnostics.filter((d) => d.code !== 'CONFLICT' && !isSampleFinding(d));
   const errors = listedDiagnostics.filter((d) => d.severity === 'error');
   const warnings = listedDiagnostics.filter((d) => d.severity === 'warning');

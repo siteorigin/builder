@@ -4,7 +4,7 @@
  * store's keepSamples remembers with the workspace). Project health counts them with the
  * project's own findings, so the status bar never says "No problems" over a detail the Export dialog asks about.
  */
-import type { Diagnostic } from '@shared/api';
+import type { Diagnostic, PublishStatus } from '@shared/api';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { isSampleFinding, samplePlace } from '@engine/sample-content';
@@ -84,8 +84,27 @@ function endedNotices(state: ProjectState, today: string): Diagnostic[] {
 }
 let last: { state?: ProjectState; diagnostics?: readonly Diagnostic[]; kept?: readonly string[]; today?: string; out: Diagnostic[] } = { out: NONE };
 
+/** Whether the website has never gone out: never exported, and never published to a host or a Git repository. */
+export function neverPublished(state: ProjectState | undefined, publish: PublishStatus | null | undefined): boolean {
+  return !state?.published && (publish?.state ?? 'never') === 'never' && (publish?.hostTarget?.state ?? 'never') === 'never';
+}
+
 /**
- * Everything Project health lists and the status bar counts: the project's own findings, the header notices shown past
+ * What the status bar sets apart from its warnings, in neutral ink, as "Review before publishing" (#3763): the
+ * placeholders a starter came with, which a brand-new site shows on purpose, so it never opens under warning triangles.
+ * That is its sample content (isSampleFinding), its sample contact details (SAMPLE_CONTACT), and the empty Home page of
+ * a one-page site that has never gone out, as a new Blank site is. A page emptied on a site with others, or on one
+ * already out, is a warning still. Project health and Publish list each of them as they always have.
+ */
+export function reviewBeforePublishing(d: Diagnostic, state: ProjectState | undefined, unpublished: boolean): boolean {
+  if (isSampleFinding(d)) return true;
+  if (d.severity !== 'warning') return false;
+  if (d.code === 'SAMPLE_CONTACT') return true;
+  return d.code === 'PAGE_EMPTY' && unpublished && !!state && d.owner?.kind === 'page' && d.owner.id === state.site.homePageId && state.site.pageOrder.length === 1;
+}
+
+/**
+ * Everything Project health lists and the status bar counts:the project's own findings, the header notices shown past
  * their end date on this computer's today (#2136), then the sample details not kept on purpose. The same list (the very
  * same array) while the project, its findings, the day and the kept details are, so a store selector reading it is
  * stable, and an editor left open overnight finds a notice that ended yesterday.
