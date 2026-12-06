@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { StaticPreviews } from '../../src/main/static-preview';
+import { homePageHtml } from '../../relay/src/home';
 import { statusPage } from '../../src/shared/status-page';
 import { PREVIEW_CACHE_CONTROL } from '../../src/shared/live/preview';
 import { roomPreviewOrigin } from '../../src/shared/live/relay-url';
@@ -40,6 +41,19 @@ describe('the status page', () => {
     expect(html).toContain('<main class="screen">');
     expect(html).toContain('<img src="https://relay.test/_viewer/mark.svg" alt=""');
     expect(html).toContain('<span class="brand-label">Export preview</span>');
+  });
+
+  it('draws the brand as the mark and the name alone when no label is given, on a sign-in page and the relay home page', () => {
+    const html = statusPage({ title: 'Cloudflare sign-in received', heading: 'Cloudflare sign-in received', text: 'Go back to SiteOrigin Builder.', icon: 'check', brand: { mark: 'inline' } });
+    expect(html).toContain('<span>SiteOrigin Builder</span>');
+    expect(html).not.toContain('brand-sep');
+    expect(html).not.toContain('brand-label');
+    expect(html).not.toContain('·</span>');
+    const home = homePageHtml('https://relay.test', 'https://relay.test/_viewer/mark.svg');
+    expect(home).toContain('<span>SiteOrigin Builder</span></header>');
+    expect(home).not.toContain('brand-sep');
+    expect(home).not.toContain('brand-label');
+    expect(home).not.toContain('Live sessions</span>');
   });
 
   it('in a frame is the viewer’s notice, with no brand line, and only the head it is given', () => {

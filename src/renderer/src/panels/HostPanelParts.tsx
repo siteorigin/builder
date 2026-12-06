@@ -43,7 +43,7 @@ export const refusedStatus = (host: string, method: HostingConnectionMethod | nu
  * already shows its mark and name, so they are not drawn again: the name is kept for readers of the region alone. Not
  * before it is connected: the select says that it isn't.
  */
-export function HostHead({ title, titleId, status, statusTestId, detail, connected, refused, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** After the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** The host refuses the saved token (#3073): the status says so, never as connected. */ refused?: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
+export function HostHead({ title, titleId, status, statusTestId, detail, connected, refused, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** On its own line under the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** The host refuses the saved token (#3073): the status says so, never as connected. */ refused?: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
   if (!connected)
     return (
       <span className="sr-only" id={titleId}>
@@ -60,14 +60,7 @@ export function HostHead({ title, titleId, status, statusTestId, detail, connect
           {refused ? <CircleAlert aria-hidden /> : <CircleCheck aria-hidden />}
           <span data-testid={statusTestId}>{status}</span>
         </span>
-        {detail && (
-          <>
-            <span className="host-panel-sep" aria-hidden>
-              ·
-            </span>
-            {detail}
-          </>
-        )}
+        {detail && <span className="host-panel-detail">{detail}</span>}
       </span>
       {children}
     </div>
