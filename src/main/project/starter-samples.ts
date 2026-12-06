@@ -282,6 +282,7 @@ export async function seedSamples(dir: string, build: string, samples: readonly 
   if (!encoder) throw new Error('The image library\'s version could not be told.');
   const sources = await readSources(samples, true);
   const work = await fs.mkdtemp(join(tmpdir(), 'so-sample-seed-'));
+  const written = new Map<string, string>();
   try {
     // Each photo in a project folder of its own, as nothing a creation imports beside it changes what it writes.
     await eachAtMost(IMPORTS_AT_ONCE, sources, async (s) => {
@@ -290,6 +291,12 @@ export async function seedSamples(dir: string, build: string, samples: readonly 
       await ensureParents(project, [`${ASSETS_FOLDER}/.`]);
       const { record, files } = await importAsset(project, s.path, [], undefined, { keepFiles: true, fingerprint: sha(s.bytes) });
       if (!files || !complete(record)) throw new Error(`Not every copy of the sample photo ${s.path} was made.`);
+      // Two photos whose files would have the same names are never given together (readBundled): said now, not missed later.
+      for (const f of files) {
+        const other = written.get(f.rel);
+        if (other) throw new Error(`The sample photos ${other} and ${s.path} would both be written as ${f.rel}.`);
+        written.set(f.rel, s.path);
+      }
       await keepSamples({ dir }, sampleKey(build, [{ asset: s.asset, bytes: s.bytes }], encoder), [{ asset: s.asset, record, files }], false);
     });
   } finally {

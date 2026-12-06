@@ -340,10 +340,11 @@ describe('the sample pictures an app is packaged with (#3833)', () => {
     expect(readdirSync(bundledDir).filter((n) => n.endsWith('.bin'))).toHaveLength(SAMPLES.length);
   }, 240_000);
 
-  it('are never made from an import missing copies', async () => {
+  it('are never made from an import missing copies, or for two photos that would be written as the same files', async () => {
     worker.fail = true;
-    const dir = temp('failed-seed');
-    await expect(seedSamples(dir, BUILD, SAMPLES)).rejects.toThrow(/Not every copy/);
+    await expect(seedSamples(temp('failed-seed'), BUILD, SAMPLES)).rejects.toThrow(/Not every copy/);
     worker.fail = false;
+    const twice = [SAMPLES[0], { ...SAMPLES[0], asset: { ...SAMPLES[0].asset, id: 'a-twice' } }];
+    await expect(seedSamples(temp('twice-seed'), BUILD, twice)).rejects.toThrow(/would both be written/);
   }, 180_000);
 });

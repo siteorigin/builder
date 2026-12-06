@@ -1,12 +1,12 @@
 /**
  * The sample photos of the themes the app ships, imported at packaging (#3833): `tsx scripts/build-samples.ts <dir>`
  * writes one entry for each photo of every theme under resources/packs into `<dir>` (src/main/project/starter-samples.ts,
- * seedSamples), named by the build bundledSampleBuild gives for this version and commit. The packaged app reads them
+ * seedSamples), named by the build bundledSampleBuild gives for this version and the commit the compiled main process
+ * was stamped with (out/main/build-stamp.json, electron.vite.config.ts), so they are named as the app being packaged names them. The packaged app reads them
  * (controller.ts, sampleCache), so a first creation copies its photos and encodes nothing. build/after-pack.cjs runs it
  * for each app it packages for this machine's platform and architecture, the copies being this image library's bytes.
  */
-import { execFileSync } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -19,14 +19,15 @@ registerHooks({ resolve: (specifier, context, next) => (specifier === 'electron'
 const out = process.argv[2];
 if (!out) throw new Error('Usage: tsx scripts/build-samples.ts <output folder>');
 
-const { readBuildStamp } = await import('../src/main/build-info');
 const { loadPacks } = await import('../src/main/packs/loader');
 const { sampleAssetId } = await import('../src/engine/theme-content');
 const { bundledSampleBuild, seedSamples } = await import('../src/main/project/starter-samples');
 const { stopMediaWorker } = await import('../src/main/project/assets');
 
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
-const { commit } = readBuildStamp((args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+const stampFile = join(root, 'out', 'main', 'build-stamp.json');
+if (!existsSync(stampFile)) throw new Error(`${stampFile} is missing: build the app (electron-vite build) before packaging it.`);
+const { commit } = JSON.parse(readFileSync(stampFile, 'utf8')) as { commit: string | null };
 rmSync(out, { recursive: true, force: true });
 if (!commit) {
   // The app names its build by the commit (controller.ts): without one it looks for no entries, and none are made.
