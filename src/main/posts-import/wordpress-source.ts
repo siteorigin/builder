@@ -155,7 +155,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     siteOrigin = undefined;
   }
   const siteKey = site.siteKey ?? wordpressSiteKey(site.home);
-  const media = new MediaTable(lookup, siteOrigin, true);
+  const media = new MediaTable(lookup, siteOrigin, true, site.uploads);
   /** The site's name, as its SEO plugin fills it into a post's search title. */
   // Plain text, as WordPress keeps it: never read as HTML.
   const siteName = decodeEntities(site.name.slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim();
@@ -758,7 +758,7 @@ function keptHome(home: string): string {
  * left out.
  */
 export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'> {
-  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })) };
+  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })), ...(site.uploads ? { uploads: { url: site.uploads.url, folders: site.uploads.folders.map((f) => [...f]) } } : {}) };
 }
 
 /**

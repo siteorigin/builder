@@ -8,7 +8,7 @@
 import { basename } from 'node:path';
 import { POST_READ_PHASES, type PostReadProgress } from '@shared/api';
 import type { RichPages } from '@shared/richtext';
-import type { KnownPosts, SourceKind, SourcePost, ZipExport } from './source';
+import type { KnownPosts, SourceKind, SourcePost, WordPressBackup, ZipExport } from './source';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
 export interface ReadRequest {
@@ -29,6 +29,8 @@ export interface ReadRequest {
   keeping?: SiteKeeping;
   /** A WordPress export packed in ZIP file `path` with its uploads (#3702): the member that is the export. */
   zip?: ZipExport;
+  /** `path` is a backup of the whole WordPress site (#3704), as Import recognised it, rather than its export. */
+  backup?: WordPressBackup;
   /** Report what the read cost (asked only while performance marks are on). */
   stats?: boolean;
 }
@@ -103,6 +105,8 @@ export interface ReadOptions {
   zip?: ZipExport;
   /** The WordPress site is a database dump rather than an export (#3701). */
   dump?: boolean;
+  /** `path` is a backup of the whole WordPress site (#3704), as Import recognised it. */
+  backup?: WordPressBackup;
 }
 
 /** The reader process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
@@ -138,7 +142,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
     }
   };
   return {
-    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump } = {}) {
+    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump, backup } = {}) {
       const name = basename(path);
       return new Promise<WordPressRead>((resolve, reject) => {
         if (signal?.aborted) return reject(new ReadStopped('The import was stopped.'));
@@ -213,7 +217,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
         w.on('exit', () => fail(`${name} could not be read: the reader stopped. It may be damaged, or larger than an import can read.`));
         w.on('error', () => fail(`${name} could not be read: the reader stopped.`));
         try {
-          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump: true } : {}), ...(opts.onStats ? { stats: true } : {}) });
+          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump: true } : {}), ...(backup ? { backup } : {}), ...(opts.onStats ? { stats: true } : {}) });
         } catch {
           fail(`${name} could not be read: the reader did not start.`);
         }

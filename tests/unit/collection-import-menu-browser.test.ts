@@ -207,6 +207,8 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A WordPress export or database dump', 'A folder of Markdown posts']);
     // A WordPress site's database dump is offered beside its export (#3701).
     expect(await dialog.locator('.import-dialog-formats').textContent()).toContain('or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin');
+    // A Duplicator backup is chosen as an export is, and needs no uploads folder beside it (#3704).
+    expect(await dialog.locator('.import-dialog-formats li').first().textContent()).toContain('or an export and its uploads in one ZIP file; or choose a Duplicator backup (.zip) instead.');
     // Nothing is read until a file or folder is chosen or dropped.
     expect(await so('asked')).toEqual([]);
     await dialog.getByRole('button', { name: 'Choose a file…' }).click();
@@ -255,7 +257,13 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await so('drop', ['nowhere']);
     await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe('That can’t be imported from here. Drop a file or folder from this computer, or choose one.');
     expect((await so<unknown[]>('asked')).length).toBe(1);
-    // A WordPress export: its review takes the dialog's place, knowing where Import was opened.
+    // A Duplicator backup it can't take says why, and what to do instead (#3704).
+    const network = '“site_archive.zip” is a Duplicator backup of a WordPress multisite network. Import can’t choose one site from a network yet. In WordPress, choose Tools → Export on the site to import, then import the file it saves.';
+    await so('answer', { reviewContentImport: { ok: false, message: network } });
+    await so('drop', ['site_archive.zip']);
+    await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe(network);
+    expect((await so<unknown[][]>('asked')).at(-1)).toEqual(['reviewContentImport', 'w', { collectionId: 'notices' }, { path: '/drops/site_archive.zip' }, READ]);
+    // A WordPress export, or a backup it takes: its review takes the dialog's place, knowing where Import was opened.
     await so('answer', { reviewContentImport: { ok: true, kind: 'posts', preview: { id: 'review-1' } } });
     await so('drop', ['export.xml']);
     await expect.poll(() => so('modal')).toEqual({ kind: 'post-import', target: { collectionId: 'notices' }, preview: 'review-1' });

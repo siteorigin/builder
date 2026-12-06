@@ -41,6 +41,7 @@ vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
   const { readWordPressDump } = await import('../../src/main/posts-import/wordpress-dump');
   const { readMarkdownFolder } = await import('../../src/main/posts-import/folder');
+  const { readDuplicator } = await import('../../src/main/posts-import/duplicator-read');
   const { ReadStopped } = await import('../../src/main/posts-import/client');
   type Options = import('../../src/main/posts-import/client').ReadOptions;
   const read = async (kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
@@ -62,8 +63,9 @@ vi.mock('../../src/main/posts-import/process', async () => {
     if (env.source) return { ...(structuredClone(await env.source()) as object), ...(keeping && 'keep' in keeping ? { kept: { bytes: 1, sha256: '0'.repeat(64) } } : {}) };
     // As the reader's process reads a folder (worker.ts).
     if (kind === 'markdown') return readMarkdownFolder(file, pages, undefined, undefined, known);
-    // A WordPress database dump (#3701), read by its own reader as the reader's process does.
+    // A WordPress database dump (#3701), or a backup of the whole site (#3704), read by its own reader as the reader's process does.
     const kept = from ?? (keeping && 'keep' in keeping ? keeping : undefined);
+    if (opts.backup) return structuredClone(await readDuplicator(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.backup.stamp));
     if (opts.dump) return structuredClone(await readWordPressDump(file, pages, undefined, known, withPages, postTypes, undefined, kept));
     return structuredClone(await readWordPress(file, pages, undefined, known, withPages, postTypes, undefined, kept, opts.zip));
   };
@@ -166,6 +168,78 @@ describe('naming an imported picture', { timeout: 60_000 }, () => {
     const first = await review(c, join(dir, 'export.xml'));
     expect(await c.commitPostImport(first.id, c.snapshot()!.workspaceKey, false)).toMatchObject({ ok: true, imported: 3 });
     expect(Object.values(c.snapshot()!.state.assets.assets).find((a) => a.originalName === 'Loaf.JPG')?.name).toBe('Loaf');
+  });
+});
+
+describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
+  const jpeg = (r: number) => sharp({ create: { width: 16, height: 16, channels: 3, background: { r, g: 80, b: 60 } } }).jpeg().toBuffer();
+
+  it('reviews a backup chosen in Import and imports its posts, pages and pictures from the ZIP file, keeping none of its secrets', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const { duplicatorZip, secretsIn } = await import('./duplicator-fixture');
+    const dir = temp('backup');
+    const file = join(dir, 'riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.zip');
+    writeFileSync(file, await duplicatorZip({ layout: 'foldered', perTable: true, prefix: 'bkr_', pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120), 'wp-content/uploads/2026/03/snow.jpg': await jpeg(40) } }));
+    const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
+    const p = r.preview;
+    expect(p).toMatchObject({ kind: 'wordpress', pictures: 2 });
+    expect(p.posts.map((x) => x.title).sort()).toEqual(['Gone', 'Summer loaf']);
+    expect(p.missing).toEqual([{ post: 'Gone', ref: 'https://riverside.example/wp-content/uploads/2026/03/missing.jpg', problem: 'it is not in the backup', notFound: true }]);
+    // Nothing of the description's keys, salts or passwords, nor the database's private rows, is kept anywhere: not in
+    // the review, what it keeps of the site, the project, or anything else the app writes.
+    const written = () => dirs.filter((d) => d !== dir).flatMap((root) => readdirSync(root, { withFileTypes: true, recursive: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)));
+    const leaks = () => written().flatMap((f) => secretsIn(readFileSync(f)).map((secret) => `${f}: ${secret}`));
+    // What the review keeps of the site is among them, and nothing is written beside the backup.
+    expect(written().some((f) => f.includes('post-reviews'))).toBe(true);
+    expect(secretsIn(JSON.stringify(p))).toEqual([]);
+    expect(leaks()).toEqual([]);
+    expect(readdirSync(dir)).toEqual(['riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.zip']);
+
+    // The review's choices read the same backup again, from what the review kept of it.
+    const reads = env.exportReads;
+    const again = await c.refreshPostImport(p.id, key(), ['post']);
+    if (!again.ok) throw new Error(again.message);
+    expect(env.exportReads).toBe(reads);
+    expect(again.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
+
+    const done = await c.commitPostImport(again.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
+    const assets = Object.values(c.snapshot()!.state.assets.assets);
+    expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
+    const loaf = posts(c).find((e) => e.title === 'Summer loaf')!;
+    expect(loaf.featuredImage).toBe(assets.find((a) => a.originalName === 'snow.jpg')!.id);
+    expect(loaf.body).toContainEqual(expect.objectContaining({ type: 'image', assetId: assets.find((a) => a.originalName === 'loaf.jpg')!.id }));
+
+    expect(secretsIn(JSON.stringify(c.snapshot()!.state))).toEqual([]);
+    expect(leaks()).toEqual([]);
+    expect(readdirSync(dir)).toEqual(['riverside_7d1b8c0e4f2a6e3d_20261201100000_archive.zip']);
+  });
+
+  it('refuses a backup it can’t take with why, and one changed since its review', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const { duplicatorZip } = await import('./duplicator-fixture');
+    const dir = temp('backup');
+    const file = join(dir, 'network_archive.zip');
+    writeFileSync(file, await duplicatorZip({ multisite: 1 }));
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toEqual({
+      ok: false,
+      message: '“network_archive.zip” is a Duplicator backup of a WordPress multisite network. Import can’t choose one site from a network yet. In WordPress, choose Tools → Export on the site to import, then import the file it saves.'
+    });
+    writeFileSync(file, await duplicatorZip({ encrypted: true }));
+    expect(await c.reviewContentImport(key(), { collectionId: null }, { path: file })).toMatchObject({ ok: false, message: expect.stringMatching(/^“network_archive\.zip” is a Duplicator backup protected by a password\./) });
+
+    writeFileSync(file, await duplicatorZip({ pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(120) } }));
+    const r = await c.reviewContentImport(key(), { collectionId: null }, { path: file });
+    if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
+    // Made again in its place before the import: its pictures are not read from a file the review never saw.
+    writeFileSync(file, await duplicatorZip({ pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(30) } }));
+    const done = await c.commitPostImport(r.preview.id, key(), false);
+    expect(done).toMatchObject({ ok: true, imported: 2 });
+    expect(Object.values(c.snapshot()!.state.assets.assets)).toEqual([]);
+    expect(JSON.stringify(done)).toContain('the ZIP file changed after the review.');
   });
 });
 

@@ -14,6 +14,7 @@ import { CONVERT_MAX_BYTES } from '@shared/picture-formats';
 import { downloadAddressProblem } from './download';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
 import { formatOfExtension, linkedFileFormat, pathExtension } from './file-formats';
+import type { WordPressUploads } from './wordpress-site';
 
 /** Why a picture is left out when it was looked for where the import's pictures are (`place`), and was not there. */
 export const notThere = (place = FOLDER_WORDING.place) => `it is not in ${place}`;
@@ -108,6 +109,8 @@ export function downloadAddress(url: URL): string | undefined {
 export class MediaTable {
   private pending: Pending[] = [];
   private byRef = new Map<string, string>();
+  /** The address the site's uploads are served from, when the source says (#3704), and its path's segments. */
+  private readonly uploadsAt: { url: URL; segments: string[] } | null;
 
   constructor(
     /** Where the pictures are looked for. */
@@ -115,8 +118,44 @@ export class MediaTable {
     /** The old site's origin (https://example.com), for a WordPress export's absolute picture addresses. */
     private readonly siteOrigin?: string,
     /** Keep a missing web picture's address for the review to offer downloading (a WordPress export). */
-    private readonly offerDownloads = false
-  ) {}
+    private readonly offerDownloads = false,
+    /** Where the site keeps its uploads, when the source says (a database's, #3704): a picture under their address is looked for in their folder first. */
+    private readonly uploads?: WordPressUploads
+  ) {
+    let at: URL | null = null;
+    try {
+      // One from the site's root (`/media`) is on the site; one without its scheme (`//cdn.example.com/media`), wherever it names.
+      const url = uploads?.url ?? '';
+      at = /^https?:\/\//i.test(url) ? new URL(url) : url.startsWith('//') ? new URL(`https:${url}`) : url.startsWith('/') && siteOrigin ? new URL(url, `${siteOrigin}/`) : null;
+    } catch {
+      at = null;
+    }
+    const segments = !at ? null : at.pathname.replace(/\/+$/, '') === '' ? [] : segmentsWithin([], at.pathname);
+    this.uploadsAt = at && segments ? { url: at, segments } : null;
+  }
+
+  /**
+   * The path of `url` under the site's uploads address, as segments (`2019/03/photo.jpg`), or null when it isn't
+   * under it. Old posts keep `http://` and a `www.` the site may since have dropped: neither tells two addresses apart.
+   */
+  private underUploads(url: URL): string[] | null {
+    const at = this.uploadsAt;
+    if (!at) return null;
+    const host = (u: URL) => u.host.toLowerCase().replace(/^www\./, '');
+    if (host(url) !== host(at.url)) return null;
+    // Compared as the names they spell, however their characters were escaped.
+    const segments = segmentsWithin([], url.pathname);
+    if (!segments || segments.length <= at.segments.length || at.segments.some((s, i) => segments[i] !== s)) return null;
+    return segments.slice(at.segments.length);
+  }
+
+  /** Where an upload at `rest` under the site's uploads address may be: in their folders first, then as any upload may be (`resized`: uploadNames'). */
+  private inUploads(rest: string[], resized: boolean): string[][] {
+    const folders = this.uploads?.folders ?? [];
+    const out = uploadNames(rest, resized).flatMap((r) => folders.map((f) => [...f, ...r]));
+    for (const c of uploadPlaces(rest, resized)) if (!out.some((o) => o.join('/') === c.join('/'))) out.push(c);
+    return out;
+  }
 
   get items(): SourceMedia[] {
     return this.pending.map((p) => p.media);
@@ -178,6 +217,9 @@ export class MediaTable {
       }
       path = url.pathname;
       download = downloadAddress(url);
+      // Under the site's own uploads address, wherever it is served from (#3704).
+      const rest = this.underUploads(url);
+      if (rest) return { candidates: this.inUploads(rest, !file), file: ['uploads', ...rest].join('/'), download };
       const segs = segmentsWithin([], path);
       const at = segs ? segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads') : -1;
       if (segs && at >= 0) return { candidates: uploads(segs.slice(at + 2)), file: ['uploads', ...segs.slice(at + 2)].join('/'), download };
@@ -185,11 +227,15 @@ export class MediaTable {
     } else if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { problem: `it is not a file in ${this.lookup.place}` };
     // A path from the site's root (`/wp-content/uploads/...`) is on the old site too.
     else if (ref.startsWith('/') && this.siteOrigin) {
+      let url: URL | null;
       try {
-        download = downloadAddress(new URL(ref, `${this.siteOrigin}/`));
+        url = new URL(ref, `${this.siteOrigin}/`);
       } catch {
-        download = undefined;
+        url = null;
       }
+      download = url ? downloadAddress(url) : undefined;
+      const rest = url && this.underUploads(url);
+      if (rest) return { candidates: this.inUploads(rest, !file), file: ['uploads', ...rest].join('/'), download };
     }
     const segs = segmentsWithin(dir, path.split(/[?#]/)[0]);
     if (!segs) return { problem: `its address leads outside ${this.lookup.place}`, download };
@@ -279,18 +325,17 @@ export class MediaTable {
 const PICTURE_PLACES = [...PICTURE_EXTENSIONS, 'svg'];
 
 /**
- * Where a WordPress upload (`2019/03/photo-300x200.jpg`) may be beside the export: the original first, when `resized`
- * says its name may be a resized copy's (a picture's; a file a post links to is the one its name names).
+ * A WordPress upload (`2019/03/photo-300x200.jpg`) as the file it may be: its original first, when `resized` says its
+ * name may be a resized copy's (a picture's; a file a post links to is the one its name names), then itself.
  */
-function uploadPlaces(rel: string[], resized = true): string[][] {
+function uploadNames(rel: string[], resized = true): string[][] {
   if (!rel.length) return [];
   const name = rel[rel.length - 1];
   const original = resized ? RESIZED.exec(name) : null;
-  const names = original ? [`${original[1]}${original[2]}`, name] : [name];
-  const out: string[][] = [];
-  for (const n of names) {
-    const r = [...rel.slice(0, -1), n];
-    out.push(['uploads', ...r], ['wp-content', 'uploads', ...r], r);
-  }
-  return out;
+  return (original ? [`${original[1]}${original[2]}`, name] : [name]).map((n) => [...rel.slice(0, -1), n]);
+}
+
+/** Where a WordPress upload (`2019/03/photo-300x200.jpg`) may be beside the export (or in its ZIP file): the original first, as uploadNames. */
+function uploadPlaces(rel: string[], resized = true): string[][] {
+  return uploadNames(rel, resized).flatMap((r) => [['uploads', ...r], ['wp-content', 'uploads', ...r], r]);
 }

@@ -520,6 +520,20 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     expect([link(byAuthor, '10'), link(byAuthor, '20')]).toEqual(['https://riverside.example/?p=10', 'https://riverside.example/about/']);
   });
 
+  it('says where the site keeps its uploads, its own folder and address only, and never a login in that address (#3704)', async () => {
+    const uploadsOf = async (options: Array<[string, string]>) => (await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', options)))).uploads;
+    // WordPress's own folder adds nothing to where any upload is looked for, so an export's pictures are found as before.
+    expect(await uploadsOf([])).toEqual({ url: 'https://riverside.example/wp-content/uploads', folders: [] });
+    expect(await uploadsOf([['upload_path', 'wp-content/uploads/']])).toEqual({ url: 'https://riverside.example/wp-content/uploads', folders: [] });
+    expect(await uploadsOf([['upload_path', 'media/originals']])).toEqual({ url: 'https://riverside.example/media/originals', folders: [['media', 'originals']] });
+    // A login in the site's address or its uploads address is no part of where they are.
+    for (const options of [[['siteurl', `https://admin:${PRIVATE.option}@riverside.example`]], [['upload_url_path', `https://reader:${PRIVATE.option}@cdn.example.net/editorial`]]] as Array<Array<[string, string]>>) {
+      const site = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', options)));
+      expect(JSON.stringify(site.uploads), JSON.stringify(options)).not.toContain(PRIVATE.option);
+      expect(site.items.filter((i) => i.attachmentUrl).map((i) => i.attachmentUrl).join(' ')).not.toContain(PRIVATE.option);
+    }
+  });
+
   it('reads a dump file, gzipped or not, under any prefix, with its pictures beside it', async () => {
     for (const [name, bytes] of [
       ['site.sql', dumpOf(SITES[0], 'wp_')],

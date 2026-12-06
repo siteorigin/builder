@@ -1,7 +1,7 @@
 /**
  * What a file or folder given to Import is (#3695), told from what it holds, never from its name or from where Import
- * was opened: a WordPress export (or one packed in a ZIP file with its uploads, #3702), a folder of Markdown posts, or a
- * spreadsheet or JSON file of records, each then read
+ * was opened: a WordPress export (or one packed in a ZIP file with its uploads, #3702) or a Duplicator backup of a
+ * WordPress site (#3704), a folder of Markdown posts, or a spreadsheet or JSON file of records, each then read
  * whole by its own import, with its own limits and errors; or something else, named so the author knows what it looks
  * like. Only the start of a file (SNIFF_BYTES), a ZIP file's list of contents or a folder's top is looked at here.
  * A format Import comes to take later is one more kind told apart here, not one more menu item.
@@ -14,16 +14,18 @@ import type { RecordFormat } from '@shared/record-table';
 import { MANIFEST, ZipError, classifyZip, isSystemClutter } from './unzip';
 import type { ZipArchive, ZipMember } from './zip-members';
 import { openImportZip } from './posts-import/pictures';
-import type { ZipExport } from './posts-import/source';
+import type { WordPressBackup, ZipExport } from './posts-import/source';
+import { dupArchiveRefusal, duplicatorFiles, duplicatorProblem, isDupArchive } from './posts-import/duplicator';
 import { openRegularFile } from './regular-file';
 
 export type ImportKind =
   /**
    * A WordPress export (WXR), or with `dump` a WordPress database dump (`.sql`, `.sql.gz`: #3701). With `zip`, the file
    * is a ZIP file holding the export (that member) and the site's uploads (#3702), as it was when it was looked at
-   * (`stamp`): the review reads that very file.
+   * (`stamp`): the review reads that very file. With `backup`, the file is a backup of the whole site (#3704), a ZIP
+   * file holding its database and uploads, read in place.
    */
-  | { kind: 'wordpress'; zip?: ZipExport; dump?: true }
+  | { kind: 'wordpress'; zip?: ZipExport; dump?: true; backup?: WordPressBackup }
   | { kind: 'markdown' }
   | { kind: 'records'; format: RecordFormat }
   /**
@@ -89,6 +91,8 @@ export async function identifyImport(path: string, platform: NodeJS.Platform = p
 /** What a file is by the bytes it starts with, for the formats that say so; null for text, or anything else. */
 async function binaryKind(path: string, bytes: Buffer): Promise<ImportKind | null> {
   const name = quoted(path);
+  // Duplicator's own archive format (.daf), which starts as markup would: told apart before anything reads it as text.
+  if (isDupArchive(bytes)) return { kind: 'other', ...dupArchiveRefusal(name) };
   // A ZIP file (an empty one, or one of several parts, too): a project, a website, or an Office document are told by
   // the files they list. Nothing in it is extracted.
   if (startsWith(bytes, 0x50, 0x4b) && (startsWith(bytes.subarray(2), 0x03, 0x04) || startsWith(bytes.subarray(2), 0x05, 0x06) || startsWith(bytes.subarray(2), 0x07, 0x08))) return zipKind(path);
@@ -137,8 +141,8 @@ function gunzipHead(bytes: Buffer): Promise<Buffer> {
 
 /**
  * What a ZIP file holds, by its list of contents, read by the reader that takes large and ZIP64 archives: a project, a
- * website or an Office document, then a WordPress export with the site's uploads (#3702), or what it holds instead.
- * Nothing in it is extracted.
+ * Duplicator backup (#3704), a website or an Office document, then a WordPress export with the site's uploads (#3702),
+ * or what it holds instead. Nothing in it is extracted.
  */
 async function zipKind(path: string): Promise<ImportKind> {
   const name = quoted(path);
@@ -159,6 +163,12 @@ async function zipKind(path: string): Promise<ImportKind> {
       // Open Project takes a project's ZIP file by its name: one renamed is named again first.
       const rename = /\.zip$/i.test(path) ? '' : ' Rename it to end in .zip first.';
       return { kind: 'other', looks: `${name} is a SiteOrigin Builder project ZIP file.`, instead: `To open it, choose File › Open Project….${rename}` };
+    }
+    // A Duplicator backup of a WordPress site (#3704), told by its files' names alone: nothing in it is read here.
+    const backup = duplicatorFiles(archive);
+    if (backup) {
+      const problem = duplicatorProblem(archive, backup, name);
+      return problem ? { kind: 'other', ...problem } : { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
     }
     if (contents.kind === 'website') return { kind: 'other', looks: `${name} holds a finished website, which can’t be edited or imported.`, instead: 'Ask whoever made it for the editable project.' };
     const has = (p: string) => !!archive.get(p) && !archive.get(p)!.directory;

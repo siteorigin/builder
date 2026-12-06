@@ -16,8 +16,9 @@ import type { RichPages } from '@shared/richtext';
 import { openRegularFile } from '../regular-file';
 import { folderLookup } from './pictures';
 import { phpUnserialize } from './siteorigin';
-import { DumpError, DumpPrefixError, readDump, type DumpRow, type DumpSite } from './sql-dump';
+import { DumpError, DumpPrefixError, DumpReader, MAX_TABLE_NAMES, type DumpReadOptions, type DumpRow, type DumpSite, type DumpSummary } from './sql-dump';
 import { keepSite, keptSite } from './kept-site';
+import { segmentsWithin } from './media';
 import type { KnownPosts, ReportProgress, SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import { SEO_META_KEYS } from './wordpress-seo';
@@ -193,34 +194,51 @@ function themeMods(value: string): ThemeMods {
 const NO_META: PostMeta = postMeta([]);
 const NO_TERMS: readonly WordPressItemTerm[] = [];
 
+/** A dump's bytes: one file, or several read one after another as one dump (Duplicator's schema, then each table's). */
+export type DumpFiles = AsyncIterable<Uint8Array> | Array<AsyncIterable<Uint8Array>>;
+
+/** Read dump `files`, each gzipped or not, one after another, as one dump. */
+async function readFiles(files: DumpFiles, options: DumpReadOptions): Promise<DumpSummary> {
+  const reader = new DumpReader(options);
+  for (const file of Array.isArray(files) ? files : [files]) await reader.read(file);
+  return reader.finish();
+}
+
 export interface DumpSiteOptions {
   /** The site's table prefix, for a dump holding more than one site's tables: found from the dump otherwise. */
   prefix?: string;
   /** The database the site's tables are in, for a dump of several. */
   schema?: string;
   signal?: AbortSignal;
+  /** Every file must end with its end marker, as each of Duplicator's files of a table does: one without was cut short. */
+  ended?: boolean;
 }
 
 /**
- * The WordPress site the dump `open` gives the bytes of (afresh each time it is called: the dump is read twice).
+ * The WordPress site the dump `open` gives the bytes of (afresh each time it is called: the dump is read twice), in one
+ * file or several.
  * Throws a DumpError (a DumpPrefixError naming the sites found when the dump holds more than one) for a dump that can't
  * be read or holds no WordPress site, never quoting what a row held.
  */
-export async function readDumpSite(open: () => AsyncIterable<Uint8Array>, { prefix, schema, signal }: DumpSiteOptions = {}): Promise<WordPressSite> {
+export async function readDumpSite(open: () => DumpFiles, { prefix, schema, signal, ended = false }: DumpSiteOptions = {}): Promise<WordPressSite> {
   // Both reads find the site's tables alike, from the same bytes.
   const at = { ...(prefix !== undefined ? { prefix } : {}), ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
   // First, which items are kept: their IDs alone. An ID any dropped row has (an order written over a post) is never
   // kept, so nothing filed under it is.
   const items = new Set<string>();
   const dropped = new Set<string>();
-  await readDump(open(), {
+  const { tables, completed } = await readFiles(open(), {
     tables: { posts: ['ID', 'post_type', 'post_status'] },
     ...at,
     onRow: ({ values }) => (isDropped(trimmed(values, 'post_type'), trimmed(values, 'post_status')) ? dropped : items).add(idOf(values, 'ID'))
   });
+  if (ended && !completed) throw new DumpError('one of its files ends before its end marker, so it was cut short.');
+  // A prefix given (a backup's own, #3704) reads only the tables it names: one that names none is said so, never read as
+  // an empty site.
+  if (prefix !== undefined && tables.length < MAX_TABLE_NAMES && !tables.some((t) => t.toLowerCase() === `${prefix}posts`.toLowerCase())) throw new DumpError(`it holds no WordPress tables named with the prefix ${JSON.stringify(prefix)}.`);
   for (const id of dropped) items.delete(id);
   const kept = new Kept(items, dropped);
-  await readDump(open(), { tables: TABLES, ...at, onRow: (row) => kept.row(row) });
+  await readFiles(open(), { tables: TABLES, ...at, onRow: (row) => kept.row(row) });
   if (kept.changed) throw new DumpError('it changed while it was being read.');
   // A WordPress site has its options and its posts (#3701): tables of WordPress's shape without them are no site's.
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
@@ -352,8 +370,29 @@ function assemble(kept: Kept): WordPressSite {
       return { login, name, ...(slug ? { slug } : {}) };
     }),
     options,
-    menus
+    menus,
+    uploads: { url: uploadsBase(uploads.url, option('upload_url_path')), folders: uploadsFolders(uploads.path) }
   };
+}
+
+/** The most folders an uploads folder named from the server's root is looked for as. */
+const MAX_UPLOADS_FOLDERS = 16;
+
+/**
+ * The folders of the site's own files its uploads may be in, the likeliest first, as path segments: `upload_path`
+ * when it names one of its own, as WordPress reads it from the site's folder (none for `wp-content/uploads`). One named
+ * from the server's root (`/var/www/site/media`) is in the site's folder, wherever that was on the server, so each
+ * of its ends is a likely place (`site/media`, `media`). None when it names a folder that can't be one of the site's.
+ */
+function uploadsFolders(uploadPath: string): string[][] {
+  const absolute = SERVER_PATH.test(uploadPath);
+  const path = untrailed(uploadPath.replace(/\\/g, '/').replace(/^\.\//, ''));
+  // WordPress's own folder is where any upload is looked for already, in the order an export's pictures are.
+  if (!path || path === 'wp-content/uploads') return [];
+  const segments = segmentsWithin([], absolute ? path.replace(/^[A-Za-z]:/, '') : path);
+  if (!segments) return [];
+  if (!absolute) return [segments];
+  return segments.slice(-MAX_UPLOADS_FOLDERS).map((_, i, all) => all.slice(i));
 }
 
 /**
@@ -380,11 +419,33 @@ function categoryPath(filed: WordPressTerm[], meta: PostMeta, primaryKeys: reado
 
 /** Where WordPress serves the site's uploads from (`_wp_upload_dir`): its own address for them, else the folder it names, else `wp-content/uploads`, under the site's address. */
 function uploadsUrl(siteUrl: string, uploadPath: string, uploadUrlPath: string): string {
-  if (uploadUrlPath) return untrailed(uploadUrlPath);
+  if (uploadUrlPath) return untrailed(withoutLogin(uploadUrlPath));
   const path = untrailed(uploadPath);
-  // A path from the server's root (`/var/www/…`) is a folder on the server, not an address.
-  if (!path || path === 'wp-content/uploads' || path.startsWith('/')) return `${siteUrl}/wp-content/uploads`;
-  return `${siteUrl}/${path}`;
+  // A path from the server's root (`/var/www/…`, `C:\inetpub\…`) is a folder on the server, not an address.
+  if (!path || path === 'wp-content/uploads' || SERVER_PATH.test(path)) return withoutLogin(`${siteUrl}/wp-content/uploads`);
+  return withoutLogin(`${siteUrl}/${path}`);
+}
+
+/** A path from a server's root, as `path_is_absolute` tells one: `/var/www/…`, `C:\inetpub\…`, `\\server\share`. */
+const SERVER_PATH = /^(?:[A-Za-z]:)?[\\/]/;
+
+/**
+ * Address `url` without its user name and password, kept with the site and the start of each upload's address. The
+ * rest stays as WordPress has it: an upload's address is this with its file's name after it.
+ */
+function withoutLogin(url: string): string {
+  const trimmed = url.trim();
+  const login = /^((?:[A-Za-z][A-Za-z0-9+.-]*:)?\/\/)[^/?#]*@/.exec(trimmed);
+  return login ? login[1] + trimmed.slice(login[0].length) : trimmed;
+}
+
+/**
+ * Where the site's uploads are served from, for finding a picture at its address: the uploads address without its
+ * query or fragment, or the site's root (`/`) when the site serves them from it.
+ */
+function uploadsBase(url: string, uploadUrlPath: string): string {
+  const own = withoutLogin(uploadUrlPath).replace(/[?#].*$/s, '');
+  return own === '/' ? own : url.replace(/[?#].*$/s, '');
 }
 
 /**

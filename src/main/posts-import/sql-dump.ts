@@ -112,7 +112,7 @@ export const WORDPRESS_TABLES: Readonly<Record<string, readonly string[]>> = {
 /** All-in-One WP Migration writes every table of the site with this in place of its prefix. */
 export const SERVMASK_PREFIX = 'SERVMASK_PREFIX_';
 
-const MAX_TABLE_NAMES = 10_000;
+export const MAX_TABLE_NAMES = 10_000;
 /** The most tables the reader keeps columns, checks or passed-over rows for: a dump with more that may be the site's fails. */
 const MAX_TRACKED = 10_000;
 /** How much of an unquoted value that is not kept is held to tell what it is: the longest number a dump writes fits. */
