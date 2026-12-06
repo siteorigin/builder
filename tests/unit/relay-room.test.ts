@@ -18,7 +18,7 @@ describe('opening a room', () => {
     const before = Date.now();
     const { ready, host } = await openRoom(relay, { duration: '30m' });
     expect(ready.roomId).toMatch(ROOM_ID_RE);
-    expect(ready.version).toBe(2);
+    expect(ready.version).toBe(3);
     expect(ready.locked).toBe(false);
     expect(ready.expiresAt - ready.startedAt).toBe(SESSION_DURATIONS['30m']);
     expect(ready.startedAt).toBeGreaterThanOrEqual(before - 1000);
@@ -48,7 +48,7 @@ describe('opening a room', () => {
   it('refuses another protocol version', async () => {
     const keys = await generateHostKeyPair();
     const host = await relay.socket<'relay-to-host', 'host-to-relay'>('/ws/host');
-    host.sendRaw(JSON.stringify({ type: 'room:create', version: 3, publicKey: keys.publicKey, duration: '2h', projectName: 'Site' }));
+    host.sendRaw(JSON.stringify({ type: 'room:create', version: 2, publicKey: keys.publicKey, duration: '2h', projectName: 'Site' }));
     expect((await host.next('protocol:error')).code).toBe('UNSUPPORTED_VERSION');
     await host.closed();
   });
