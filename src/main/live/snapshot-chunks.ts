@@ -33,8 +33,10 @@ export function snapshotChunks(value: unknown, revision: number, limit = MAX_SNA
   if (typeof text !== 'string') return null;
   // Every UTF-16 unit is at least one byte, so a string longer than the limit is too large without encoding it.
   if (text.length > most) return null;
+  // Counted before it is encoded, so one too large is never copied.
+  const size = Buffer.byteLength(text, 'utf8');
+  if (!size || size > most) return null;
   const bytes = Buffer.from(text, 'utf8');
-  if (!bytes.length || bytes.length > most) return null;
   const count = Math.ceil(bytes.length / SNAPSHOT_CHUNK_BYTES);
   return Array.from({ length: count }, (_, seq) => ({
     kind: 'chunk',

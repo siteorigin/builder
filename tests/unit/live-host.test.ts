@@ -771,6 +771,23 @@ describe('guests’ editor calls', () => {
     expect(await answerTo(socket, 'q3')).toMatchObject({ ok: true, result: { kind: 'chunk', seq: 0, count: 2 } });
   });
 
+  it('holds a change back while the host is still sending, and sends it as it is once that has gone (#3888)', async () => {
+    const h = editor({ timings: { eventsMs: 5 } });
+    const { socket } = await letIn(h);
+    const changes = () => socket.sent.filter((f) => f.type === 'rpc:event' && f.event === 'project:changed');
+    socket.bufferedAmount = 9 * 1024 * 1024;
+    h.env.snapshot = { ...SNAPSHOT, revision: 4 };
+    h.manager.editorChanged();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(changes()).toHaveLength(0);
+    h.env.snapshot = { ...SNAPSHOT, revision: 5 };
+    h.manager.editorChanged();
+    socket.bufferedAmount = 0;
+    await until(() => changes().length, 'the change');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(changes().map((f) => (f as { payload: { snapshot: { revision: number } } }).payload.snapshot.revision)).toEqual([5]);
+  });
+
   it('refuses a snapshot too large even in parts, and announces such a change by its revision', async () => {
     const h = editor({ timings: { eventsMs: 5 } });
     const { socket } = await letIn(h);

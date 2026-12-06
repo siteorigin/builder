@@ -158,6 +158,8 @@ export const GUEST_NOTE_READ_BURST = 5;
 export const GUEST_NOTE_READ_REFILL_MS = 1_000;
 /** What a snapshot sent as an answer may add to its JSON: the preview's revision (`,"previewRevision":` and a number). */
 const PREVIEW_REVISION_ROOM_BYTES = 64;
+/** What a part's frame adds to its data: the response's or event's other fields, its IDs at their longest. */
+const PART_FRAME_ROOM_BYTES = 512;
 /** Answers wait while this much is still going out on the host's socket, rather than piling up behind it. */
 const RPC_BACKLOG_BYTES = 8 * 1024 * 1024;
 /**
@@ -1390,11 +1392,15 @@ export class LiveHostManager {
       for (const [i, short] of [result, ...smaller].entries()) {
         const shorter = i === 0 ? encoded : encodeFrame('host-to-relay', { ...head, ok: true, result: short.result });
         if (shorter.ok) return void this.write(conn, shorter.frame);
-        const parts = frame.method === 'project.snapshot' ? this.partFrames(short.result, (chunk) => ({ ...head, ok: true, result: chunk })) : null;
-        if (!parts) continue;
-        // A guest asking again and again for a large project waits its turn rather than piling it up on the socket.
-        if (conn.socket.bufferedAmount + parts.reduce((n, part) => n + part.length, 0) > RPC_BACKLOG_BYTES)
+        const revision = (short.result as { revision?: unknown } | null)?.revision;
+        const chunks = frame.method === 'project.snapshot' && typeof revision === 'number' ? snapshotChunks(short.result, revision) : null;
+        if (!chunks) continue;
+        // A guest asking again and again for a large project waits its turn rather than piling it up on the socket:
+        // reckoned from the parts' data, before any frame is made of them.
+        if (conn.socket.bufferedAmount + chunks.reduce((n, chunk) => n + chunk.data.length + PART_FRAME_ROOM_BYTES, 0) > RPC_BACKLOG_BYTES)
           return void this.sendOn(conn, { ...head, ok: false, error: { code: 'BUSY', message: 'The host is busy sending. Try again shortly.', recoverable: true } });
+        const parts = this.partFrames(chunks, (chunk) => ({ ...head, ok: true, result: chunk }));
+        if (!parts) continue;
         for (const part of parts) if (!this.write(conn, part)) return;
         return;
       }
@@ -1407,14 +1413,8 @@ export class LiveHostManager {
     this.sendOn(conn, { ...head, ok: false, error });
   }
 
-  /**
-   * A snapshot's parts (#3888) as the text of the frames that carry them, each checked as encodeFrame checks any frame;
-   * null when the snapshot is larger than MAX_SNAPSHOT_BYTES, or a part's frame cannot be sent.
-   */
-  private partFrames(snapshot: unknown, frame: (chunk: LiveSnapshotChunk) => HostToRelay): string[] | null {
-    const revision = (snapshot as { revision?: unknown } | null)?.revision;
-    const chunks = typeof revision === 'number' ? snapshotChunks(snapshot, revision) : null;
-    if (!chunks) return null;
+  /** A snapshot's parts (#3888) as the text of the frames that carry them, each checked as encodeFrame checks any frame; null when one cannot be sent. */
+  private partFrames(chunks: readonly LiveSnapshotChunk[], frame: (chunk: LiveSnapshotChunk) => HostToRelay): string[] | null {
     const frames: string[] = [];
     for (const chunk of chunks) {
       const encoded = encodeFrame('host-to-relay', frame(chunk));
@@ -1512,6 +1512,15 @@ export class LiveHostManager {
     const granted = listed.filter((p) => !('code' in this.grantOf(run, p.guestId)));
     // Nobody to tell: a guest let in later asks for the project itself.
     if (!granted.length) return;
+    // Still sending what went before (a large project goes in parts, to each guest in turn when not all are sent it):
+    // the change waits until that has gone, and is then sent as it is by then, rather than piling up on the socket.
+    if (conn.socket.bufferedAmount > RPC_BACKLOG_BYTES) {
+      run.eventsTimer ??= setTimeout(() => {
+        run.eventsTimer = null;
+        this.sendEditor(run);
+      }, this.timings.eventsMs);
+      return;
+    }
     const snapshot = this.ctx.guestSnapshot?.(run.workspaceKey);
     if (!snapshot || snapshot === run.sentSnapshot) return;
     const to: Array<string | undefined> = granted.length === listed.length ? [undefined] : granted.map((p) => p.guestId);
