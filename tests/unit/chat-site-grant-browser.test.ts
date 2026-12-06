@@ -60,6 +60,8 @@ const ENTRY = [
   // A page with nothing on it yet, shown: its starters ask for more than the page.
   "  emptyPage: () => { const snap = useStore.getState().snapshot; const home = snap.state.pages[window.home]; const page = { ...home, id: 'pg_empty', title: 'Empty', route: '/empty', rootIds: [], nodes: {} }; flushSync(() => setState({ snapshot: { ...snap, state: { ...snap.state, pages: { ...snap.state.pages, pg_empty: page } } }, pageId: 'pg_empty', selection: null })); },",
   "  goHome: () => flushSync(() => setState({ pageId: window.home, selection: null })),",
+  // The author edits Home's title: the site is no longer as its starter made it (#3842).
+  "  edit: () => { const snap = useStore.getState().snapshot; const home = snap.state.pages[window.home]; flushSync(() => setState({ snapshot: { ...snap, revision: snap.revision + 1, state: { ...snap.state, pages: { ...snap.state.pages, [window.home]: { ...home, title: 'Welcome' } } } } })); },",
   "  select: (i) => flushSync(() => setState({ selection: i === null ? null : element(i) })),",
   // The run goes on and finishes; the conversation keeps its answered question.
   "  finish: () => { const c = useStore.getState().conversation; flushSync(() => useStore.setState({ runStatus: null, activeRunId: null, runConversationId: null, runMode: null, conversation: { ...c, messages: c.messages.map((m) => m.role === 'assistant' ? { ...m, result: { status: 'success', summary: 'Done.', changes: [], validation: [], canUndo: false } } : m) } })); },",
@@ -133,7 +135,16 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     await browser?.close();
   }, 60_000);
 
-  const mount = async (opts: { guest?: boolean; plain?: boolean; scope?: 'page'; idle?: boolean; selected?: boolean; single?: boolean } = {}) => {
+  /**
+   * The project: a starter the author has already worked on, unless `fresh` (#3842), where the composer's first edit
+   * with nothing selected starts from the whole site instead of the page.
+   */
+  const starter = (opts: { selected?: boolean; fresh?: boolean }) => {
+    const state = createStarterState(opts.selected ? 'business' : 'blank', 'Site', false);
+    if (!opts.fresh) delete state.manifest.starterSite;
+    return state;
+  };
+  const mount = async (opts: { guest?: boolean; plain?: boolean; scope?: 'page'; idle?: boolean; selected?: boolean; single?: boolean; fresh?: boolean } = {}) => {
     context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
     context.setDefaultTimeout(5_000);
     page = await context.newPage();
@@ -144,7 +155,7 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
         : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
     );
     await page.goto(`${SITE}/`);
-    await page.evaluate(([state, o]) => (globalThis as unknown as { mount(s: unknown, o: unknown): void }).mount(state, o), [createStarterState(opts.selected ? 'business' : 'blank', 'Site', false), opts] as unknown[]);
+    await page.evaluate(([state, o]) => (globalThis as unknown as { mount(s: unknown, o: unknown): void }).mount(state, o), [starter(opts), opts] as unknown[]);
   };
   const calls = (path: string) => page.evaluate((p) => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.filter((c) => c[0] === p).map((c) => c.slice(1)), path);
   const chip = () => page.locator('.composer .scope-chip');
@@ -366,6 +377,41 @@ describe.skipIf(!browserInstalled)('a whole site allowed for the rest of the con
     expect(await page.evaluate('so.grants()')).toEqual({ c_1: true });
     await page.evaluate('so.finish()');
     expect(await sendNext('Add a quiz page')).toBe('site');
+  });
+
+  it('starts an untouched starter’s edit from the whole site, shown before it is sent, until the site is edited (#3842)', async () => {
+    await mount({ fresh: true, selected: true });
+    await page.evaluate('so.finish()');
+    // Something selected is what the author points at, and the request goes with it.
+    await onElement();
+    expect(await sendNext('Make this warmer')).toBe('selection');
+    expect((await sentSelection())?.nodeId).toBe(await page.evaluate('so.nodeId(0)'));
+    await page.evaluate('so.select(null)');
+    // Nothing selected, in a conversation with nothing in it yet: Whole site on the chip, and in the request, with no
+    // grant asked for or recorded.
+    await page.evaluate("so.show('c_2')");
+    await onSite();
+    expect(await sendNext('Make this a four-page bakery site in warm terracotta')).toBe('site');
+    expect(await sentSelection()).toBeNull();
+    expect(await page.evaluate('so.grants()')).toEqual({});
+    // This page chosen by hand stays the page.
+    await narrowToPage();
+    expect(await sendNext('Change the heading')).toBe('page');
+    await chip().click();
+    await page.getByRole('menuitemradio', { name: /^Whole site/ }).click();
+    await onSite();
+    // Whole site chosen by hand stays chosen once the site is edited.
+    await page.evaluate('so.edit()');
+    expect(await sendNext('Add a menu page')).toBe('site');
+  });
+
+  it('starts an edited site’s edit on the page (#3842)', async () => {
+    await mount({ fresh: true });
+    await page.evaluate('so.finish()');
+    await onSite();
+    await page.evaluate('so.edit()');
+    await expect.poll(chipName).toMatch(/^What the AI may change: Welcome/);
+    expect(await sendNext('Add a menu page')).toBe('page');
   });
 
   it('grants nothing on No: the next request starts on the page again', async () => {

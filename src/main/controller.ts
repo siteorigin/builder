@@ -13,7 +13,7 @@ import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, Proj
 import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { componentCopy, type ComponentCapture } from './app-clipboard';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
-import { createStarterState, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
+import { createStarterState, markStarterPictures, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { slugify } from '@shared/routes';
 import { sourceHash } from '@engine/apply';
@@ -1732,6 +1732,8 @@ export class Controller {
         }
         // A picture that could not be imported leaves no record without a file.
         for (const { asset } of samples) if (!state.assets.assets[asset.id]?.hash) delete state.assets.assets[asset.id];
+        // The pictures it was given, as given: one replaced in place later is an edit of the site (#3842).
+        markStarterPictures(state);
         if (existsSync(notice)) {
           own('NOTICE.md');
           await fs.copyFile(notice, join(dir, 'NOTICE.md'));

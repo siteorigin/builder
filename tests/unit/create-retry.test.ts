@@ -101,6 +101,7 @@ const { Controller } = await import('../../src/main/controller');
 const { ToolsDownloadError } = await import('../../src/main/runtime/availability');
 const { ProjectLockedError, ProjectSession } = await import('../../src/main/project/session');
 const { projectFolderName } = await import('@shared/project-name');
+const { isUntouchedStarterSite } = await import('@catalogue/starters');
 
 type Step = 'files' | 'dependencies' | 'preview';
 
@@ -377,6 +378,12 @@ describe('New project when the website tools cannot be downloaded', () => {
     expect(await c.create(opts(parent))).toEqual({ ok: true });
     expect(c.session!.dir).toBe(dir);
     expect(c.session!.readOnly).toBeFalsy();
+    // A site still as its starter made it, with the sample photos it was given recorded as given (#3842).
+    const made = c.session!.state;
+    const photos = Object.values(made.assets.assets).filter((a) => a.kind === 'image');
+    expect(photos.length).toBeGreaterThan(0);
+    expect(made.manifest.starterSite?.pictures).toEqual(Object.fromEntries(photos.map((a) => [a.id, a.hash])));
+    expect(isUntouchedStarterSite(made)).toBe(true);
     expect(existsSync(join(dir, 'siteorigin.project.json'))).toBe(true);
     expect(settings.recents).toBe(1);
     // One install, and no preview started without its tools.
