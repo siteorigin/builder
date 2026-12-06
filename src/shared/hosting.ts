@@ -36,6 +36,12 @@ export const HOSTING_PROVIDER_LABELS: Record<HostingProviderId, string> = {
 export const RECOMMENDED_STATIC_HOST: HostingProviderId = 'cloudflare';
 
 /**
+ * How that host is marked recommended wherever it is offered (#4003): these words, first in the line that says what
+ * makes it so (its free plan), in that line's own ink. Never a tag beside its name.
+ */
+export const RECOMMENDED_HOST_NOTE = 'Recommended for this site.';
+
+/**
  * What someone choosing a host is told of it, in one line: what it does, then its free plan, with the host's own page of its plans (the terms
  * change, so the line is never the last word) and where a free account is made.
  */
