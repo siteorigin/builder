@@ -14,6 +14,10 @@
   .insert-search .insert-clear { position: absolute; right: 3px; top: 3px; color: var(--text-3); }
   .insert-search .insert-clear svg { position: static; width: 14px; height: 14px; color: inherit; }
   .insert-search .insert-clear:hover { color: var(--text); }
+  /* Whose sections and blocks the palette shows (#3797), under search and lined up with it. */
+  .insert-theme { display: flex; align-items: center; gap: 8px; margin: 0 21px 6px 10px; font-size: 12px; line-height: 16px; color: var(--text-2); }
+  .insert-theme > span { flex: none; }
+  .insert-theme .select { flex: 1 1 0; width: 0; min-width: 0; text-overflow: ellipsis; }
   .insert-panel .panel-head .insert-jump { flex: none; color: var(--text-2); }
   .insert-panel .panel-head .insert-jump svg { width: 13px; height: 13px; }
   .insert-panel .panel-head .insert-variants { flex: none; color: var(--text-2); }
@@ -325,6 +329,7 @@
   .insert-peek-name strong { font-size: 13px; font-weight: 600; color: var(--text); }
   .insert-peek-option { font-size: 12px; color: var(--text-3); }
   .insert-peek-desc { padding: 0 4px; }
+  .insert-peek-theme { padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--text-3); }
   .insert-peek-map { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--panel-2); cursor: default; user-select: none; }
   .insert-peek-map-cap { margin-bottom: 2px; overflow-wrap: anywhere; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text-3); }
   /* Neighbours that differ only at their end must not look alike, so a long name wraps rather than shortening. */

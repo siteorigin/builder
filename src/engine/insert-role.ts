@@ -4,10 +4,20 @@
  * component is saved so a project that has never seen the component places it the same way.
  */
 import type { OwnerRef, ProjectState } from '@shared/types';
-import { catalogueComponent } from '@catalogue/index';
+import { catalogueComponent, findTheme } from '@catalogue/index';
 import { allTrees, findParent } from './tree';
 
 export type InsertRole = 'section' | 'element';
+
+/**
+ * The catalogue definition a placement of `componentId` would install: the site theme's for a bare ID (or the site
+ * theme named outright), else the installed theme `packId` names (#3796), and none when that theme isn't installed
+ * or lacks it.
+ */
+export function themeCatalogueComponent(state: ProjectState, componentId: string, packId?: string) {
+  if (packId === undefined || packId === state.site.themeId) return catalogueComponent(state.site.themeId, componentId);
+  return findTheme(packId)?.components.find((c) => c.componentId === componentId);
+}
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
@@ -43,12 +53,12 @@ export function definitionRole(state: ProjectState, definitionId: string, seen =
 }
 
 /**
- * How the site's theme component `componentId` goes into a page: as the project has it once installed (see
- * definitionRole), else as the theme ships it. A theme's block (a feature card, a stat card) ships to insert as an
- * element; every other theme component is a section.
+ * How a theme component `componentId` goes into a page (the site theme's, or the installed theme `packId` names): as
+ * the project has it once installed (see definitionRole), else as the theme ships it. A theme's block (a feature card,
+ * a stat card) ships to insert as an element; every other theme component is a section.
  */
-export function catalogueRole(state: ProjectState, componentId: string): InsertRole {
-  const def = catalogueComponent(state.site.themeId, componentId);
+export function catalogueRole(state: ProjectState, componentId: string, packId?: string): InsertRole {
+  const def = themeCatalogueComponent(state, componentId, packId);
   if (!def) return 'section';
   if (own(state.components, def.id)) return definitionRole(state, def.id);
   return def.insertAs === 'element' ? 'element' : 'section';

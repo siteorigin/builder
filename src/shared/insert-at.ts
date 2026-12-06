@@ -9,10 +9,9 @@ import { newId } from '@shared/ids';
 import { STICKY_BELOW_HEADER } from '@shared/styles';
 import { childLists, findParent } from '@engine/tree';
 import { restrictsKinds, shownOnceIn, shownOnceSlots, slotAccepts, slotDecl, slotFill, takesComponent } from '@engine/slots';
-import { getTheme } from '@catalogue/index';
 import { ownerLabel, refLabel, treeFor } from '@shared/model';
 import type { InsertSpec, LayoutStarter, Primitive } from '@shared/insert-search';
-import { catalogueRole, definitionRole, type InsertRole } from '@engine/insert-role';
+import { catalogueRole, definitionRole, themeCatalogueComponent, type InsertRole } from '@engine/insert-role';
 import { insertsInline } from '@engine/semantic-tags';
 import { slotLabel, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 
@@ -64,7 +63,7 @@ export function slotRefusal(state: ProjectState, at: InsertAt | null, spec: Inse
   if (spec.primitive === 'slot') return null;
   if (spec.primitive) return (decl.primitives ?? []).includes(PRIMITIVE_KINDS[spec.primitive]) ? null : takes;
   // A theme component goes in as the site's theme has it (installing it, or using the copy installed from it).
-  const themed = !spec.definitionId && spec.componentId ? getTheme(state.site.themeId).components.find((d) => d.componentId === spec.componentId) : undefined;
+  const themed = !spec.definitionId && spec.componentId ? themeCatalogueComponent(state, spec.componentId, spec.packId) : undefined;
   const def: ComponentDefinition | undefined = spec.definitionId ? own(state.components, spec.definitionId) : themed ? (own(state.components, themed.id) ?? themed) : undefined;
   return def && !takesComponent(decl, def) ? takes : null;
 }
@@ -88,7 +87,7 @@ export function slotFor(state: ProjectState, definitionId: string): string | und
 export function insertRole(state: ProjectState, spec: InsertSpec): InsertRole {
   if (spec.primitive) return 'element';
   if (spec.definitionId) return definitionRole(state, spec.definitionId);
-  if (spec.componentId) return catalogueRole(state, spec.componentId);
+  if (spec.componentId) return catalogueRole(state, spec.componentId, spec.packId);
   return 'section';
 }
 

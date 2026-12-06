@@ -15,7 +15,7 @@ import { dropAt, dropReaches, moveIndex, shownOrder, type Box } from './reorder'
 import { whereFor, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
 import { treeFor } from '@shared/model';
 import { shownSlots } from '@shared/slot-target';
-import { catalogueComponent } from '@catalogue/index';
+import { themeCatalogueComponent } from '@engine/insert-role';
 
 /** A list a drop can go into, before it is measured: the page's top level (`parentId` null), an element's children,
  *  or one slot of a placed component. `refused` says why nothing goes here (a component that shows several slots,
@@ -317,7 +317,7 @@ const ORDER = 'An Order style puts the elements here in another order than the p
  *  has it once installed) can set one on its root, and so can the variant options it is inserted with (null when it
  *  changes with the screen size). */
 export function incomingOrder(state: ProjectState, spec: InsertSpec): number | null {
-  const themed = !spec.definitionId && spec.componentId !== undefined ? catalogueComponent(state.site.themeId, spec.componentId) : undefined;
+  const themed = !spec.definitionId && spec.componentId !== undefined ? themeCatalogueComponent(state, spec.componentId, spec.packId) : undefined;
   const def = spec.definitionId ? own(state.components, spec.definitionId) : themed ? (own(state.components, themed.id) ?? themed) : undefined;
   if (!def) return 0;
   const rootId = def?.kind === 'managed' && def.tree ? def.tree.rootIds[0] : undefined;
