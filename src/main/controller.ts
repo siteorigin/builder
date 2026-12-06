@@ -1838,7 +1838,14 @@ export class Controller {
       // with Try again, and never undoes the project, which the author may have edited by then.
       void this.startAttached(staged).catch((e) => {
         trace('preview', `the new project's preview did not start: ${traced(e)}`);
-        if (this.session === staged) this.status({ state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
+        // The server that failed to start is put away, in turn with other preview work, and the error told in its place;
+        // one a Try again has started since is left be.
+        const failed = this.dev;
+        void this.enqueue(async () => {
+          if (this.session !== staged || this.dev !== failed) return;
+          await this.stopPreview();
+          if (this.session === staged) this.status({ state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
+        }).catch(() => undefined);
       });
       if (seed || opts.starter === 'showcase') {
         this.localDirty = true;

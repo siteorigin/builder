@@ -119,6 +119,9 @@ const dirs: string[] = [];
 const controllers: InstanceType<typeof Controller>[] = [];
 
 afterEach(async () => {
+  vi.restoreAllMocks();
+  // Closed first: a new project's tools set up behind its editor stop, and count nothing in the next test.
+  for (const c of controllers.splice(0)) await c.close();
   deps.run = null;
   deps.previewFails = false;
   deps.ready = null;
@@ -133,8 +136,6 @@ afterEach(async () => {
   settings.recentsFail = false;
   settings.atTrust = null;
   settings.recents = 0;
-  vi.restoreAllMocks();
-  for (const c of controllers.splice(0)) await c.close();
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 
