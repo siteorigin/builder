@@ -65,6 +65,14 @@ try {
   assert.equal(editor.origin, 'app://editor', 'the packaged editor is served from app://editor');
   assert.match(editor.csp, /default-src 'self'/, 'the editor page carries its content security policy');
   assert.match(editor.csp, /script-src 'self'(;|$)/, 'the editor runs only its own scripts');
+  // Its policy also comes as a response header from app://editor, and neither carries the dev server's localhost (#3873).
+  const page = await win.evaluate(() => fetch(location.href).then((r) => ({ status: r.status, type: r.headers.get('content-type') ?? '', csp: r.headers.get('content-security-policy') ?? '' })));
+  assert.equal(page.status, 200, 'app://editor serves the editor page');
+  assert.match(page.type, /^text\/html/, 'as a page');
+  assert.equal(page.csp, editor.csp, 'app://editor sends the same content security policy as a header');
+  assert.equal(await win.evaluate(() => document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]').length), 1, 'the page carries the policy once');
+  assert.match(page.csp, /connect-src 'self'(;|$)/, 'the packaged editor connects only to its own origin');
+  assert.doesNotMatch(page.csp, /localhost/, 'the packaged editor allows no dev-server connection');
 
   // With no Bluetooth use declared, macOS would end the app if a page reached for it.
   if (process.platform === 'darwin') assert.equal(await win.evaluate(() => 'bluetooth' in navigator), false, 'Web Bluetooth is off');

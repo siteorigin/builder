@@ -6,6 +6,7 @@ import react from '@vitejs/plugin-react';
 import type * as Notices from './build/notices.cjs';
 import type * as OneByte from './build/one-byte.cjs';
 import { readBuildStamp } from './src/main/build-info';
+import { editorCspPlugin } from './src/shared/editor-csp';
 
 // Each build records the packages compiled into it, for the app's third-party notices (build/notices.cjs).
 const { bundledPackagesPlugin } = createRequire(import.meta.url)('./build/notices.cjs') as typeof Notices;
@@ -88,7 +89,7 @@ export default defineConfig({
   renderer: {
     root: resolve('src/renderer'),
     resolve: { alias: { ...alias, '@renderer': resolve('src/renderer/src') } },
-    plugins: [react(), notices('renderer'), oneByteScriptsPlugin('renderer')],
+    plugins: [react(), editorCspPlugin(), notices('renderer'), oneByteScriptsPlugin('renderer')],
     build: {
       // The editor's scripts are minified (#958), keeping every function's and class's name, so a stack trace from a
       // packaged build still names what failed. Its stylesheets are minified by Lightning CSS for the Chromium this
