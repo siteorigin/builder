@@ -10850,6 +10850,124 @@ describe('tools a request asks for in any language (#2342)', () => {
   });
 });
 
+describe('the tools a small model chooses for itself, in any language (#3863)', () => {
+  const SMALL = { contextWindowTokens: 32_000 };
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const menu = (adapter: FakeAdapter, i = 0) => ((adapter.requests[i].tools.find((t) => t.name === 'request_tools')?.parameters.properties as { groups: { items: { enum: string[] } } } | undefined)?.groups.items.enum ?? []);
+  const resultOf = (adapter: FakeAdapter, callId: string) => JSON.parse((adapter.requests.flatMap((r) => r.items).find((i) => i.kind === 'tool_result' && i.callId === callId) as { content: string }).content);
+  const pageTool = (adapter: FakeAdapter, i = 0) => JSON.stringify(adapter.requests[i].tools.find((t) => t.name === 'upsert_page_with_sections')?.parameters);
+  const ctxOf = (session: ProjectSession): ChatContext => ({ pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+  const COLLECTION_TOOLS = ['define_collection', 'connect_collection_list', 'edit_collection_layout'];
+
+  it('makes a collection asked for in French, as it would one asked for in English: the model asks for the tools, its words never do', async () => {
+    for (const request of ['Crée un répertoire de nos ateliers, chacun avec sa propre fiche.', 'Add a collection of our workshops, each with its own page.']) {
+      const env = await setup(
+        [
+          () => [call('t', 'request_tools', { groups: ['collections'] })],
+          () => [call('c', 'define_collection', { action: 'create', collectionId: 'ateliers', name: 'Ateliers', kind: 'structured' })],
+          () => [call('e', 'upsert_collection_entry', { collectionId: 'ateliers', title: 'Tournage' })],
+          () => finish('OK.')
+        ],
+        { capabilities: SMALL }
+      );
+      await env.run(request);
+      // The same first step whatever the language: none of the collection tools, and the group on the menu.
+      for (const name of COLLECTION_TOOLS) expect(offered(env.adapter), `${request}: ${name}`).not.toContain(name);
+      expect(menu(env.adapter), request).toContain('collections');
+      expect(resultOf(env.adapter, 't'), request).toMatchObject({ ok: true, opened: ['collections'], tools: expect.arrayContaining(['define_collection', 'upsert_collection_entry']) });
+      for (const name of COLLECTION_TOOLS) expect(offered(env.adapter, 1), `${request}: ${name}`).toContain(name);
+      expect(menu(env.adapter, 1), request).not.toContain('collections');
+      expect(resultOf(env.adapter, 'c'), request).toMatchObject({ ok: true });
+      expect(resultOf(env.adapter, 'e'), request).toMatchObject({ ok: true });
+      expect(Object.values(env.session.state.collections.ateliers.entries).map((e) => e.title), request).toEqual(['Tournage']);
+    }
+  });
+
+  it('opens collections and web images in one call for a request in Japanese, and sets the site’s sharing image with the image it brought in', async () => {
+    const LOGO = 'https://kiln.example/img/logo.png';
+    const fetched: string[] = [];
+    const images = (session: ProjectSession): AgentImages => ({
+      problem: () => null,
+      add: async (runId, image) => {
+        fetched.push(image.url);
+        const asset: AssetRecord = { id: 'a_web1', name: 'Logo', file: 'static/assets/logo.png', mime: 'image/png', bytes: 10, width: 640, height: 480, hash: 'logo', kind: 'image', createdAt: '2026-12-01T00:00:00.000Z' };
+        const ops: EditOperation[] = [{ type: 'asset.add', asset }];
+        const r = await session.apply({ operations: ops }, { label: 'Import image', source: 'ai', runId, history: false });
+        return r.ok ? { ok: true, asset, existing: false, ops } : { ok: false, message: r.error!.message };
+      }
+    });
+    const env = await setup(
+      [
+        () => [call('t', 'request_tools', { groups: ['collections', 'import_images'] })],
+        () => [calls(['c', 'define_collection', { action: 'create', collectionId: 'workshops', name: 'Workshops', kind: 'structured' }], ['i', 'import_remote_image', { url: LOGO, alt: 'Kiln logo' }])],
+        () => [call('s', 'update_site_seo', { socialImage: 'a_web1' })],
+        () => finish('完了しました。')
+      ],
+      { capabilities: SMALL, images }
+    );
+    const r = await env.orch.send('https://kiln.example のロゴを取り込んで、サイトの共有画像にしてください。それから工房のコレクションを作ってください。', ctxOf(env.session));
+    const asked = () => env.events.find((e) => e.message?.questions?.length)?.message?.questions?.[0];
+    for (let i = 0; i < 300 && !asked(); i++) await new Promise((res) => setTimeout(res, 10));
+    // An address the author did not write in full is shown to them first, however the tool was reached.
+    expect(env.orch.answer(r.runId!, asked()!.id!, 'Download this image')).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    // The site's settings and the library's images are a small site run's from its first step; the rest is asked for.
+    for (const name of ['update_site_seo', 'update_site_brand', 'search_assets']) expect(offered(env.adapter), name).toContain(name);
+    expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collections', 'import_images']));
+    expect(offered(env.adapter)).not.toContain('import_remote_image');
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['collections', 'import_images'] });
+    expect(resultOf(env.adapter, 't').tools).toEqual(expect.arrayContaining(['define_collection', 'import_remote_image']));
+    // Only what was asked for: no other domain's tools come with them.
+    expect(offered(env.adapter, 1)).toEqual(expect.arrayContaining(['define_collection', 'import_remote_image', 'update_site_seo']));
+    for (const name of ['upsert_managed_component', 'search_site_content', 'set_preview']) expect(offered(env.adapter, 1), name).not.toContain(name);
+    expect(pageTool(env.adapter, 1)).toBe(pageTool(env.adapter, 0));
+    expect(fetched).toEqual([LOGO]);
+    expect(resultOf(env.adapter, 's')).toMatchObject({ ok: true });
+    expect(env.session.state.site.socialImage).toBe('a_web1');
+    expect(env.session.state.collections.workshops).toBeDefined();
+  });
+
+  it('types the page tool with the blocks a section’s slots take only once the model asks, whatever words the request uses', async () => {
+    const first = async (request: string) => {
+      const env = await setup([() => finish('OK.')], { capabilities: SMALL });
+      await env.run(request, { scope: 'page' });
+      return env.adapter;
+    };
+    // Words that would have read as a request for blocks ("videos") ask for nothing: the page tool is as it always is.
+    const plain = await first('Set the hero heading to “Watch our videos”');
+    expect(pageTool(await first('Set the hero heading to “Welcome”'))).toBe(pageTool(plain));
+    expect(menu(plain)).toContain('section_blocks');
+    const env = await setup([() => [call('t', 'request_tools', { groups: ['section_blocks'] })], () => finish('OK.')], { capabilities: SMALL });
+    await env.run('Mets une vidéo et deux boutons dans la section d’accueil.', { scope: 'page' });
+    expect(resultOf(env.adapter, 't')).toMatchObject({ ok: true, opened: ['section_blocks'], tools: ['upsert_page_with_sections'] });
+    expect(pageTool(env.adapter, 1)).not.toBe(pageTool(env.adapter, 0));
+    expect(pageTool(env.adapter, 1)).toContain('"slots"');
+    expect(pageTool(env.adapter, 0)).not.toContain('"slots"');
+    expect(menu(env.adapter, 1)).not.toContain('section_blocks');
+  });
+
+  it('keeps a larger model’s English shortcut, and lets it ask for the same tools in any other language', async () => {
+    const english = await setup([() => finish('OK.')]);
+    await english.run('Replace “Studio” with “Atelier” everywhere on the site');
+    expect(offered(english.adapter)).toContain('replace_site_text');
+    const french = await setup([() => [call('t', 'request_tools', { groups: ['find_replace'] })], () => finish('OK.')]);
+    await french.run('Remplace « Studio » par « Atelier » partout sur le site.');
+    expect(offered(french.adapter)).not.toContain('replace_site_text');
+    expect(menu(french.adapter)).toContain('find_replace');
+    expect(resultOf(french.adapter, 't')).toMatchObject({ ok: true, opened: ['find_replace'], tools: ['search_site_content', 'replace_site_text'] });
+    expect(offered(french.adapter, 1)).toContain('replace_site_text');
+  });
+
+  it('offers a live-session guest’s request the domains it could be given, never the host’s preview, History, sources or speed', async () => {
+    const env = await setup([() => finish('OK.')], { capabilities: SMALL });
+    const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
+    expect(await env.orch.send('Crée une collection pour nos ateliers.', ctxOf(env.session), undefined, undefined, delegation)).toMatchObject({ ok: true });
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(menu(env.adapter)).toEqual(expect.arrayContaining(['collections', 'find_replace']));
+    for (const g of ['preview', 'undo_redo', 'data_sources', 'performance', 'api_endpoints', 'open_page', 'import_images']) expect(menu(env.adapter), g).not.toContain(g);
+  });
+});
+
 describe('the site motion style and each section\'s entrance (#3499)', () => {
   const editorContext = (req: { items: unknown[] }) => JSON.parse(/<editor_context>\n([\s\S]*)\n<\/editor_context>/.exec((req.items.find((i) => (i as { kind?: string }).kind === 'user') as { text: string }).text)![1]);
   const lastResult = (req: { items: unknown[] }) => JSON.parse((req.items.at(-1) as { content: string }).content);
