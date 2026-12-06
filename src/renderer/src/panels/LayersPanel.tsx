@@ -519,8 +519,10 @@ export function LayersPanel() {
   useEffect(() => {
     const onFocus = (e: FocusEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      // Focus gone elsewhere (a menu opened from the row, the canvas) leaves the row drawn: focus comes back to it.
+      // Focus in a menu (opened from the row) leaves the row drawn, for focus to come back to; anywhere else lets it go,
+      // and the tree's tab stop goes back to the selection's row.
       if (t && treeRef.current?.contains(t)) setFocusedKey(keyOfRow(t));
+      else if (!t?.closest('[role="menu"]')) setFocusedKey(null);
     };
     document.addEventListener('focusin', onFocus, true);
     return () => document.removeEventListener('focusin', onFocus, true);

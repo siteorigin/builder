@@ -87,15 +87,23 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   // The first row in the view, its distance from the view's top and the scroll offset, as last seen: kept there when
   // rows above it are added, removed or measured, as the browser's own scroll anchoring would were every row in the page.
   const anchor = useRef<{ key: string; top: number; scroll: number } | null>(null);
+  // Layout passes this frame, and whether one was cut short with work left for the next frame.
   const passes = useRef(0);
+  const pending = useRef(false);
   // The rows drawn per group (null before the first layout), and a count that moves on when a height changes.
   const [win, setWin] = useState<{ ranges: Map<string, Ranges> | null; v: number }>({ ranges: null, v: 0 });
   // The row last revealed, kept in the page until another is.
   const revealed = useRef<string | null>(null);
-  // Where each row is, by key: its group and index. Made in render, for the render's own use and the handlers'.
+  // Each row by key, and where it is: its group and index. Made in render, for the render's own use and the handlers'.
   const at = new Map<string, { group: string; index: number }>();
-  for (const b of blocks) if (isGroup(b)) b.rows.forEach((r, i) => at.set(r.key, { group: b.key, index: i }));
-  const now = useRef({ blocks, keep, win, at });
+  const byKey = new Map<string, T>();
+  for (const b of blocks)
+    if (isGroup(b))
+      b.rows.forEach((r, i) => {
+        at.set(r.key, { group: b.key, index: i });
+        byKey.set(r.key, r);
+      });
+  const now = useRef({ blocks, keep, win, at, byKey });
 
   const sizeOf = (r: T) => r.size ?? r.kind;
   const heightOf = (r: T) => {
@@ -157,8 +165,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   const measure = () => {
     if (!shownBox()) return false;
     let changed = false;
-    const byKey = new Map<string, T>();
-    for (const b of now.current.blocks) if (isGroup(b)) for (const r of b.rows) byKey.set(r.key, r);
+    const { byKey } = now.current;
     for (const el of groups.current.values()) {
       for (const child of el.children) {
         const key = (child as HTMLElement).dataset.row;
@@ -193,13 +200,13 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     // At the very top the list stays at the top, whatever is added above the first row.
     if (box.scrollTop <= 0) return void (anchor.current = null);
     const top = box.getBoundingClientRect().top + box.clientTop;
-    for (const el of groups.current.values()) {
-      for (const child of el.children) {
-        const key = (child as HTMLElement).dataset.row;
-        if (!key) continue;
-        const r = child.getBoundingClientRect();
-        if (r.bottom > top) return void (anchor.current = { key, top: r.top - top, scroll: box.scrollTop });
-      }
+    const bottom = top + box.clientHeight;
+    // In the page's order (a group added above another comes first there), and in the view: a row past a spacer the
+    // view is wholly inside is not what the view shows.
+    for (const child of own.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []) {
+      const r = child.getBoundingClientRect();
+      if (r.top >= bottom) break;
+      if (r.bottom > top && r.height) return void (anchor.current = { key: child.dataset.row!, top: r.top - top, scroll: box.scrollTop });
     }
     anchor.current = null;
   };
@@ -208,15 +215,20 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   const holdAnchor = () => {
     const box = shownBox();
     const a = anchor.current;
-    if (!box || !a || Math.abs(box.scrollTop - a.scroll) >= 1) return;
+    if (!box || !a) return;
+    // Rows taken away above it can leave the view past the list's new end, where the browser pulls it back: that is
+    // not a scroll, and the row is still held.
+    const clamped = box.scrollTop < a.scroll && box.scrollTop >= box.scrollHeight - box.clientHeight - 1;
+    if (Math.abs(box.scrollTop - a.scroll) >= 1 && !clamped) return;
     const el = own.current?.querySelector(`[data-row="${CSS.escape(a.key)}"]`);
     if (!el) return;
     const delta = el.getBoundingClientRect().top - (box.getBoundingClientRect().top + box.clientTop) - a.top;
     if (Math.abs(delta) >= 1) box.scrollTop += delta;
   };
 
-  const move = () => {
-    const changed = measure();
+  /** Move the window to the view; `remeasure` when the rows drawn may have changed size (a resize). */
+  const move = (remeasure: boolean) => {
+    const changed = remeasure && measure();
     const next = windowNow();
     const moved = changed || gapMoved.current;
     gapMoved.current = false;
@@ -226,7 +238,7 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
   // After every render: what was drawn is what the handlers read, its rows are measured, the first row in view is held
   // where it was, and the window moves to the view, before the frame is painted.
   useLayoutEffect(() => {
-    now.current = { blocks, keep, win, at };
+    now.current = { blocks, keep, win, at, byKey };
     const changed = measure();
     holdAnchor();
     const next = windowNow();
@@ -234,9 +246,16 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     gapMoved.current = false;
     noteAnchor();
     if (!moved && !(next && differs(next, win.ranges))) return;
-    // Rows whose height depends on which others are drawn never settle: stop chasing them for the rest of the frame.
-    if (passes.current++ === 0) requestAnimationFrame(() => (passes.current = 0));
-    if (passes.current > MAX_PASSES) return;
+    // Rows whose height depends on which others are drawn never settle: stop chasing them for the rest of the frame,
+    // and take up what is left in the next.
+    if (passes.current++ === 0)
+      requestAnimationFrame(() => {
+        passes.current = 0;
+        if (!pending.current) return;
+        pending.current = false;
+        setWin((w) => ({ ranges: windowNow() ?? w.ranges, v: w.v + 1 }));
+      });
+    if (passes.current > MAX_PASSES) return void (pending.current = true);
     setWin((w) => ({ ranges: next ?? w.ranges, v: w.v + (moved ? 1 : 0) }));
   });
 
@@ -247,13 +266,15 @@ export function WindowedRows<T extends RowShape>({ blocks, row, keep = [], api, 
     if (!box || !list) return;
     // The list holds its first row in view itself (above): the browser's anchoring would move it twice.
     box.style.overflowAnchor = 'none';
+    // A scroll draws other rows (measured as they are drawn); a resize may change the size of the rows drawn.
     const onScroll = () => {
       noteAnchor();
-      move();
+      move(false);
     };
-    move();
+    const onResize = () => move(true);
+    onResize();
     box.addEventListener('scroll', onScroll, { passive: true });
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(move);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
     ro?.observe(box);
     ro?.observe(list);
     return () => {

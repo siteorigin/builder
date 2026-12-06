@@ -84,7 +84,7 @@
   /* A row with a size tag already wears the closed eye: an open one beside it on hover would contradict it (hiding at
      every size is in its menu). Rows selected together share one menu, which has no visibility command: no eye
      that would change one of them alone. */
-  .layers-tree .layer-row:has(.layer-sizes) .layer-eye:not(.on, .layer-hider), .layers-tree[data-group] .layer-row.selected .layer-eye:not(.on, .layer-hider) { display: none; }
+  .layers-tree .layer-row:has(.layer-sizes) .layer-eye:not(.on, .layer-hider), .layers-tree [data-group] .layer-row.selected .layer-eye:not(.on, .layer-hider) { display: none; }
   .layers-tree .layer-row .layer-eye[aria-pressed='true'] { background: transparent; color: var(--text-2); box-shadow: none; }
   .layers-tree .layer-row:hover .layer-eye[aria-pressed='true'] { background: var(--active); box-shadow: inset 0 0 0 1px var(--border-control); }
   .layers-tree .layer-row.selected .layer-eye { color: inherit; }

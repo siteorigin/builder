@@ -37,8 +37,9 @@ const BRIDGE = `
   window.builder = any('');
 `;
 
-/** The panel's stylesheets are left out of the bundle: the tree gets a view of its own, so it scrolls. */
-const STYLE = `<style>.layers-tree { height: 400px; overflow-y: auto; } .list { display: flex; flex-direction: column; gap: 1px; } .list-item { position: relative; display: flex; align-items: center; min-height: 30px; } svg { width: 16px; height: 16px; }</style>`;
+/** The panel's stylesheets are left out of the bundle: the tree gets a view of its own, so it scrolls. The browser's own
+ *  scroll anchoring is off, so the list's own is what holds a row in view. */
+const STYLE = `<style>.layers-tree { height: 400px; overflow-y: auto; overflow-anchor: none; } .list { display: flex; flex-direction: column; gap: 1px; } .list-item { position: relative; display: flex; align-items: center; min-height: 30px; } svg { width: 16px; height: 16px; }</style>`;
 
 async function bundle(): Promise<string> {
   const out = (await build({
@@ -227,13 +228,29 @@ describe.skipIf(!browserInstalled)('Layers on a long page (#3889)', { timeout: 6
     expect(await drawn()).toBeLessThanOrEqual(BOUND);
   });
 
-  it('keeps the row with keyboard focus drawn, wherever the tree scrolls', async () => {
-    await page.evaluate(`document.querySelector('.layers-tree [data-node="${long.sections[3]}"]').focus()`);
+  it('keeps the row with keyboard focus drawn wherever the tree scrolls, and the row a menu was opened from', async () => {
+    const focusRow = (nodeId: string) => page.evaluate(`document.querySelector('.layers-tree [data-node="${nodeId}"]').focus()`);
+    const scrollTo = (top: number) => page.evaluate(`document.querySelector('.layers-tree').scrollTop = ${top}`);
+    await focusRow(long.sections[3]);
     expect(await selected()).toBeNull();
-    await page.evaluate(`document.querySelector('.layers-tree').scrollTop = 5000`);
+    await scrollTo(5000);
     await expect.poll(() => row(long.sections[0]).count()).toBe(0);
     expect(await row(long.sections[3]).count()).toBe(1);
     expect(await focused()).toBe(long.sections[3]);
+    // Focus gone elsewhere (not into a menu) lets the row go.
+    await page.evaluate(`(() => { const b = document.createElement('button'); document.body.appendChild(b); b.focus(); })()`);
+    await expect.poll(() => row(long.sections[3]).count()).toBe(0);
+    // Its menu open, the tree scrolled away: closing the menu brings focus back to the row.
+    await scrollTo(0);
+    await row(long.sections[3]).waitFor();
+    await focusRow(long.sections[3]);
+    await page.keyboard.press('Shift+F10');
+    await page.locator('[role="menu"]').first().waitFor();
+    await scrollTo(6000);
+    await expect.poll(() => row(long.sections[0]).count()).toBe(0);
+    expect(await row(long.sections[3]).count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(focused).toBe(long.sections[3]);
   });
 
   it('draws the rows a far row sits inside, above it, though they are out of view', async () => {
