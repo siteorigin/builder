@@ -171,6 +171,7 @@ const HOST_ONLY_METHODS = [
   'project.gitRemoteDisconnect',
   'project.gitRemoteCheck',
   'project.gitRemotePublish',
+  'project.gitRemotePull',
   'project.gitRemoteCancel',
   // Who the user publishes as (#2662): the host's own setting, for every project.
   'project.gitPublicationAuthor',

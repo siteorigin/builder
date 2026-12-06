@@ -11,7 +11,7 @@ import { GUEST_ROLES } from '@shared/live/limits';
 
 const preload = readFileSync('src/preload/index.ts', 'utf8');
 const main = readFileSync('src/main/index.ts', 'utf8');
-const METHODS = ['gitRemoteStatus', 'gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemoteCheck', 'gitRemotePublish', 'gitRemoteCancel', 'gitPublicationAuthor', 'gitSetPublicationAuthor'];
+const METHODS = ['gitRemoteStatus', 'gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemoteCheck', 'gitRemotePublish', 'gitRemotePull', 'gitRemoteCancel', 'gitPublicationAuthor', 'gitSetPublicationAuthor'];
 const body = (method: string) => {
   const at = main.indexOf(`handle('project:${method}'`);
   return main.slice(at, main.indexOf('handle(', at + 1));
@@ -27,7 +27,7 @@ describe('the Git repository IPC', () => {
   });
 
   it('refuses connecting, disconnecting and publishing in a project open read-only, before the controller is asked', () => {
-    for (const method of ['gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemotePublish'])
+    for (const method of ['gitRemoteConnect', 'gitRemoteDisconnect', 'gitRemotePublish', 'gitRemotePull'])
       expect(body(method), method).toMatch(new RegExp(`\\(readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\) \\} : controller\\.${method}\\(`));
     for (const method of ['gitRemoteStatus', 'gitRemoteCheck', 'gitRemoteCancel']) expect(body(method), method).not.toContain('readOnlyReason()');
   });

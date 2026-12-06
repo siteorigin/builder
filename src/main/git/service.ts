@@ -6,7 +6,7 @@
 import { isAbsolute } from 'node:path';
 import git from 'isomorphic-git';
 import { openRepo, type Repo, type RepoOptions } from './repo';
-import { compareRemote, pushCommit, remoteHead, remoteTip, type RemoteOptions } from './remote';
+import { adoptRemote, compareRemote, pullRemote, pushCommit, remoteHead, remoteTip, type RemoteOptions } from './remote';
 import { GitError, type GitOp, type GitReply, type GitRequest } from './protocol';
 
 export interface GitService {
@@ -103,11 +103,15 @@ export function createGitService(send: (reply: GitReply) => void, opts: ServiceO
       case 'advanceRef':
         return repo(m.root).advanceRef(m.ref, m.next, m.expected, token);
       case 'push':
-        return pushCommit(repo(m.root), m.target, m.commit, m.secrets, token.abort.signal, opts.remote);
+        return pushCommit(repo(m.root), m.target, m.commit, m.secrets, token.abort.signal, opts.remote, m.over);
       case 'remoteTip':
         return remoteTip(m.target, token.abort.signal, opts.remote);
       case 'compareRemote':
         return compareRemote(repo(m.root), m.target, token.abort.signal, opts.remote);
+      case 'pullRemote':
+        return pullRemote(repo(m.root), m.target, m.local, m.tip, token.abort.signal, opts.remote);
+      case 'adoptRemote':
+        return adoptRemote(repo(m.root), m.target, m.tip, token.abort.signal, opts.remote);
       case 'remoteHead':
         return remoteHead(m.target, token.abort.signal, opts.remote);
       default:

@@ -13,7 +13,7 @@ import { applyOperations } from '@engine/apply';
 import { openRepo } from '../../src/main/git/repo';
 import { createGitClient, type GitWorkerHandle } from '../../src/main/git/client';
 import { createGitService } from '../../src/main/git/service';
-import { GitError, type GitRepository } from '../../src/main/git/protocol';
+import { BUILDS_ON, buildsOn, GitError, type GitRepository } from '../../src/main/git/protocol';
 import { blobOid, commitPublication, credentialProblem, PUBLISH_BRANCH, publicationState, treeOid, type PublicationFile } from '../../src/main/publication';
 import { unusedComponents } from '../../src/main/export';
 
@@ -128,6 +128,27 @@ describe('the publication history', () => {
     const c2 = await repo.readCommit(second.commit);
     expect(c2.author).toMatchObject(sam);
     expect(c2.committer).toMatchObject({ email: 'publish@siteorigin.invalid' });
+  });
+
+  it('always makes a publication of its own over the host’s history the author chose, naming the commit it builds on (#3896)', async () => {
+    const repo = viaClient(root);
+    const first = await commitPublication(repo, [file('index.html', 'one')], null, { now: 1_790_000_000_000 });
+    // The host's own commit, with the very same files: not a publication, so never pointed at as one.
+    const theirs = await repo.writeCommit({ tree: first.tree, parents: [], author: { name: 'Someone', email: 'someone@example.com', timestamp: 1_790_000_100, timezoneOffset: 0 }, committer: { name: 'Someone', email: 'someone@example.com', timestamp: 1_790_000_100, timezoneOffset: 0 }, message: 'Edit on the host\n' });
+    const last = { commit: first.commit, tree: first.tree };
+    const over = await commitPublication(repo, [file('index.html', 'one')], last, { after: { commit: theirs, tree: first.tree, adopted: true } });
+    expect(over.changed).toBe(true);
+    expect(over.commit).not.toBe(theirs);
+    const c = await repo.readCommit(over.commit);
+    expect(c.parents).toEqual([theirs]);
+    expect(c.committer).toMatchObject({ email: 'publish@siteorigin.invalid' });
+    expect(buildsOn(c.message)).toBe(theirs);
+    expect(c.message).toBe(`Publish the website\n\n${BUILDS_ON}: ${theirs}\n`);
+    expect(await repo.resolveRef(PUBLISH_BRANCH)).toBe(over.commit);
+    // An ordinary publication names nothing, and a trailer anywhere but last is not one.
+    const after = await commitPublication(repo, [file('index.html', 'two')], { commit: over.commit, tree: over.tree });
+    expect(buildsOn((await repo.readCommit(after.commit)).message)).toBeNull();
+    expect(buildsOn(`${BUILDS_ON}: ${theirs}\n\nMore words\n`)).toBeNull();
   });
 
   it('reads the branch back when the worker lost whether it moved, and says so only when it cannot tell', async () => {

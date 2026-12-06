@@ -319,6 +319,7 @@ const GIT_BRIDGE = `
   window.__remote = null;
   window.__check = { ok: true, relation: 'absent', tip: null };
   window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false };
+  window.__pull = { ok: true, commit: 'feed0123456789abcdef0123456789abcdef0123' };
   window.__author = null;
   const project = new Proxy({}, { get: (_, key) =>
     key === 'gitPublicationAuthor' ? async () => (window.__calls.push(['author']), { ok: true, saved: window.__author, suggested: { name: 'Jane Citizen', email: 'jane@example.com' } })
@@ -327,6 +328,7 @@ const GIT_BRIDGE = `
     : key === 'gitRemoteConnect' ? async (r) => (window.__calls.push(['connect', r]), (window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: r.url, branch: r.branch, acknowledged: null }), { ok: true, remote: window.__remote })
     : key === 'gitRemoteCheck' ? async (id) => (window.__calls.push(['check', id]), window.__check)
     : key === 'gitRemotePublish' ? async (r) => (window.__calls.push(['publish', r]), window.__publish)
+    : key === 'gitRemotePull' ? async (r) => (window.__calls.push(['pull', r]), window.__pull)
     : key === 'gitRemoteCancel' ? async () => void window.__calls.push(['cancel'])
     : key === 'gitRemoteDisconnect' ? async () => (window.__calls.push(['disconnect']), (window.__remote = null), { ok: true, remote: null })
     : key === 'reviewEditions' ? async () => []
@@ -2310,6 +2312,25 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is.', actual: null }`);
     await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('such as gh-pages');
+    expect(await section.getByTestId('git-publish-recovery').count(), 'nothing to publish over without the commit').toBe(0);
+
+    // A branch that went on without this project says what can be done (#3896): pushes made elsewhere are pulled here,
+    const SHOWN = 'rb_0123456789abcdef01234567';
+    await page.evaluate(`window.__check = { ok: true, relation: 'ahead', tip: 'feed0123456789abcdef0123456789abcdef0123', local: 'c0ffee1234567890c0ffee1234567890c0ffee12' }`);
+    await section.getByRole('button', { name: 'Check branch' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds pushes made elsewhere since this computer’s last (feed012)');
+    await section.getByRole('button', { name: 'Pull from branch' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Pulled “main” (feed012). The next push builds on it.');
+    expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['pull', { bindingId: SHOWN, opening: 'w1', local: 'c0ffee1234567890c0ffee1234567890c0ffee12', tip: 'feed0123456789abcdef0123456789abcdef0123' }]);
+    // and the host's own history is published over only at the author's word, from a refused push as from a check.
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }`);
+    await section.getByRole('button', { name: 'Push to branch', exact: true }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('holds history of its own (abcdef0)');
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Publish over it to put your website on the branch');
+    await page.evaluate(`window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }`);
+    await section.getByRole('button', { name: 'Publish over “main”' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Published over “main” (c0ffee1). Its earlier history is kept beneath it.');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish').at(-1)).toEqual(['publish', { bindingId: SHOWN, opening: 'w1', over: 'abcdef0123456789abcdef0123456789abcdef01' }]);
 
     await section.getByRole('button', { name: 'Disconnect' }).click();
     await expect.poll(() => section.getByLabel('Branch').inputValue()).toBe('main');
@@ -2335,6 +2356,13 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await hosts.getByRole('button', { name: 'Push and import to Netlify' }).click();
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('couldn’t be downloaded (ENOTFOUND)');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'open')).toEqual([['open', 'https://vercel.com/new']]);
+    // A branch with history of its own, published over for the host it was pushed for (#3896): still for that host.
+    await page.evaluate(`window.__publish = { ok: false, code: 'diverged', message: 'Refused.', actual: 'abcdef0123456789abcdef0123456789abcdef01' }`);
+    await hosts.getByRole('button', { name: 'Push and import to Netlify' }).click();
+    await page.evaluate(`window.__publish = { ok: true, commit: 'c0ffee1234567890c0ffee1234567890c0ffee12', uploaded: true, reconciled: false }`);
+    await section.getByRole('button', { name: 'Publish over “main”' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Netlify is open in your browser');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish').at(-1)).toEqual(['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1', host: 'netlify', over: 'abcdef0123456789abcdef0123456789abcdef01' }]);
   });
 
   it('asks who publishes, leaves the branch to be chosen on connecting, and links the hosts that build from the repository (#2662)', async () => {

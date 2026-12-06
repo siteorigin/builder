@@ -12,7 +12,7 @@ import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ComponentCategory, ElementRef, OwnerRef, ProjectState, ValuePlace } from './types';
 import type { ImageEdit } from './image-edit';
 import type { AdoptPublishingRequest, AdoptPublishingResult, DnsManager, FormerPublishingResult, HostingBindingResult, HostingCancelResult, HostingCheckLiveResult, HostingConnectResult, HostingAddDomainRequest, HostingDomainDnsResult, HostingDomainRequest, HostingDomainResult, HostingDomainsResult, HostingEnvResult, HostingRemoveDomainRequest, HostingRemoveDomainResult, HostingProductionUrlResult, HostingProgress, HostingProviderId, HostingPublishMode, HostingPublishRequest, HostingPublishResult, HostingRestartAppRequest, HostingRollbackRequest, HostingDeploymentsResult, HostingSetEnvRequest, HostingSetBindingOptions, HostingSetEnvResult, HostingRemoveEnvRequest, HostingRemoveEnvResult, WebServerBindingRequest, WebServerBindingResult, WebServerBrowseRequest, WebServerBrowseResult, HostingSignInRequest, HostingSignInResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind, HostingVisitorAccessResult } from './hosting';
-import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
+import type { GitPublicationAuthor, GitPublicationAuthorResult, GitRemoteCheckResult, GitRemoteConnectRequest, GitRemotePublishRequest, GitRemotePublishResult, GitRemotePullRequest, GitRemotePullResult, GitRemoteResult, GitSetPublicationAuthorResult } from './git-publish';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { ComponentLineage } from './component-lineage';
 import type { LocalProviderSettings } from './local';
@@ -3150,9 +3150,12 @@ export interface BuilderApi {
     gitRemoteCheck(bindingId: string): Promise<GitRemoteCheckResult>;
     /**
      * Prepare the website's publication and push it to the branch of the connection the author was shown, fast-forward
-     * only: a branch holding history of its own is left as it is (`diverged`).
+     * only: a branch holding history of its own is left as it is (`diverged`), unless the author chose to publish over
+     * the commit it was shown at (`over`, #3896), which then stays in the branch's history.
      */
     gitRemotePublish(request: GitRemotePublishRequest): Promise<GitRemotePublishResult>;
+    /** Bring the publications made elsewhere that the host's branch holds after the last one here into the project (#3896, `ahead`). */
+    gitRemotePull(request: GitRemotePullRequest): Promise<GitRemotePullResult>;
     /** Stop the publish to a Git repository under way, unless it was already sent: it then ends `outcome-unknown`. */
     gitRemoteCancel(): Promise<void>;
     /** Who the user's publications are by (#2662): the author saved for every project, or null, and what their Git settings suggest. */

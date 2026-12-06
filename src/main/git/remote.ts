@@ -22,16 +22,27 @@
  * branch as a branch of its own, which the app does not keep). Once the push has been sent, a failure (a lost
  * connection, a reply that cannot be read, the push stopped) leaves whether the host moved its branch unknown:
  * `outcome-unknown`, which the caller settles by asking the host where its branch is (remoteTip).
+ *
+ * A host's branch that went on without this project (#3896: publications made on another computer, an edit made on
+ * the host's own site) is read, to tell the two apart, into a repository of its own in the system's temporary folder,
+ * through the same client asking only for that branch and telling the host of nothing this computer holds; it is
+ * let go once looked at. Only a pull of publications that follow this project's last one, or the author's own choice
+ * to publish over what the host holds, brings any of it into the versions repository, object by object, each checked
+ * to be what it is named; neither moves a branch there.
  */
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { promises as nodeFs } from 'node:fs';
 import type { ClientRequest, IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 import git, { type GitHttpRequest, type GitHttpResponse, type HttpClient, type PromiseFsClient } from 'isomorphic-git';
-import { approveEndpoint, GitError, MIN_REMOTE_TOKEN, OID_RE, PUBLISH_BRANCH, PUBLISH_EMAIL, remoteAuthOk, type GitErrorCode, type Oid, type PushReply, type RemoteAuth, type RemoteComparison, type RemoteHead, type RemoteRepository, type RemoteTarget } from './protocol';
+import { ADOPTED_FILE, approveEndpoint, buildsOn, GIT_LIMITS, GitError, MIN_REMOTE_TOKEN, OID_RE, PUBLISH_BRANCH, PUBLISH_EMAIL, remoteAuthOk, SAVED_EMAIL, type GitErrorCode, type GitLimits, type HostCommit, type Oid, type PushReply, type RemoteAuth, type RemoteComparison, type RemoteHead, type RemoteRepository, type RemoteTarget } from './protocol';
 import { holdsSecretValue } from '@shared/sources';
 import { publishBranchOk, publishRefOk } from '@shared/git-publish';
-import type { Repo } from './repo';
+import type { CancelToken, ImportedObject, Repo } from './repo';
 import type { RepoFs } from './fs';
 
 /** How Git names a branch that is not there. */
@@ -68,14 +79,14 @@ function flatHeaders(res: IncomingMessage): Record<string, string> {
   return out;
 }
 
-/** A response's body, given up once it holds more than any Git host sends. */
-async function* bounded(res: IncomingMessage): AsyncGenerator<Uint8Array> {
+/** A response's body, given up once it holds more than any Git host sends (`max`), or than a fetch takes in (#3896). */
+async function* bounded(res: IncomingMessage, max = MAX_RESPONSE_BYTES): AsyncGenerator<Uint8Array> {
   let n = 0;
   for await (const chunk of res as AsyncIterable<Buffer>) {
     n += chunk.byteLength;
-    if (n > MAX_RESPONSE_BYTES) {
+    if (n > max) {
       res.destroy();
-      throw new GitError('unreachable', 'The host answered with more than a Git host sends.');
+      throw max === MAX_RESPONSE_BYTES ? new GitError('unreachable', 'The host answered with more than a Git host sends.') : new GitError('too-large', 'The host’s branch holds more than the app brings in, so nothing was changed.');
     }
     yield chunk;
   }
@@ -110,7 +121,7 @@ const hasAuthorization = (headers: Record<string, string>) => Object.keys(header
  * `auth`: the bundled Git answers a sign-in request only when listing. With `service` `git-upload-pack`, the two
  * requests are a look at what the repository's HEAD names instead (remoteHead), and nothing is pushed.
  */
-function remoteHttp(endpoint: string, opts: { ca?: string; signal: AbortSignal; auth?: RemoteAuth | null; posting?: () => void; service?: 'git-receive-pack' | 'git-upload-pack' }): RemoteHttp {
+function remoteHttp(endpoint: string, opts: { ca?: string; signal: AbortSignal; auth?: RemoteAuth | null; posting?: () => void; service?: 'git-receive-pack' | 'git-upload-pack'; maxBytes?: number }): RemoteHttp {
   const service = opts.service ?? 'git-receive-pack';
   const discovery = `${endpoint}/info/refs?service=${service}`;
   const push = `${endpoint}/${service}`;
@@ -148,7 +159,7 @@ function remoteHttp(endpoint: string, opts: { ca?: string; signal: AbortSignal; 
         letGo(res);
         return { ...reply, body: (async function* (): AsyncGenerator<Uint8Array> {})() };
       }
-      return { ...reply, body: bounded(res) };
+      return { ...reply, body: bounded(res, method === 'POST' && opts.maxBytes ? opts.maxBytes : MAX_RESPONSE_BYTES) };
     },
     close() {
       for (const req of open) req.destroy();
@@ -239,8 +250,12 @@ const MAX_LINEAGE = 200_000;
  * other way (a stock Git moving it) never sends that version's history, drafts and all. Throws `invalid` when one is
  * not. Only the committer marks a publication: its author is the person publishing (#2662), or the app for one made
  * before.
+ *
+ * `over`, for the history a publication builds on rather than what a push sends: a publication made over the host's
+ * own history at the author's word (#3896, BUILDS_ON) stops the walk at the host's commit it names, which is added to
+ * `over`. What a push sends is always walked without it, so none of that history ever goes to a host that lacks it.
  */
-async function checkLineage(fs: PromiseFsClient, gitdir: string, commit: Oid, until: Oid | null, cache: object): Promise<Oid[]> {
+async function checkLineage(fs: PromiseFsClient, gitdir: string, commit: Oid, until: Oid | null, cache: object, over?: Set<Oid>): Promise<Oid[]> {
   const seen = new Set<Oid>();
   const queue = [commit];
   while (queue.length) {
@@ -251,7 +266,11 @@ async function checkLineage(fs: PromiseFsClient, gitdir: string, commit: Oid, un
     const { commit: c } = await git.readCommit({ fs, gitdir, oid, cache });
     if (c.committer.email !== PUBLISH_EMAIL)
       throw new GitError('invalid', 'The publication branch holds a commit that is not a publication’s, so nothing was pushed. Prepare the publication again.');
-    queue.push(...c.parent);
+    const builtOn = over ? buildsOn(c.message) : null;
+    for (const p of c.parent) {
+      if (p === builtOn) over!.add(p);
+      else queue.push(p);
+    }
   }
   return [...seen];
 }
@@ -499,18 +518,488 @@ export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, targe
   if (!tip) return { relation: 'absent', tip, local };
   const view = readOnly(gitdir, files, t.ref);
   const cache = {};
-  const history = local ? await checkLineage(view, gitdir, local, null, cache) : [];
+  // A commit of a history the author chose to publish over is another's, wherever it is (#3896): theirs to choose again.
+  const foreign = await foreignHistory(view, gitdir);
+  if (foreign.has(tip)) return { relation: 'diverged', tip, local };
+  // The history a publication made over the host's own builds on stops at the host's commit (#3896): that commit is
+  // never an earlier publication of this project's, so the host still at it needs the author's word again.
+  const history = local ? await checkLineage(view, gitdir, local, null, cache, new Set()) : [];
   if (tip === local) return { relation: 'current', tip, local };
   if (history.includes(tip)) return { relation: 'behind', tip, local };
   // A publication made here that the publication's branch has since moved away from (one published to another branch
   // in between, which starts a history of its own): the host's branch is still this project's, and a publication
-  // follows it (commitPublication's `after`). The app never brings a commit in from a host, so one here, a publication's
-  // all the way back, was made here.
-  const ours = await checkLineage(view, gitdir, tip, null, cache).then(
+  // follows it (commitPublication's `after`). A commit comes in from a host only as publications that follow this
+  // project's own (pullRemote), or as history the author chose to publish over, which is no publication's; so one
+  // here, a publication's all the way back, is this project's.
+  if (await hasCommit(view, gitdir, tip, cache)) {
+    // Publications that follow the last one here, brought in by a pull that was stopped before the branch moved.
+    if (local && (await publicationsAfter({ fs: view, gitdir, cache }, tip, local, foreign))) return { relation: 'ahead', tip, local };
+    const ours = await checkLineage(view, gitdir, tip, null, cache, new Set()).then(
+      () => true,
+      () => false
+    );
+    return { relation: ours ? 'behind' : 'diverged', tip, local };
+  }
+  // The host's own commits, none of them here: read where they touch nothing of the project's, to see whether they are
+  // publications that follow the last one here (made on another computer), then let go.
+  if (!local) return { relation: 'diverged', tip, local };
+  const ahead = await fetchHost(t, tip, signal, opts, (q) => publicationsAfter(q, tip, local, foreign));
+  return { relation: ahead ? 'ahead' : 'diverged', tip, local };
+}
+
+/**
+ * The commits of the histories the author chose to publish over that came here with them (ADOPTED_FILE): never this
+ * project's own, whoever made them, so never a branch's to be built on unasked. Empty when there are none, as for
+ * most projects.
+ */
+async function foreignHistory(fs: PromiseFsClient, gitdir: string): Promise<Set<Oid>> {
+  const text: string = await fs.promises.readFile(join(gitdir, ADOPTED_FILE), 'utf8').then(
+    (t: string | Uint8Array) => String(t),
+    (e: unknown) => (['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException)?.code ?? '') ? '' : Promise.reject(e))
+  );
+  return new Set(text.split('\n').filter((l: string) => OID_RE.test(l)));
+}
+
+/** Whether commit `oid` is in the repository (false for anything else, or nothing, under its name). */
+async function hasCommit(fs: PromiseFsClient, gitdir: string, oid: Oid, cache: object): Promise<boolean> {
+  return git.readCommit({ fs, gitdir, oid, cache }).then(
     () => true,
     () => false
   );
-  return { relation: ours ? 'behind' : 'diverged', tip, local };
+}
+
+// ---------------------------------------------------------------------------
+// Reading a host's branch (#3896)
+// ---------------------------------------------------------------------------
+
+/** The most a fetch of a host's branch takes in: its whole history, packed, since nothing here is named to the host. */
+const MAX_FETCH_BYTES = 128 * 1024 * 1024;
+/** The most objects a host's pack may hold: the bundled Git's index of a pack takes time in step with their number. */
+const MAX_PACK_OBJECTS = 200_000;
+/** The longest chain of deltas a pack may hold, as Git's own most. */
+const MAX_DELTA_DEPTH = 4095;
+/** The start of the name of a quarantine's folder, then the process that made it (fetchHost). */
+const QUARANTINE = 'siteorigin-fetch-';
+
+/** A host's branch, fetched into a bare repository of its own in the system's temporary folder. */
+interface Quarantine {
+  fs: PromiseFsClient;
+  gitdir: string;
+  cache: object;
+}
+
+/** Git's variable-length size: seven bits a byte, least first, while the top bit is set. Null past `end`. */
+function varint(b: Uint8Array, at: number, end: number): { n: number; at: number } | null {
+  let n = 0;
+  let shift = 0;
+  for (;;) {
+    if (at >= end || shift > 49) return null;
+    const byte = b[at++];
+    n += (byte & 0x7f) * 2 ** shift;
+    shift += 7;
+    if (!(byte & 0x80)) return { n, at };
+  }
+}
+
+/**
+ * Refuse a pack a host sent before the bundled Git reads it whole (it inflates every object to index the pack): each
+ * object, and each delta's result, no larger than a file of the versions repository may be, all of them together no
+ * more than the repository takes, and each inflated at most to the size its header gives, so a small pack that would
+ * inflate to far more is refused unread.
+ */
+export function checkPack(pack: Uint8Array, limits: GitLimits = GIT_LIMITS): void {
+  const b = Buffer.from(pack.buffer, pack.byteOffset, pack.byteLength);
+  const bad = () => new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
+  const big = () => new GitError('too-large', 'The host’s branch holds more than the app brings in, so nothing was changed.');
+  if (b.byteLength < 32 || b.toString('latin1', 0, 4) !== 'PACK') throw bad();
+  const version = b.readUInt32BE(4);
+  if (version !== 2 && version !== 3) throw bad();
+  const count = b.readUInt32BE(8);
+  if (count > MAX_PACK_OBJECTS) throw big();
+  const end = b.byteLength - 20;
+  let at = 12;
+  let total = 0;
+  // Where each entry starts, and how deep a chain of deltas it ends.
+  const starts = new Map<number, number>();
+  for (let i = 0; i < count; i++) {
+    if (at >= end) throw bad();
+    const start = at;
+    let depth = 0;
+    let byte = b[at++];
+    const type = (byte >> 4) & 7;
+    let size = byte & 15;
+    let shift = 4;
+    while (byte & 0x80) {
+      if (at >= end || shift > 49) throw bad();
+      byte = b[at++];
+      size += (byte & 0x7f) * 2 ** shift;
+      shift += 7;
+    }
+    if (type === 6) {
+      // A delta against an entry earlier in the pack, the distance back to its start in Git's own count (each byte
+      // after the first adds one before it shifts): the start of an entry, never a place inside one.
+      if (at >= end) throw bad();
+      byte = b[at++];
+      let distance = byte & 0x7f;
+      while (byte & 0x80) {
+        if (at >= end || distance > 2 ** 40) throw bad();
+        byte = b[at++];
+        distance = (distance + 1) * 128 + (byte & 0x7f);
+      }
+      const base = starts.get(start - distance);
+      if (distance === 0 || base === undefined) throw bad();
+      depth = base + 1;
+      if (depth > MAX_DELTA_DEPTH) throw bad();
+    } else if (type === 7) {
+      at += 20;
+      depth = 1;
+    } else if (type < 1 || type > 4) throw bad();
+    starts.set(start, depth);
+    if (size > limits.maxBlobBytes) throw big();
+    total += size;
+    if (total > limits.maxTotalBytes) throw big();
+    let out: { buffer: Buffer; engine: { bytesWritten: number } };
+    try {
+      out = inflateSync(b.subarray(at, end), { info: true, maxOutputLength: Math.max(1, size) }) as unknown as typeof out;
+    } catch (e) {
+      throw (e as { code?: string })?.code === 'ERR_BUFFER_TOO_LARGE' ? big() : bad();
+    }
+    if (out.buffer.byteLength !== size || out.engine.bytesWritten <= 0) throw bad();
+    if (type >= 6) {
+      // A delta starts with its base's size, then its result's.
+      const base = varint(out.buffer, 0, out.buffer.byteLength);
+      const result = base && varint(out.buffer, base.at, out.buffer.byteLength);
+      if (!result) throw bad();
+      if (result.n > limits.maxBlobBytes) throw big();
+      total += result.n;
+      if (total > limits.maxTotalBytes) throw big();
+    }
+    at += out.engine.bytesWritten;
+  }
+  // Nothing between the last entry and the checksum.
+  if (at !== end) throw bad();
+}
+
+/** A failure of a fetch of a host's branch, in the app's words: nothing here was changed by it. */
+function fetchFailure(e: unknown, signal: AbortSignal): GitError {
+  if (signal.aborted) return new GitError('cancelled', 'Reading the host’s branch was stopped, so nothing was changed.');
+  if (e instanceof GitError && ['conflict', 'too-large', 'invalid', 'corrupt', 'diverged', 'cancelled'].includes(e.code)) return e;
+  const f = remoteFailure(e, { posted: false, signal });
+  return f.code === 'failed' ? new GitError('failed', 'The host’s branch could not be read, so nothing was changed.') : f;
+}
+
+/**
+ * The pack of the host's branch `t.ref`, which must be at `tip`, through Git's protocol version 0, asked for as the
+ * least a host answers: its list of refs, then the one commit wanted, with nothing said to be had, so the host learns
+ * nothing this computer holds (the project's saved versions, publications never sent) and sends the branch's whole
+ * history. The credential only once the host asks for it, as a push gives it. A branch found elsewhere than `tip` (or
+ * gone) is a `conflict`, with where it is.
+ */
+async function uploadPack(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts: RemoteOptions): Promise<Buffer> {
+  const http = remoteHttp(t.url, { ca: opts.ca, signal, auth: t.auth, service: 'git-upload-pack', maxBytes: MAX_FETCH_BYTES });
+  const agent = `git/isomorphic-git@${git.version()}`;
+  const read = async (reply: GitHttpResponse) => {
+    const chunks: Uint8Array[] = [];
+    for await (const c of reply.body ?? []) chunks.push(c);
+    return Buffer.concat(chunks);
+  };
+  const failed = (status: number) => Object.assign(new Error('HTTP'), { code: 'HttpError', data: { statusCode: status } });
+  const unreadable = () => new GitError('unreachable', 'The host answered as no Git host does, so its branch could not be read.');
+  try {
+    // The bytes as the host has them, never compressed on the way, which no Git reply is read as.
+    const ask = { url: `${t.url}/info/refs?service=git-upload-pack`, method: 'GET', headers: { 'User-Agent': agent, 'Accept-Encoding': 'identity' } };
+    let signed: Record<string, string> = {};
+    let r = await http.request(ask);
+    if (r.statusCode === 401 && t.auth) {
+      await read(r);
+      signed = { Authorization: basic(t.auth) };
+      r = await http.request({ ...ask, headers: { ...ask.headers, ...signed } });
+    }
+    if (r.statusCode !== 200) throw failed(r.statusCode);
+    let lines: Array<string | null>;
+    try {
+      lines = pktLines(await read(r));
+    } catch {
+      throw unreadable();
+    }
+    const listed = lines.filter((l): l is string => l !== null && !l.startsWith('# service='));
+    const [first = '', caps = ''] = (listed[0] ?? '').split('\0');
+    const refs = new Map<string, string>();
+    for (const line of [first, ...listed.slice(1)]) {
+      const [oid, name] = line.split(' ');
+      if (oid && name && OID_RE.test(oid)) refs.set(name, oid);
+    }
+    const at = refs.get(t.ref) ?? null;
+    if (at !== tip) throw new GitError('conflict', 'The branch at the host changed while it was being read, so nothing was changed. Check it again.', at);
+    const offered = new Set(caps.split(' '));
+    // Only what the host offers, `agent` too, as the protocol asks.
+    const want = [...['ofs-delta', 'no-progress'].filter((c) => offered.has(c)), ...([...offered].some((c) => c === 'agent' || c.startsWith('agent=')) ? [`agent=${agent}`] : [])];
+    const body = Buffer.concat([pkt(`want ${tip}${want.length ? ` ${want.join(' ')}` : ''}\n`), Buffer.from('0000'), pkt('done\n')]);
+    const answer = await http.request({
+      url: `${t.url}/git-upload-pack`,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-git-upload-pack-request', Accept: 'application/x-git-upload-pack-result', 'Accept-Encoding': 'identity', 'User-Agent': agent, ...signed },
+      body: [new Uint8Array(body)] as unknown as GitHttpRequest['body']
+    });
+    if (answer.statusCode !== 200) throw failed(answer.statusCode);
+    const reply = await read(answer);
+    // One line, NAK (nothing was said to be had), then the pack itself.
+    const head = reply.subarray(0, 4).toString('latin1');
+    const n = /^[0-9a-f]{4}$/i.test(head) ? parseInt(head, 16) : -1;
+    if (n < 4 || reply.subarray(4, n).toString('latin1').replace(/\n$/, '') !== 'NAK') throw unreadable();
+    return reply.subarray(n);
+  } catch (e) {
+    throw fetchFailure(e, signal);
+  } finally {
+    http.close();
+  }
+}
+
+/**
+ * Fetch the host's branch `t.ref`, which must be at `tip`, into a quarantine (uploadPack), and give it to `use`; the
+ * quarantine is removed after, whatever happens. The pack is checked whole (its checksum, and checkPack) before the
+ * bundled Git reads any of it.
+ */
+async function fetchHost<T>(t: RemoteTarget, tip: Oid, signal: AbortSignal, opts: RemoteOptions, use: (q: Quarantine) => Promise<T>): Promise<T> {
+  const pack = await uploadPack(t, tip, signal, opts);
+  if (pack.byteLength < 32 || !createHash('sha1').update(pack.subarray(0, pack.byteLength - 20)).digest().equals(pack.subarray(pack.byteLength - 20)))
+    throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
+  checkPack(pack);
+  await sweepQuarantines();
+  const gitdir = await nodeFs.mkdtemp(join(tmpdir(), `${QUARANTINE}${process.pid}-`));
+  const fs: PromiseFsClient = { promises: nodeFs };
+  try {
+    const name = `pack-${pack.subarray(pack.byteLength - 20).toString('hex')}.pack`;
+    try {
+      await git.init({ fs, gitdir, bare: true });
+      await nodeFs.writeFile(join(gitdir, 'objects', 'pack', name), pack);
+      // The bundled Git joins its paths with forward slashes, on Windows too.
+      const { oids } = await git.indexPack({ fs, dir: gitdir, gitdir, filepath: `objects/pack/${name}` });
+      // Every object the pack holds, or the bundled Git passed over one it could not read (a delta it could not follow).
+      if (oids.length !== pack.readUInt32BE(8)) throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
+    } catch (e) {
+      if (e instanceof GitError) throw e;
+      throw new GitError('unreachable', 'The host sent its branch in a form that cannot be read, so nothing was changed.');
+    }
+    if (signal.aborted) throw fetchFailure(null, signal);
+    return await use({ fs, gitdir, cache: {} });
+  } finally {
+    await nodeFs.rm(gitdir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * Remove the quarantines of processes that have exited (a publishing worker stopped mid-fetch has no `finally`): each
+ * named for the process that made it, so a running one's is never touched.
+ */
+async function sweepQuarantines(): Promise<void> {
+  const names = await nodeFs.readdir(tmpdir()).catch(() => [] as string[]);
+  for (const name of names) {
+    // Exactly as fetchHost names them (mkdtemp adds six characters), and a folder, never a link to one.
+    const m = /^siteorigin-fetch-(\d+)-[A-Za-z0-9]{6}$/.exec(name);
+    const pid = m ? Number(m[1]) : NaN;
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid || alive(pid)) continue;
+    const path = join(tmpdir(), name);
+    if (!(await nodeFs.lstat(path).catch(() => null))?.isDirectory()) continue;
+    await nodeFs.rm(path, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/** Whether process `pid` is running on this computer (one that cannot be signalled, another user's, counts as running). */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException)?.code !== 'ESRCH';
+  }
+}
+
+/**
+ * Whether the host's history from `tip` is publications, one after another, each with one parent, back to `local`,
+ * the last publication here: made on another computer after this one, so the publication branch here can move to it.
+ * None of them may be of a history published over (`foreign`), which is another's however it reads.
+ */
+async function publicationsAfter(q: Quarantine, tip: Oid, local: Oid, foreign: ReadonlySet<Oid>): Promise<boolean> {
+  let oid = tip;
+  for (let n = 0; n <= MAX_LINEAGE; n++) {
+    if (oid === local) return n > 0;
+    if (foreign.has(oid)) return false;
+    const c = await git.readCommit({ fs: q.fs, gitdir: q.gitdir, oid, cache: q.cache }).catch(() => null);
+    if (!c || c.commit.committer.email !== PUBLISH_EMAIL || c.commit.parent.length !== 1) return false;
+    oid = c.commit.parent[0];
+  }
+  return false;
+}
+
+/** Whether object `oid` is in the repository: a loose one by its file alone, a packed one (a stock Git's) by reading it. */
+async function holds(fs: PromiseFsClient, gitdir: string, oid: Oid, cache: object): Promise<boolean> {
+  if (await fs.promises.lstat(join(gitdir, 'objects', oid.slice(0, 2), oid.slice(2))).then(
+    () => true,
+    () => false
+  ))
+    return true;
+  return git.readObject({ fs, gitdir, oid, format: 'deflated', cache }).then(
+    () => true,
+    () => false
+  );
+}
+
+/**
+ * Every object of the host's history from `tip` that the versions repository (`fs`, `gitdir`) does not hold yet, read
+ * from quarantine `q`: one held here has all it names here too (the repository's own rule), so the walk stops at it,
+ * and says it is relied on. Each comes after everything it names, so an import stopped part way (the app quit) keeps
+ * that rule, and the next brings in the rest. Each must be the type the commit or folder naming it says; a
+ * submodule's commit, which no publication names, is never brought in.
+ */
+async function* missingObjects(q: Quarantine, fs: PromiseFsClient, gitdir: string, tip: Oid, cache: object): AsyncGenerator<ImportedObject> {
+  type Node = { oid: Oid; type: 'commit' | 'tree' | 'blob'; read?: true };
+  const content = async (oid: Oid, type: Node['type']): Promise<Uint8Array> => {
+    const found = await git.readObject({ fs: q.fs, gitdir: q.gitdir, oid, format: 'content', cache: q.cache }).catch(() => null);
+    if (!found || found.type !== type || !(found.object instanceof Uint8Array)) throw new GitError('unreachable', 'The host sent its branch with part of its history missing, so nothing was changed.');
+    return found.object;
+  };
+  const seen = new Set<Oid>();
+  const stack: Node[] = [{ oid: tip, type: 'commit' }];
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (top.read) {
+      // Everything it names is here now. Read again, so a long history's waiting commits hold only their names.
+      stack.pop();
+      yield { oid: top.oid, type: top.type, object: await content(top.oid, top.type) };
+      continue;
+    }
+    if (seen.has(top.oid)) {
+      stack.pop();
+      continue;
+    }
+    seen.add(top.oid);
+    if (await holds(fs, gitdir, top.oid, cache)) {
+      stack.pop();
+      yield { oid: top.oid, held: true };
+      continue;
+    }
+    await content(top.oid, top.type);
+    top.read = true;
+    const named: Node[] = [];
+    if (top.type === 'commit') {
+      const { commit } = await git.readCommit({ fs: q.fs, gitdir: q.gitdir, oid: top.oid, cache: q.cache });
+      named.push({ oid: commit.tree, type: 'tree' }, ...commit.parent.map((p) => ({ oid: p, type: 'commit' as const })));
+    } else if (top.type === 'tree') {
+      for (const e of (await git.readTree({ fs: q.fs, gitdir: q.gitdir, oid: top.oid, cache: q.cache })).tree) if (e.type === 'tree' || e.type === 'blob') named.push({ oid: e.oid, type: e.type });
+    }
+    for (const n of named) if (!seen.has(n.oid)) stack.push(n);
+  }
+}
+
+/**
+ * The history from `tip`, read from quarantine `q` where the versions repository (`here`) lacks a commit: whether it
+ * holds a saved version (SAVED_EMAIL), a host's branch pushed there from a project's versions by a stock Git, which
+ * publishing over would make part of the publication's history; and the commits not here, which come here as another's
+ * (ADOPTED_FILE). Every commit is looked at, here or not, since a commit made by hand on a saved version is no saved
+ * version itself.
+ */
+async function adoptedHistory(q: Quarantine | null, here: Quarantine, tip: Oid): Promise<{ saved: boolean; brought: Oid[] }> {
+  const seen = new Set<Oid>();
+  const brought: Oid[] = [];
+  const queue = [tip];
+  const read = (s: Quarantine, oid: Oid) =>
+    git.readCommit({ fs: s.fs, gitdir: s.gitdir, oid, cache: s.cache }).then(
+      (r) => r.commit,
+      () => null
+    );
+  while (queue.length) {
+    const oid = queue.pop()!;
+    if (seen.has(oid)) continue;
+    seen.add(oid);
+    if (seen.size > MAX_LINEAGE) throw new GitError('too-large', 'The host’s branch has too long a history to publish over.');
+    let c = await read(here, oid);
+    if (!c && q) {
+      c = await read(q, oid);
+      if (c) brought.push(oid);
+    }
+    if (!c) throw new GitError('unreachable', 'The host sent its branch with part of its history missing, so nothing was changed.');
+    if (c.committer.email === SAVED_EMAIL) return { saved: true, brought };
+    queue.push(...c.parent);
+  }
+  return { saved: false, brought };
+}
+
+/** A cancel token stopped with `signal`. */
+const tokenOf = (signal: AbortSignal): CancelToken => ({
+  get cancelled() {
+    return signal.aborted;
+  }
+});
+
+/** `v` as a commit's name, or throws `invalid`. */
+function checkOid(v: unknown, what: string): Oid {
+  if (typeof v !== 'string' || !OID_RE.test(v)) throw new GitError('invalid', `${what} needs the commit it is for.`);
+  return v;
+}
+
+/**
+ * Bring the publications the host's branch holds after the last one here into the versions repository (#3896), for
+ * the publication branch to move to them: only while the host's branch is at `tip` and the publication branch here at
+ * `local`, and only when every commit from `tip` back to `local` is a publication with one parent (`ahead`). Sends the
+ * host nothing but the fetch, and moves no branch here: the caller moves the publication branch, from `local`.
+ */
+export async function pullRemote(repo: Pick<Repo, 'source' | 'exists' | 'importObjects' | 'readCommit'>, target: unknown, local: unknown, tip: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<HostCommit> {
+  const t = checkTarget(target);
+  const from = checkOid(local, 'A pull');
+  const to = checkOid(tip, 'A pull');
+  const now = await remoteTip(t, signal, opts);
+  if (now !== to) throw new GitError('conflict', 'The branch at the host changed since it was checked, so nothing was brought in. Check it again.', now);
+  if (!(await repo.exists())) throw new GitError('conflict', 'This project has no publication for the host’s to follow, so nothing was brought in.', null);
+  const { gitdir, files, tip: at } = await repo.source(PUBLISH_BRANCH);
+  if (at !== from) throw new GitError('conflict', 'The publication here changed since the host was checked, so nothing was brought in. Check it again.', at);
+  const view = readOnly(gitdir, files, t.ref);
+  const cache = {};
+  await checkLineage(view, gitdir, from, null, cache, new Set());
+  const foreign = await foreignHistory(view, gitdir);
+  if (foreign.has(to)) throw new GitError('diverged', 'The branch at the host is at history that was published over, which is another’s, so nothing was brought in.', to);
+  const notAfter = () => new GitError('diverged', 'The branch at the host holds history of its own, not only publications that follow this project’s, so nothing was brought in.', to);
+  // Brought in already by a pull stopped before the branch here moved: all it names is here too.
+  if (await hasCommit(view, gitdir, to, cache)) {
+    if (!(await publicationsAfter({ fs: view, gitdir, cache }, to, from, foreign))) throw notAfter();
+  } else
+    await fetchHost(t, to, signal, opts, async (q) => {
+      if (!(await publicationsAfter(q, to, from, foreign))) throw notAfter();
+      await repo.importObjects(missingObjects(q, view, gitdir, to, cache), tokenOf(signal));
+    });
+  return { commit: to, tree: (await repo.readCommit(to)).tree };
+}
+
+/**
+ * Bring the host's branch, at `tip`, into the versions repository (#3896), for a publication to be made over it at the
+ * author's word (commitPublication's `after`, adopted): the host's own history kept under the publication, nothing of
+ * it lost or sent back. Refused (`invalid`) when that history holds a saved version, which would then be part of the
+ * publication's. Only while the host's branch is at `tip`; moves no branch here, and makes the repository if the
+ * project has none yet.
+ */
+export async function adoptRemote(repo: Pick<Repo, 'init' | 'source' | 'importObjects' | 'noteAdopted' | 'readCommit'>, target: unknown, tip: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<HostCommit> {
+  const t = checkTarget(target);
+  const to = checkOid(tip, 'Publishing over the host’s branch');
+  const now = await remoteTip(t, signal, opts);
+  if (now !== to) throw new GitError('conflict', 'The branch at the host changed since it was checked, so nothing was published over it. Check it again.', now);
+  await repo.init();
+  const { gitdir, files } = await repo.source(PUBLISH_BRANCH);
+  const view = readOnly(gitdir, files, t.ref);
+  const cache = {};
+  const here: Quarantine = { fs: view, gitdir, cache };
+  const saved = () => new GitError('invalid', 'The branch at the host holds a saved version of a project, so the website was not published over it. Publish to another branch.');
+  if (await hasCommit(view, gitdir, to, cache)) {
+    if ((await adoptedHistory(null, here, to)).saved) throw saved();
+  } else
+    await fetchHost(t, to, signal, opts, async (q) => {
+      const { saved: holdsSaved, brought } = await adoptedHistory(q, here, to);
+      if (holdsSaved) throw saved();
+      // Noted before any of it is here, so none of it is ever here unnoted (an import stopped part way included):
+      // another's, never taken for the project's own. What was here already is the project's, or noted before.
+      await repo.noteAdopted(brought, tokenOf(signal));
+      await repo.importObjects(missingObjects(q, view, gitdir, to, cache), tokenOf(signal));
+    });
+  return { commit: to, tree: (await repo.readCommit(to)).tree };
 }
 
 /**
@@ -520,8 +1009,9 @@ export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, targe
  * with. A host already there is sent nothing. A refusal the host reports after a branch of its moved meanwhile is told
  * apart from one of its own by looking at that branch again.
  */
-export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, commit: unknown, secrets: unknown, signal: AbortSignal, opts: RemoteOptions = {}): Promise<PushReply> {
+export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, commit: unknown, secrets: unknown, signal: AbortSignal, opts: RemoteOptions = {}, over?: unknown): Promise<PushReply> {
   const t = checkTarget(target);
+  if (over !== undefined && (typeof over !== 'string' || !OID_RE.test(over))) throw new GitError('invalid', 'A push over the host’s branch needs the commit it was checked at.');
   const values = [...new Set([...checkSecrets(secrets), ...(t.auth ? [t.auth.password] : [])])];
   if (typeof commit !== 'string' || !OID_RE.test(commit)) throw new GitError('invalid', 'A push needs the commit to send.');
   const { gitdir, files, tip } = await repo.source(PUBLISH_BRANCH);
@@ -552,9 +1042,18 @@ export async function pushCommit(repo: Pick<Repo, 'source'>, target: unknown, co
         previous = remoteRef.oid === NONE ? null : remoteRef.oid;
         held = previous === commit;
         if (held) return false;
+        // Published over the host's own history (#3896): only while the host's branch is where the author saw it.
+        if (over !== undefined && previous !== over) throw new GitError('conflict', 'The branch at the host changed since it was checked, so nothing was sent. Check it again.', previous);
         // The whole history, not only what is sent: a commit of another history the publication was made to follow
-        // (the host's README, pointed at here by a stock Git) would otherwise be built on, its branch taken over.
-        await checkLineage(view, gitdir, commit, null, cache);
+        // (the host's README, pointed at here by a stock Git) would otherwise be built on, its branch taken over. One the
+        // author chose to publish over (BUILDS_ON) is where that history stops being looked at.
+        const builtOver = new Set<Oid>();
+        await checkLineage(view, gitdir, commit, null, cache, builtOver);
+        // A branch at that very commit is published over only by the push the author asked for, to it: one prepared over
+        // it for another branch, or another connection, is not theirs to take over unasked.
+        // The same for a branch at any commit of a history published over, which is another's (foreignHistory).
+        if (previous !== null && previous !== over && (builtOver.has(previous) || (await foreignHistory(view, gitdir)).has(previous)))
+          throw new GitError('diverged', 'The branch at the host holds history of its own, which this project did not push, so nothing was sent and the branch was left as it is. Check the branch to publish over it.', previous);
         const sent = await checkLineage(view, gitdir, commit, previous, cache);
         if (await carriesSecret(view, gitdir, sent, previous, values, cache))
           throw new GitError('invalid', 'What would be sent holds one of your saved secrets or keys, in this publication or an earlier one still to be sent, so nothing was pushed. Take it out of the website, then prepare the publication again.');

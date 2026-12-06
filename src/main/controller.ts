@@ -39,7 +39,7 @@ import type { SiteKeeping } from './posts-import/wxr';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
-import type { GitPublicationAuthorResult, GitRemoteCheckResult, GitRemotePublishResult, GitRemoteResult, GitSetPublicationAuthorResult } from '@shared/git-publish';
+import type { GitPublicationAuthorResult, GitRemoteCheckResult, GitRemotePublishResult, GitRemotePullResult, GitRemoteResult, GitSetPublicationAuthorResult } from '@shared/git-publish';
 import type {
   HostingEnvResult,
   HostingSetEnvResult,
@@ -8202,6 +8202,10 @@ export class Controller {
 
   gitRemotePublish(request: unknown): Promise<GitRemotePublishResult> {
     return this.git.gitRemotePublish(request);
+  }
+
+  gitRemotePull(request: unknown): Promise<GitRemotePullResult> {
+    return this.git.gitRemotePull(request);
   }
 
   // -------------------------------------------------------------------------

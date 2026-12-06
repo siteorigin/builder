@@ -26,7 +26,7 @@ import { eachAtMost, ensureDir, renameReplacing, safeJoinLooking, syncDir } from
 import { openRegularFile, readAtMost } from '../regular-file';
 import { HOST, repoFs, TMP_PREFIX, type Fault, type RepoFs } from './fs';
 import { KEEP_NOTE, packHolds, packIndex, TMP_IDX_PREFIX, TMP_KEEP_PREFIX, TMP_PACK_PREFIX, writePack, type ObjectType, type PackObject } from './pack';
-import { BRANCH_RE, GIT_LIMITS, GitError, OID_RE, VERSIONS_BRANCH, VERSIONS_GITDIR, type BlobInput, type CommitInfo, type CommitInput, type FileInput, type GitLimits, type Identity, type Oid, type TreeEntry } from './protocol';
+import { ADOPTED_FILE, BRANCH_RE, GIT_LIMITS, GitError, OID_RE, VERSIONS_BRANCH, VERSIONS_GITDIR, type BlobInput, type CommitInfo, type CommitInput, type FileInput, type GitLimits, type Identity, type Oid, type TreeEntry } from './protocol';
 
 /** Set when the caller no longer wants the result: checked between files and before a branch moves. */
 export interface CancelToken {
@@ -189,6 +189,14 @@ export interface Repo {
   resolveRef(ref: string): Promise<Oid | null>;
   advanceRef(ref: string, next: Oid, expected: Oid | null, token?: CancelToken): Promise<void>;
   /**
+   * Add objects of a host's history (#3896), each as the host made it, byte for byte, under the name its content hashes
+   * to: one whose content is not its name is refused, and every object of the import with it. Moves no branch. Says
+   * how many it added.
+   */
+  importObjects(objects: AsyncIterable<ImportedObject>, token?: CancelToken): Promise<number>;
+  /** Note the commits of a host's history the author chose to publish over (ADOPTED_FILE), before any of them is brought in. */
+  noteAdopted(oids: readonly Oid[], token?: CancelToken): Promise<void>;
+  /**
    * What a push reads the repository through (remote.ts): the repository checked to be there and the app's, its folder,
    * the bundled Git's view of its files (confined to it, never through a link), and the commit `ref` points at now.
    */
@@ -200,6 +208,12 @@ export interface Repo {
    */
   compact(): Promise<CompactResult>;
 }
+
+/**
+ * An object of a host's history to import (importObjects): its name, its type, and its content; or one the repository
+ * holds already (`held`), which the import relies on, as a version relies on an object it does not write again.
+ */
+export type ImportedObject = { oid: Oid; type: 'commit' | 'tree' | 'blob'; object: Uint8Array } | { oid: Oid; held: true };
 
 /** The repository of the project at `root` (absolute). Opening it reads and writes nothing. */
 export function openRepo(root: string, opts: RepoOptions = {}): Repo {
@@ -1110,6 +1124,42 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       io(async () => {
         checkRef(ref);
         return { gitdir, files: gfs.promises, tip: await readRef(ref) };
+      }),
+
+    importObjects: (objects, token = NEVER) =>
+      writing(async () => {
+        let added = 0;
+        let total = 0;
+        for await (const o of objects) {
+          check(token);
+          checkOid(o.oid);
+          if ('held' in o) {
+            await relyOn(o.oid);
+            continue;
+          }
+          if (o.type !== 'commit' && o.type !== 'tree' && o.type !== 'blob') throw new GitError('invalid', 'Only commits, folders and files are brought in from a host.');
+          total += o.object.byteLength;
+          if (o.object.byteLength > limits.maxBlobBytes || total > limits.maxTotalBytes) throw new GitError('too-large', 'The host’s history is too large to bring into the versions repository.');
+          const oid = await git.writeObject({ fs: gfs, gitdir, type: o.type, object: o.object, format: 'content' });
+          if (oid !== o.oid) throw new GitError('corrupt', 'The host sent an object that is not what it is named, so nothing of its history was kept.');
+          added++;
+        }
+        check(token);
+        return added;
+      }),
+
+    noteAdopted: (oids, token = NEVER) =>
+      writing(async () => {
+        oids.forEach(checkOid);
+        const path = join(gitdir, ADOPTED_FILE);
+        const listed: string = await gfs.promises.readFile(path, 'utf8').then(
+          (text: string | Uint8Array) => String(text),
+          (e: unknown) => (isMissing(e) ? '' : Promise.reject(e))
+        );
+        check(token);
+        const known = new Set(listed.split('\n'));
+        const added = [...new Set(oids)].filter((oid) => !known.has(oid));
+        if (added.length) await gfs.promises.writeFile(path, `${listed}${added.map((oid) => `${oid}\n`).join('')}`);
       }),
 
     advanceRef: (ref, next, expected, token = NEVER) =>

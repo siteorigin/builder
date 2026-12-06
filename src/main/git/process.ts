@@ -41,7 +41,8 @@ export const gitClient = createGitClient(forkWorker('SiteOrigin versions'));
 
 /**
  * The pushes to hosts (#1157): a worker of their own, started when one is first made, so an upload that takes a while
- * never holds up saving a version, which the other worker does meanwhile. It only reads a repository.
+ * never holds up saving a version, which the other worker does meanwhile. It moves no branch: it reads a repository,
+ * and brings a host's history into it only as objects, for a pull or a publish over it (#3896).
  */
 export const remoteGitClient = createGitClient(forkWorker('SiteOrigin publishing', true), { timeoutMs: 60 * 60_000 });
 

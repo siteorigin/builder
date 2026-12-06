@@ -1155,7 +1155,7 @@ export class ExportCoordinator {
    * holds, which this one follows in place of the last prepared here (commitPublication's `after`). `author`: who it
    * is by (#2662; null: the app).
    */
-  async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid } | null, author?: GitPublicationAuthor | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }): Promise<PreparedPublication> {
+  async preparePublicationNow(s: ProjectSession | null, signal?: AbortSignal, follows?: { commit: Oid; tree: Oid; adopted?: boolean } | null, author?: GitPublicationAuthor | null, publishing?: { held: Array<() => void>; sent?: PublishCapture; live?: ProjectState; warnings: string[] }): Promise<PreparedPublication> {
     const closed = { ok: false as const, message: 'The project was closed before the publication was prepared.', warnings: [] };
     if (s && this.context.session !== s) return closed;
     const blocked = this.exportBlocked();
