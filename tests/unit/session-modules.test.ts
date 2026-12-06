@@ -1,6 +1,7 @@
 /**
  * ProjectSession (src/main/project/session.ts) delegates saved versions and time travel, AI runs, and external changes
- * to modules of their own, handing itself over as their host (#3717). None of them may import session.ts, even for a
+ * (#3717), and opening and locking, blobs and conflicts, writing and publishing, commands, and history (#3718) to
+ * modules of their own, handing itself over as their host. None of them may import session.ts, even for a
  * type, or the session and its parts would load in a circle; and every function they export stays a method of the
  * session, which their own calls go through, so a spy on the session still sees them.
  */
@@ -12,9 +13,18 @@ import * as session from '../../src/main/project/session';
 import * as savedVersions from '../../src/main/project/session-saved-versions';
 import * as aiRuns from '../../src/main/project/session-ai-runs';
 import * as externalChanges from '../../src/main/project/session-external-changes';
+import * as projectLocking from '../../src/main/project/session-lock';
+import * as canonicalConflicts from '../../src/main/project/session-conflicts';
+import * as canonicalWrites from '../../src/main/project/session-writes';
+import * as sessionCommands from '../../src/main/project/session-commands';
+import * as undoHistory from '../../src/main/project/session-history';
+import * as projectLock from '../../src/main/project/project-lock';
 import * as shared from '../../src/main/project/session-shared';
 
-const MODULES = ['session-saved-versions', 'session-ai-runs', 'session-external-changes', 'session-shared', 'session-types'].map((m) => `src/main/project/${m}.ts`);
+/** The modules that take the session as their host, by the name session.ts imports each under. */
+const HOSTED = { savedVersions, aiRuns, externalChanges, projectLocking, canonicalConflicts, canonicalWrites, sessionCommands, undoHistory };
+const HOSTED_FILES = ['session-saved-versions', 'session-ai-runs', 'session-external-changes', 'session-lock', 'session-conflicts', 'session-writes', 'session-commands', 'session-history'].map((m) => `src/main/project/${m}.ts`);
+const MODULES = [...HOSTED_FILES, ...['project-lock', 'session-shared', 'session-types'].map((m) => `src/main/project/${m}.ts`)];
 const SESSION = 'src/main/project/session.ts';
 const ALIASES: Record<string, string> = { '@shared': 'src/shared', '@engine': 'src/engine', '@generator': 'src/generator', '@catalogue': 'src/catalogue', '@agent': 'src/agent', '@runtime': 'src/runtime', '@renderer': 'src/renderer/src' };
 
@@ -78,8 +88,8 @@ describe('the modules ProjectSession delegates to', () => {
   });
 
   it('call back through the session: every function they export is still a ProjectSession method', () => {
-    const exported = [savedVersions, aiRuns, externalChanges].flatMap((m) => Object.entries(m).filter(([, v]) => typeof v === 'function' && !/^[A-Z]/.test(v.name)).map(([k]) => k));
-    expect(exported.length).toBeGreaterThan(70);
+    const exported = Object.values(HOSTED).flatMap((m) => Object.entries(m).filter(([, v]) => typeof v === 'function' && !/^[A-Z]/.test(v.name)).map(([k]) => k));
+    expect(exported.length).toBeGreaterThan(200);
     const proto = session.ProjectSession.prototype as unknown as Record<string, unknown>;
     expect(exported.filter((name) => typeof proto[name] !== 'function')).toEqual([]);
     // Each is a delegate that hands the session, then every one of its own parameters in order, to the module's function
@@ -94,11 +104,11 @@ describe('the modules ProjectSession delegates to', () => {
       const params = (m as ts.MethodDeclaration).parameters.map((p) => p.name.getText());
       const ns = call.expression.expression.text;
       const forwards = call.arguments.map((a) => a.getText()).join(', ') === ['this.host', ...params].join(', ');
-      if (['savedVersions', 'aiRuns', 'externalChanges'].includes(ns) && call.expression.name.text === name && forwards) delegates.set(name, ns);
+      if (Object.hasOwn(HOSTED, ns) && call.expression.name.text === name && forwards && name in HOSTED[ns as keyof typeof HOSTED]) delegates.set(name, ns);
     }
     expect(exported.filter((name) => !delegates.has(name))).toEqual([]);
     // And none of the modules calls one of those functions itself: always through the session, where a spy sees it.
-    for (const entry of MODULES.slice(0, 3)) {
+    for (const entry of HOSTED_FILES) {
       const text = readFileSync(entry, 'utf8');
       expect(exported.filter((name) => new RegExp(`(?<![.\\w])${name}\\s*\\(`).test(text.replace(new RegExp(`function ${name}\\(`, 'g'), '')))).toEqual([]);
     }
@@ -125,5 +135,13 @@ describe('the modules ProjectSession delegates to', () => {
     expect(session.DiskConflictError).toBe(shared.DiskConflictError);
     expect(new shared.DiskConflictError('siteorigin/site.json')).toBeInstanceOf(session.DiskConflictError);
     expect(session.sameContent).toBe(shared.sameContent);
+    // And the names that moved with opening, locking, writing and commands (#3718).
+    expect(session.ProjectLockedError).toBe(projectLock.ProjectLockedError);
+    expect(session.ThemeUnavailableError).toBe(projectLock.ThemeUnavailableError);
+    expect([session.LOCK_HEARTBEAT_MS, session.LOCK_STALE_MS, session.NO_LOCK]).toEqual([projectLock.LOCK_HEARTBEAT_MS, projectLock.LOCK_STALE_MS, projectLock.NO_LOCK]);
+    expect([session.LOCK_HEARTBEAT_MS, session.LOCK_STALE_MS, session.NO_LOCK]).toEqual([30_000, 120_000, 'none']);
+    expect(session.CLEAN_HASHES).toBe(canonicalWrites.CLEAN_HASHES);
+    expect(session.missingCodeMessage).toBe(shared.missingCodeMessage);
+    expect(session.browserGlobalDiagnostics).toBe(shared.browserGlobalDiagnostics);
   });
 });

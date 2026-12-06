@@ -1,0 +1,1345 @@
+/**
+ * Canonical writes and generated-file publishing: writing the documents through the save journal, generating the
+ * website and publishing its files (the clean ones to src/, editor instrumentation only to .siteorigin/cache/dev),
+ * the generated manifest and the site icons. ProjectSession delegates each of these to the function of the same name
+ * here, handing itself over as the host: serialization, revision order and the commit pipeline stay the session's.
+ */
+import { randomBytes } from 'node:crypto';
+import type { NoteChange } from '@shared/live/notes';
+import { existsSync, promises as fs, statSync } from 'node:fs';
+import { dirname, join, resolve as resolvePath } from 'node:path';
+import { type ComponentDefinition, type ProjectState, SCHEMA_VERSION } from '@shared/types';
+import type { ApplyResult } from '@shared/ops';
+import type { SavedCopy } from '@shared/api';
+import { frozen } from '@engine/draft';
+import { themePinProblem } from '@catalogue/index';
+import type { WriteFailure } from './save-error';
+import { CUSTOM_DIR, generateProject, GENERATOR_VERSION, packFileCopies, type PackFileCopy, SERVER_HOOK_FILE } from '@generator/index';
+import { STATIC_PAGE_JS } from '@generator/static-pages';
+import { importsStorefront } from '@generator/storefront';
+import type { GenerationCache } from '@generator/cache';
+import { packFileInfo, readPackFile } from '../packs/files';
+import { type IconInput, SITE_ICON_PATHS, type SiteIconMaker, siteIconRecord } from './site-icons';
+import { ownServerHook as ownServerHookOf } from './server-hook';
+import { isPageModule, isSourceCode, ownRouteFiles } from './page-module';
+import { componentSources, declaredPackages as declaredPackagesOf, importedPackages } from '../codecheck';
+import { isAppCodePath } from '@shared/code-workspace';
+import { isDiscoveryPath } from '@shared/llms';
+import { isRssPath } from '@generator/rss';
+import { HOST_REDIRECTS_FILE, HTACCESS_FILE, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
+import { atomicWrite, eachAtMost, ensureDir, ensureParents, FolderPass, inBatches, type Looked, readBytesIfExists, readIfExists, removeDurable, removeEmptyDirs, safeJoin, safeJoinLooking, sha, type StagedWrite, stageWrites, syncDir, syncStaged, toJson, WRITES_AT_ONCE } from './fsutil';
+import { designAt, textOfBytes } from './edited-design';
+import { putRunFile, readRunFile, runFileHash } from './run-files';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
+import { isApiEndpointFile } from '@shared/endpoints';
+import { collectionDocPath, collectionPathOf, converterPathOf, CUSTOM_SOURCE_RE, DOC_DIR, stateToAuthoredSources, stateToDocs } from './documents';
+import { perf, timed } from '../perf';
+import { absent, handleStamp, lookAt, readFileAt, readTextAt, stampOf, statTrusted } from './stable-read';
+import { foldName } from './snapshot-inventory';
+import type { ActiveRunInfo, CommitOptions, Conflict, GeneratedManifest, HistoryEntry, HistoryFile, Journal, PendingNotes, PersistOptions, ReadOnlyInfo, RunMarker, SessionEvent } from './session-types';
+import { DiskConflictError, GuardRefusal, LOCAL_DIR, LOCK_UNCHECKED, sameContent, SAVED_COPIES, UNSETTLED, withNotesPending } from './session-shared';
+
+/** In the dev cache: hashes of the generated project files the dev variants stand in for. */
+export const CLEAN_HASHES = '.clean-hashes.json';
+
+/** What a generated file that is there but cannot be read hashes to: never ours, never missing. */
+const UNREADABLE = 'unreadable';
+/** Why a file for AI agents the website no longer has, edited outside the app, is in conflict. */
+const OBSOLETE_DISCOVERY_REASON = 'This file for AI agents was edited outside SiteOrigin Builder, and the website no longer has it, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
+/** A generated file that publishes what the project says, not only where its pages are: one for AI agents, or the RSS feed. */
+const publishesWords = (path: string) => isDiscoveryPath(path) || isRssPath(path);
+const OBSOLETE_FEED_REASON = 'This RSS feed was edited outside SiteOrigin Builder, and the website no longer has one, so a build would still publish what it says. Restore it to remove it (your version is kept as a copy), or move it out of static/.';
+/** A generated file of redirect rules a host follows ahead of the website's pages (generator/host-redirects.ts). */
+const routesVisitors = (path: string) => path === HOST_REDIRECTS_FILE || path === VERCEL_CONFIG_FILE || path === HTACCESS_FILE;
+const OBSOLETE_REDIRECTS_REASON = 'These redirect rules were edited outside SiteOrigin Builder, and the website no longer has any, so its host would still follow them, even past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** Why a page's route module the page no longer has, edited outside the app, is in conflict (generator/static-pages.ts). */
+const OBSOLETE_PAGE_MODULE_REASON = 'This page’s route module was edited outside SiteOrigin Builder, and the page no longer has one, so a build would still serve the page as it says, perhaps without the scripts the page needs now. Restore it to remove it (your version is kept as a copy), or move it.';
+/** An obsolete generated file that stays claimed while edited outside the app, since a build would still act on it. */
+/** vercel.json, once the site is built as a Node.js server: it holds Vercel's caching rule as well as any redirects. */
+const OBSOLETE_VERCEL_REASON = 'This vercel.json was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Vercel would still follow its rules, even its redirects past a page at one of those addresses. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** .htaccess, once the site is built as a Node.js server: it holds the not-found page as well as any redirects (#2643). */
+const OBSOLETE_HTACCESS_REASON = 'This .htaccess was edited outside SiteOrigin Builder, and the website, now built as a Node.js server, no longer has one, so Apache would still follow its rules if the site went there as plain files. Restore it to remove it (your version is kept as a copy), or rename it.';
+/** Why a storefront's route module the website no longer has, edited outside the app, is in conflict (#3219). */
+const OBSOLETE_STORE_REASON = 'This route of the Shopify storefront was edited outside SiteOrigin Builder, and the website is now made another way, so a build would stop at what it imports. Restore it to remove it (your version is kept as a copy), or move it.';
+const claimedWhenObsolete = (path: string) => publishesWords(path) || routesVisitors(path) || isPageModule(path);
+const UNREADABLE_REASON = 'Generated file could not be read, so SiteOrigin Builder left it as it is. Check that it is a file you can open, then restore it.';
+
+/**
+ * History with a change folded into it rather than recorded as a step (a library image's copies arriving after the
+ * import that added it, #979): for each document the change rewrote, the nearest applied step that left it and the
+ * nearest undone step that expects it name the new version instead of the one replaced, when they named that one. Those
+ * are the versions Undo and Redo check the document against first, so both still find it as they left it, and each
+ * then restores what it always did (an Undo of the import, the images without their copies). Steps further away, and
+ * the order and number of steps, are as they were.
+ */
+function amendedHistory(h: HistoryFile, changed: Record<string, { before: string | null; after: string | null }>): HistoryFile {
+  const entries = h.entries.map((e) => ({ ...e, docs: { ...e.docs } }));
+  for (const [path, { before, after }] of Object.entries(changed)) {
+    if (!before || !after) continue;
+    for (let i = h.cursor - 1; i >= 0; i--) {
+      const d = entries[i].docs[path];
+      if (!d) continue;
+      if (d.after === before) entries[i].docs[path] = { ...d, after };
+      break;
+    }
+    for (let i = h.cursor; i < entries.length; i++) {
+      const d = entries[i].docs[path];
+      if (!d) continue;
+      if (d.before === before) entries[i].docs[path] = { ...d, before: after };
+      break;
+    }
+  }
+  return { ...h, entries };
+}
+
+/** The most new versions, and the most bytes of them, a save's journal carries; a save with more stores them before it. */
+const CARRIED_VERSIONS = 64;
+const CARRIED_BYTES = 4 * 1024 * 1024;
+
+/** A canonical file changed on disk since the app last read or wrote it. */
+const MANIFEST = 'siteorigin.project.json';
+
+/**
+ * What writing and publishing needs of the project session: ProjectSession itself, as its delegates hand it over
+ * (session.ts checks that it has each of these).
+ */
+export interface WritesHost {
+  readonly absentSources: Set<string>;
+  activeRun: ActiveRunInfo | null;
+  blobWrites: (blobs: Map<string, string>) => Array<{ path: string; data: string }>;
+  carryChecks: (from: ProjectState, to: ProjectState, changed: readonly string[]) => void;
+  conflicts: Conflict[];
+  contentHashes: Map<string, { content: string | Buffer; hash: string }>;
+  readonly dir: string;
+  diskContent: (path: string) => Promise<string | null>;
+  docs: Map<string, string>;
+  emit: (eventName: string | symbol, ...args: unknown[]) => boolean;
+  failedSave: { label: string; message: string } | null;
+  finishSave: (documents: StagedWrite[], files: Array<{ path: string; data: string }>) => Promise<void>;
+  gcCountdown: number;
+  generate: (state: ProjectState, instrument: boolean) => Map<string, string>;
+  generated: GeneratedManifest;
+  generatedContent: (path: string) => Promise<string | Buffer | undefined>;
+  generateTimed: (state: ProjectState, instrument: boolean) => Map<string, string>;
+  readonly generation: GenerationCache & { timing: boolean };
+  history: HistoryFile;
+  iconsAsked: string | null;
+  iconsPublished: { key: string; id: number | null } | null;
+  iconsRecalled: boolean;
+  iconsRecord: string | null;
+  journalInPlace: boolean;
+  journalOf: (revision: number) => boolean;
+  keptPageModules: string[];
+  landing: Set<string> | null;
+  lateConflict: boolean;
+  loadSavedCopies: (opts?: { forWrite?: boolean }) => Promise<SavedCopy[]>;
+  local: (...parts: string[]) => string;
+  manifestRead: { text: string; stamp: string } | null;
+  ownServerHook: () => string | undefined;
+  readonly pending: Map<string, string | null>;
+  placeJournal: (j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>) => Promise<void>;
+  planHistory: (docs: HistoryEntry['docs'] | Array<{ docs: HistoryEntry['docs']; coalesceKey: string }>, opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[]; notes?: NoteChange[]; notesBack?: true; notesPending?: PendingNotes[]; components?: HistoryEntry['components'] }, revision: number, files?: HistoryEntry['files']) => { history: HistoryFile; pruned: boolean; entryId: string };
+  readonly previewHold: (() => Promise<(files: string[]) => void>) | null;
+  projectModules: (state: ProjectState, files?: Map<string, string>, writes?: ProjectState) => (path: string) => boolean;
+  publishGenerated: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }) => Promise<string[]>;
+  publishGeneratedNow: (initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }) => Promise<string[]>;
+  publishing: <T>(fn: () => Promise<T>) => Promise<T>;
+  publishInstalled: () => Promise<string[]>;
+  readHash: (abs: string, keep?: (bytes: Buffer) => void) => Promise<{ hash: string | null; stamp: string | null }>;
+  readonly readOnly: ReadOnlyInfo | null;
+  recallSiteIcons: () => Promise<IconInput | undefined>;
+  recordSiteIcons: (icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean }, hashes: Map<string, { hash: string }>) => Promise<void>;
+  removeCanonical: (path: string) => Promise<void>;
+  restoreGeneratedLocked: (path: string) => Promise<void>;
+  retireGeneratedLocked: (path: string) => Promise<void>;
+  revision: number;
+  routeTaken: (path: string, leaving?: ReadonlySet<string>) => Promise<string | null>;
+  runCheckpoint: (runId: string) => ActiveRunInfo;
+  runMarker: (before: Map<string, string>, docs: Map<string, string>) => Promise<{ marker: RunMarker; written: ActiveRunInfo['written'] }>;
+  saveCopy: (path: string, kind: Conflict['kind'], side: SavedCopy['side'], bytes: string | Buffer | null) => Promise<void>;
+  savedCopies: SavedCopy[];
+  seenHash: (abs: string, looked?: Looked) => Promise<string | undefined>;
+  readonly seenOnDisk: Map<string, { stamp: string; hash: string }>;
+  serialize: <T>(fn: () => Promise<T>, writes?: boolean) => Promise<T>;
+  readonly settleMs: number;
+  readonly siteIcons: SiteIconMaker;
+  state: ProjectState;
+  stillOwner: () => Promise<boolean>;
+  storeBlobs: (blobs: Map<string, string>) => Promise<void>;
+  sweepSoon: () => void;
+  unloadedEdit: (skip: Set<string>) => Promise<string | null>;
+  unsettled: boolean;
+  readonly untouched: Set<string>;
+  readonly writeFailures: WeakMap<object, WriteFailure>;
+  writeManifest: (files: Record<string, string>, pending?: Record<string, string>) => Promise<void>;
+  writeRevision: (revision: number) => Promise<void>;
+  writeRunMarker: (docs?: Map<string, string>) => Promise<void>;
+  writeState: (next: ProjectState, opts: PersistOptions) => Promise<SessionEvent>;
+  readonly written: WeakMap<ProjectState, Set<string> | null>;
+  writtenFiles: (state: ProjectState) => Set<string> | null;
+}
+
+export async function writeAllDocs(session: WritesHost) {
+  session.docs = stateToDocs(session.state);
+  // In the order they were always written, but for the pages and component definitions, which need nothing of each
+  // other: the manifest, which says the folder holds a project, then the documents every page and component is
+  // read with (the site, its tokens, its library and its theme's lock), one after another; then the pages and
+  // components a few at a time, each as durably, into folders made first; then the rest one after another (each
+  // collection's settings before its entries, a component's code after its definition).
+  const docs = [...session.docs];
+  const together = ([path]: [string, string]) => path.startsWith(`${DOC_DIR}/pages/`) || path.startsWith(`${DOC_DIR}/components/`);
+  const first = docs.findIndex(together);
+  const at = first < 0 ? docs.length : first;
+  const batch = docs.slice(at).filter(together);
+  const after = docs.slice(at).filter((d) => !together(d));
+  for (const [path, content] of docs.slice(0, at)) await atomicWrite(safeJoin(session.dir, path), content);
+  await ensureParents(session.dir, batch.map(([path]) => path));
+  await eachAtMost(WRITES_AT_ONCE, batch, ([path, content]) => atomicWrite(safeJoin(session.dir, path), content));
+  for (const [path, content] of after) await atomicWrite(safeJoin(session.dir, path), content);
+}
+
+/**
+ * Persist a new canonical state, regenerate derived files and record history. `cursor` moves the undo position
+ * instead of recording a new step (undo and redo). A save that fails is kept for the editor to show until a later one
+ * succeeds; one stopped cleanly by a file saved outside the app is a conflict instead, which Project health lists.
+ */
+export async function persist(session: WritesHost, next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
+  try {
+    return await session.writeState(next, opts);
+  } catch (e) {
+    if (e instanceof GuardRefusal) throw e;
+    if (!(e instanceof DiskConflictError) || session.unsettled) {
+      // What became of it (#1435): nothing of it written; its documents in place, with only the rest of the save left
+      // for reopening to finish; its journal on disk, which reopening finishes; or its journal never put in place (its
+      // rename failed), so reopening finishes nothing of it, although nothing more is saved until then.
+      const kind: WriteFailure = !session.unsettled ? 'failed' : session.state === next ? 'landed' : session.journalInPlace && session.journalOf(session.revision + 1) ? 'unfinished' : 'blocked';
+      // The save indicator names the change reopening finishes, and so none that it does not.
+      session.failedSave = kind === 'blocked' ? null : { label: opts.label, message: e instanceof Error && e.message ? e.message : String(e) };
+      if (e && typeof e === 'object') session.writeFailures.set(e, kind);
+      session.emit('save-failed');
+    }
+    throw e;
+  }
+}
+
+export async function writeState(session: WritesHost, next: ProjectState, opts: PersistOptions): Promise<SessionEvent> {
+  session.journalInPlace = false;
+  // Frozen now, as it will be once it is the project: generated and serialized as it will stay.
+  frozen(next);
+  // A state whose theme is not available here would be generated from the wrong pack.
+  const pin = themePinProblem(next);
+  if (pin) throw new Error(pin);
+  // Generate first: a generator failure must not leave canonical documents half-published.
+  const generatingClean = perf.span('session.generate', { variant: 'clean' });
+  const clean = session.generate(next, false);
+  generatingClean();
+  const generatingDev = perf.span('session.generate', { variant: 'dev' });
+  const generated = { clean, dev: session.generate(next, true) };
+  generatingDev();
+  // The documents the change rewrites, adds and removes: every document serialized, each compared with its last text.
+  const finding = perf.span('session.changedDocs');
+  const nextDocs = stateToDocs(next);
+  const rewritten: Array<[string, string]> = [];
+  for (const [path, content] of nextDocs) if (session.docs.get(path) !== content) rewritten.push([path, content]);
+  const removed: Array<[string, string]> = [];
+  for (const [path, prev] of session.docs) if (!nextDocs.has(path)) removed.push([path, prev]);
+  finding({ docs: nextDocs.size, changed: rewritten.length + removed.length });
+  const changed: Record<string, { before: string | null; after: string | null }> = {};
+  const writes: Array<{ path: string; blob: string; content: string; before: string | null }> = [];
+  const deletes: Array<{ path: string; before: string }> = [];
+  // The versions this change's journal and History step name that are not stored yet: stored with the journal.
+  const blobs = new Map<string, string>();
+  const blobOf = (content: string) => {
+    const h = sha(content);
+    if (!blobs.has(h) && !existsSync(session.local('history', 'blobs', `${h}.json`))) blobs.set(h, content);
+    return h;
+  };
+  for (const [path, content] of rewritten) {
+    const prev = session.docs.get(path);
+    changed[path] = { before: prev === undefined ? null : blobOf(prev), after: blobOf(content) };
+    writes.push({ path, blob: changed[path].after!, content, before: changed[path].before });
+  }
+  for (const [path, prev] of removed) {
+    changed[path] = { before: blobOf(prev), after: null };
+    // A file already gone (#1540) is History's to put back, never the journal's to remove: a file put back there
+    // before an interrupted save is finished is kept.
+    if (!opts.absent?.has(path)) deletes.push({ path, before: changed[path].before! });
+  }
+  // A batch saved as steps (CommitOptions.steps): each step goes from the documents the one before it left to its own,
+  // every version stored with this change for Undo and Redo to find. A step that changed nothing records nothing.
+  const stepped: Array<{ docs: HistoryEntry['docs']; coalesceKey: string }> = [];
+  if (opts.stepStates) {
+    let from = session.docs;
+    for (const [i, state] of opts.stepStates.entries()) {
+      const to = state === next ? nextDocs : stateToDocs(frozen(state));
+      const docs: HistoryEntry['docs'] = {};
+      for (const path of new Set([...from.keys(), ...to.keys()])) {
+        const b = from.get(path);
+        const a = to.get(path);
+        if (b !== a) docs[path] = { before: b === undefined ? null : blobOf(b), after: a === undefined ? null : blobOf(a) };
+      }
+      if (Object.keys(docs).length) stepped.push({ docs, coalesceKey: opts.steps![i] });
+      from = to;
+    }
+    // A document a step changes and a later one puts back is written again as it is: its journal checks it is still
+    // that, as late as any write is checked and when a save is finished on reopening, so its steps undo from there.
+    for (const path of new Set(stepped.flatMap((st) => Object.keys(st.docs)))) {
+      const content = nextDocs.get(path);
+      if (Object.hasOwn(changed, path) || content === undefined) continue;
+      const blob = blobOf(content);
+      writes.push({ path, blob, content, before: blob });
+    }
+  }
+  // An edit saved into a waiting run's checkpoint (#1281) is the author's step from that checkpoint: what the run
+  // changed before it is the run's own, recorded when the run finishes, from the checkpoint the edit leaves.
+  const run = opts.rebaseRun ? session.activeRun : null;
+  if (opts.rebaseRun && !run) throw new Error('That AI request is no longer running.');
+  const rebased = opts.rebaseRun ? stateToDocs(frozen(opts.rebaseRun)) : null;
+  const step: HistoryEntry['docs'] = {};
+  if (run && rebased)
+    for (const path of new Set([...run.before.keys(), ...rebased.keys()])) {
+      const b = run.before.get(path);
+      const a = rebased.get(path);
+      if (b !== a) step[path] = { before: b === undefined ? null : blobOf(b), after: a === undefined ? null : blobOf(a) };
+    }
+  // Authored sources go before the definitions that name them, so a component's definition is never missing
+  // beside its source part way through a delete: recovery can then tell that from a definition deleted outside.
+  // Entries go before their collection's settings for the same reason: an entry is never left without the collection
+  // it belongs to, which reading the project would refuse.
+  // A source's converter goes before its settings, which name it.
+  const deleteRank = (p: string) => (CUSTOM_SOURCE_RE.test(p) || converterPathOf(p) !== null ? 0 : collectionPathOf(p)?.entryId !== undefined ? 1 : 2);
+  deletes.sort((a, b) => deleteRank(a.path) - deleteRank(b.path));
+  // A change worked out from the whole project (a theme update or switch, a format update) also depends on files it
+  // does not write: what builds on a component, what its placements hold. One changed outside the app since it was
+  // read (an edit the watcher has not delivered yet) makes those checks stale, so the change waits for it. The
+  // manifest says nothing they read, and the watcher does not see it change. The files it writes are checked after
+  // this, last, so an edit to one of them while this reads is still caught.
+  if (opts.wholeProject) {
+    // Files held in conflict are SiteOrigin Builder's version until settled, whatever is on disk.
+    const unloaded = await session.unloadedEdit(new Set([...Object.keys(changed), MANIFEST, ...session.pending.keys(), ...(opts.absent ?? [])]));
+    if (unloaded) throw new DiskConflictError(unloaded);
+  }
+  // A change to an entry is allowed by its collection's settings, which it may not write (a synced collection's
+  // entries are read-only): one changed outside the app since it was read makes the change wait for it.
+  // So is a step of one saved as steps (CommitOptions.steps) that a later step puts back as it was.
+  const touched = new Set([...Object.keys(changed), ...stepped.flatMap((st) => Object.keys(st.docs))]);
+  const settings = new Set([...touched].flatMap((p) => (collectionPathOf(p)?.entryId !== undefined ? [collectionDocPath(collectionPathOf(p)!.collectionId)] : [])));
+  for (const path of settings) if (!Object.hasOwn(changed, path) && !sameContent(path, await session.diskContent(path), session.docs.get(path) ?? null)) throw new DiskConflictError(path);
+  // Never overwrite a newer version on disk (for example an edit the file watcher has not delivered yet). A file
+  // that already holds exactly what this change leaves there (a source kept when its definition was deleted
+  // outside the app, say) is not overwritten by it.
+  const unchangedOnDisk = async (path: string) => {
+    const disk = await session.diskContent(path);
+    // Still gone, and nothing else: a file back there (even as it was) is never removed with the component.
+    if (opts.absent?.has(path)) {
+      if (disk === null && !nextDocs.has(path)) return true;
+      throw new DiskConflictError(path);
+    }
+    const target = nextDocs.get(path);
+    const already = (!session.activeRun || !!opts.checkpointRun) && target !== undefined && disk !== null && sameContent(path, disk, target);
+    if (!sameContent(path, disk, session.docs.get(path) ?? null) && !already) throw new DiskConflictError(path);
+    return true;
+  };
+  // So is a file a step changes and a later one puts back: its steps are Undo's to take back from what is there.
+  for (const path of touched) await unchangedOnDisk(path);
+  // The project files an Undo or Redo moves with its documents hold what it starts from, or nothing is written.
+  for (const f of opts.runFiles ?? []) if ((await readRunFile(session.dir, f.path).then(runFileHash, () => undefined)) !== f.from) throw new DiskConflictError(f.path);
+  // An AI run's marker names the version it is leaving each file at, which is stored before the marker names it.
+  if (session.activeRun) {
+    await session.storeBlobs(blobs);
+    blobs.clear();
+    // The marker an edit saved into the checkpoint leaves goes with its journal instead: until that is on disk, a crash
+    // restores the checkpoint without it, and the files without it are still the run's own. A run's History step is
+    // the author's: its marker already names nothing (stepHistoryForRun).
+    if (!rebased && !opts.checkpointRun) await session.writeRunMarker(nextDocs);
+  }
+  const rebasedMarker = run && rebased ? await session.runMarker(rebased, nextDocs) : undefined;
+  const runMarker = rebasedMarker?.marker;
+  // The undo position is part of the change: planned now, journaled with the documents, installed with them. A change
+  // folded into History (amendHistory) is journaled with the History it leaves too.
+  const planned = rebased
+    ? Object.keys(step).length
+      ? session.planHistory(step, opts, session.revision + 1)
+      : null
+    : opts.stepStates
+      ? stepped.length
+        ? session.planHistory(stepped, opts, session.revision + 1)
+        : null
+      : opts.history !== false && (Object.keys(changed).length || opts.notes?.length)
+      ? session.planHistory(changed, opts, session.revision + 1)
+      : opts.cursor !== undefined
+        ? { history: withNotesPending({ ...session.history, cursor: opts.cursor }, opts.notesPending), pruned: false, entryId: undefined }
+        : opts.amendHistory && Object.keys(changed).length
+          ? { history: amendedHistory(session.history, changed), pruned: false, entryId: undefined }
+          : null;
+  const journaled = !!(writes.length || deletes.length || planned || opts.runFiles?.length);
+  // A guard (CommitOptions.guard) is asked now, and again as the journal is about to take its place: the last moment
+  // the change can be turned away whole, with nothing of it on disk but its blobs.
+  const guard = opts.guard;
+  const stillAllowed = () => {
+    const refused = guard?.(next);
+    if (refused) throw new GuardRefusal(refused);
+    return true;
+  };
+  stillAllowed();
+  let changedFiles: string[];
+  // Files replaced or removed so far: a change stopped before the first one has changed nothing on disk.
+  let installed = 0;
+  // The documents, History and revision of this change, written and flushed beside their paths before they replace them.
+  let staged: StagedWrite[] = [];
+  // Whether this change's journal may be on disk: from the moment it is about to take its place.
+  let journalPlaced = false;
+  let event!: SessionEvent;
+  // What a listener of the announcement threw, raised once the save is done, as it was when the save announced last.
+  let unheard: { error: unknown } | null = null;
+  try {
+    // Journal first, then replace files. Each durable file is written and flushed beside its path, several at once,
+    // before any takes its place, so their flushes overlap; a folder is flushed once for all the files renamed in it.
+    // A batch with many or large new versions (a sync of a whole collection) stores them first, as a smaller journal
+    // is quicker to write than they are; it carries the rest.
+    if (blobs.size > CARRIED_VERSIONS || [...blobs.values()].reduce((n, c) => n + c.length, 0) > CARRIED_BYTES) {
+      await session.storeBlobs(blobs);
+      blobs.clear();
+    }
+    if (journaled)
+      await session.placeJournal(
+        {
+          writes: writes.map(({ path, blob, before }) => ({ path, blob, before })),
+          deletes,
+          history: planned?.history,
+          revision: session.revision + 1,
+          ...(runMarker ? { runMarker } : {}),
+          ...(opts.runFiles?.length ? { runFiles: opts.runFiles.map(({ path, from, to }) => ({ path, from, to })) } : {}),
+          ...(blobs.size ? { versions: Object.fromEntries(blobs) } : {})
+        },
+        async () => {
+          journalPlaced = true;
+          return stillAllowed();
+        }
+      );
+    try {
+      // A code component's source the preview watches is replaced with the files generated from it, in one update.
+      changedFiles = await session.publishing(async () => {
+        // The documents, flushed together once the journal that can finish them is on disk.
+        staged = await stageWrites(writes.map((w) => ({ path: safeJoin(session.dir, w.path), data: w.content })));
+        // Each file is checked again just before it is replaced or removed: one saved outside the app since the check
+        // above (while the journal was being written) is never replaced unseen.
+        for (const [i, w] of writes.entries()) {
+          await staged[i].replace(() => unchangedOnDisk(w.path));
+          session.landing?.add(w.path);
+          installed++;
+        }
+        // Still gone, checked again just before the documents that named it are removed.
+        for (const path of opts.absent ?? []) if (Object.hasOwn(changed, path)) await unchangedOnDisk(path);
+        for (const d of deletes) {
+          await unchangedOnDisk(d.path);
+          await session.removeCanonical(d.path);
+          session.landing?.add(d.path);
+          installed++;
+        }
+        // The documents, their undo position and the revision change together, before the generated files are
+        // written: a snapshot taken while those land (which can take a second on Windows) never shows the new
+        // documents beside the History and revision of the step before, which would show one step too few to undo.
+        session.carryChecks(session.state, next, Object.keys(changed));
+        session.state = next;
+        session.docs = nextDocs;
+        for (const w of writes) session.absentSources.delete(w.path);
+        // The run's checkpoint holds the edit from now on, as its marker will once the journal is done.
+        if (run && rebased && rebasedMarker) {
+          run.before = rebased;
+          run.beforeState = opts.rebaseRun!;
+          run.written = rebasedMarker.written;
+        }
+        if (planned) session.history = planned.history;
+        session.revision++;
+        // The run's History step is taken: it goes on from the project the step leaves, with nothing of its own yet.
+        if (opts.checkpointRun && session.activeRun?.id === opts.checkpointRun) session.activeRun = { ...session.runCheckpoint(opts.checkpointRun), stepped: true };
+        return session.publishGenerated(false, generated);
+      });
+      // The project files it moves with them, once the documents are in place: a crash from here on finishes them. An
+      // endpoint brought back beside one made for its route since, or declarations whose names were kept, stay.
+      const leavingFiles = new Set((opts.runFiles ?? []).filter((f) => f.to === null).map((f) => f.path));
+      for (const f of opts.runFiles ?? []) {
+        const namesKept = f.path === ENV_DECLARATIONS_FILE && (opts.runFiles ?? []).some((n) => n.path === ENV_NAMES_FILE && n.moved === false);
+        const taken = f.from === null && f.to !== null && isApiEndpointFile(f.path) && (await session.routeTaken(f.path, leavingFiles)) !== null;
+        f.moved = !namesKept && !taken && (await putRunFile(session.dir, f.path, f.from, f.text));
+      }
+      const files = changedFiles;
+      const announce = () => {
+        // This save reached the disk, so an earlier one that failed no longer describes the project.
+        session.failedSave = null;
+        event = { revision: session.revision, changedDocs: Object.keys(changed), changedFiles: files, label: opts.label, source: opts.source ?? 'user', entryId: planned?.entryId };
+        perf.mark('session.changed', { revision: session.revision, docs: event.changedDocs.length, files: files.length });
+        try {
+          session.emit('changed', event);
+        } catch (error) {
+          unheard = { error };
+        }
+      };
+      // A journaled change is committed now: its journal is on disk, so a crash from here on finishes it, and its
+      // documents and the preview's files are in place. It is announced at once, so the editor need not wait for its
+      // versions, History and revision to take their places and the journal to go; a failure to finish them still
+      // says the project must be reopened. One with no journal has only its revision to record, so that comes first.
+      if (journaled) announce();
+      await session.finishSave(staged, [
+        ...session.blobWrites(blobs),
+        ...(planned ? [{ path: session.local('history', 'history.json'), data: toJson(planned.history) }] : []),
+        ...(runMarker ? [{ path: session.local('sessions', 'active-run.json'), data: toJson(runMarker) }] : []),
+        { path: session.local('state.json'), data: toJson({ revision: session.revision }) }
+      ]);
+      if (!journaled) announce();
+    } finally {
+      await Promise.all(staged.map((f) => f.discard()));
+    }
+    if (journaled) await removeDurable(session.local('journal.json'));
+  } catch (e) {
+    // Turned away by its guard before its journal took its place: nothing of it reached the project.
+    if (e instanceof GuardRefusal) throw e;
+    // Stopped by a file saved outside the app before anything was replaced: nothing of this change is on disk, so
+    // its journal goes and the project carries on (an AI request's own recovery marker is left to its rollback). An
+    // edit saved into a run's checkpoint left the run's marker as it was, so that goes on too.
+    if (journaled && installed === 0 && (!session.activeRun || !!runMarker || !!opts.checkpointRun) && e instanceof DiskConflictError) {
+      const cleared = await removeDurable(session.local('journal.json')).then(
+        () => true,
+        () => false
+      );
+      if (cleared) throw e;
+    }
+    // The journal on disk may now describe this change; a later save would replace it. Reopening finishes it. One
+    // stopped before its journal could take its place left only versions no journal names: nothing to finish.
+    if (journalPlaced) session.unsettled = true;
+    throw e;
+  }
+  if (planned && (planned.pruned || --session.gcCountdown <= 0)) session.sweepSoon();
+  // Set inside `announce`, which the compiler cannot follow.
+  const listener = unheard as { error: unknown } | null;
+  if (listener) throw listener.error;
+  return event;
+}
+
+/**
+ * Put a change's journal in place for good: flushed, renamed, its folder flushed. It carries the versions it names
+ * that are not stored yet (`versions`), so nothing else need reach the disk before it. `beforeReplace` is asked as
+ * the journal is about to take its place.
+ */
+export async function placeJournal(session: WritesHost, j: Omit<Journal, 'schemaVersion'>, beforeReplace: () => Promise<boolean>) {
+  const [journal] = await stageWrites([{ path: session.local('journal.json'), data: toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal) }]);
+  try {
+    if (await journal.replace(beforeReplace)) session.journalInPlace = true;
+    await syncStaged([journal]);
+  } finally {
+    await journal.discard();
+  }
+}
+
+/**
+ * The end of a save, once the preview has its update: the versions its journal carries, the History that names them
+ * and the revision (`files`, flushed together) take their places after the documents (`documents`, in place already),
+ * then every folder a file of the save was renamed in is flushed, together, before its journal goes.
+ */
+export async function finishSave(session: WritesHost, documents: StagedWrite[], files: Array<{ path: string; data: string }>) {
+  const staged = await stageWrites(files);
+  try {
+    for (const f of staged) await f.replace();
+    await syncStaged([...documents, ...staged]);
+  } finally {
+    await Promise.all(staged.map((f) => f.discard()));
+  }
+}
+
+export async function writeJournal(session: WritesHost, j: Omit<Journal, 'schemaVersion'>, beforeReplace?: () => Promise<boolean>): Promise<boolean> {
+  // Asked again before each Windows rename retry too: the journal is the run's decision, and what decided it must hold.
+  return atomicWrite(session.local('journal.json'), toJson({ schemaVersion: SCHEMA_VERSION, ...j } satisfies Journal), beforeReplace ? { beforeReplace, retryCheck: beforeReplace } : {});
+}
+
+/**
+ * The npm packages the project's package.json declares now (#1480), which a developer's code may import. Read when a
+ * check needs them, so a package added or removed (in the app or outside it) counts from the next check on.
+ */
+export async function declaredPackages(session: WritesHost): Promise<Set<string>> {
+  return declaredPackagesOf(await readIfExists(join(session.dir, 'package.json')).catch(() => null));
+}
+
+/** The names of the code components whose code imports the npm package `name` (#1480), however it imports it. */
+export async function packageUsers(session: WritesHost, name: string): Promise<string[]> {
+  const users: string[] = [];
+  for (const def of Object.values(session.state.components)) if (def.kind === 'code' && def.source && (await importedPackages(def.source)).includes(name)) users.push(def.name);
+  return users;
+}
+
+/**
+ * Whether code in `state` finds a file of the project at `path` (CheckOptions.modules): a code component's source,
+ * a file of the project's own on disk (never a folder) that the app never wrote nor holds a component's code in, or a file the app writes for
+ * `writes` (the runtime helpers, the designs' files, the theme's font copies). A file the app wrote before is there
+ * only while it still writes it, whatever is on disk now. The app's files are made only when an import reaches
+ * past the others, once per resolver and state, unless `files` already holds them.
+ */
+export function projectModules(session: WritesHost, state: ProjectState, files?: Map<string, string>, writes: ProjectState = state): (path: string) => boolean {
+  const sources = componentSources(state.components);
+  const saved = componentSources(session.state.components);
+  let made: Set<string> | null | undefined = files ? new Set([...files.keys(), ...packFileCopies(writes, session.generation).map((c) => c.path)]) : undefined;
+  return (path) => {
+    if (sources(path) !== undefined) return true;
+    // A code component's file is the app's too: it goes with the component.
+    if (!Object.hasOwn(session.generated.files, path) && saved(path) === undefined) {
+      try {
+        if (statSync(safeJoin(session.dir, path)).isFile()) return true;
+      } catch {
+        // Not a file of the project's own: the app may still write one there.
+      }
+    }
+    made ??= session.writtenFiles(writes);
+    // A project that cannot be generated is refused by its save, which says why; no import is blamed for it.
+    return made === null || made.has(path);
+  };
+}
+
+/**
+ * Whether the app writes a project-relative path or holds it as its own, for the code workspace (#1483): anything in
+ * src/lib/siteorigin/, a file it generated or is generating, one its next publication writes for the project as it is
+ * now (a page added since takes its route), and a code component's file. A server hook of the project's own (as
+ * publication finds it, ownServerHook) is the project's. Names are compared folded, as a disk that ignores case
+ * compares them. When the project cannot be generated, so what it writes cannot be said, every path is the app's.
+ */
+export function appWrites(session: WritesHost): (path: string) => boolean {
+  const claimed = [...Object.keys(session.generated.files), ...Object.keys(session.generated.pending ?? {})];
+  const written = session.writtenFiles(session.state);
+  const hook = session.ownServerHook();
+  const sources = componentSources(session.state.components);
+  const app = new Set([...claimed, ...(written ?? [])].map(foldName));
+  return (path) => {
+    if (isAppCodePath(path) || written === null) return true;
+    if (hook !== undefined && foldName(hook) === foldName(path)) return false;
+    return app.has(foldName(path)) || sources(path) !== undefined;
+  };
+}
+
+/**
+ * The project's own server hook (#2798), as publication finds it (ownServerHook): its path, or undefined when the site
+ * runs only the hook SiteOrigin Builder generates, which every site has and which needs no server of its own.
+ */
+export function ownServerHook(session: WritesHost): string | undefined {
+  return ownServerHookOf(session.dir, Object.hasOwn(session.generated.files, SERVER_HOOK_FILE) || Object.hasOwn(session.generated.pending ?? {}, SERVER_HOOK_FILE));
+}
+
+/** The files the app writes for `state`, or null when it cannot be generated; kept per state, as states never change. */
+export function writtenFiles(session: WritesHost, state: ProjectState): Set<string> | null {
+  const known = session.written.get(state);
+  if (known !== undefined) return known;
+  let files: Set<string> | null;
+  try {
+    files = new Set([...session.generate(state, false).keys(), ...packFileCopies(state, session.generation).map((c) => c.path)]);
+  } catch {
+    files = null;
+  }
+  session.written.set(state, files);
+  return files;
+}
+
+/**
+ * projectModules for code being edited and not yet saved (the code editor's check, as it types): the project as it
+ * is, with the draft as the code of the component it edits. What the app writes is read from the project as it is
+ * (made once per saved state), and only for an import that finds nothing there, from the project with the draft in
+ * it: what the app writes can hang on the code itself (the search helper is written once a component searches).
+ * A new component's draft stands in under a name of its own, which no import may find.
+ */
+export function draftModules(session: WritesHost, source: string, definitionId?: string): (path: string) => boolean {
+  const was = definitionId !== undefined && Object.hasOwn(session.state.components, definitionId) ? session.state.components[definitionId] : undefined;
+  const own = was?.kind === 'code';
+  const stand = `${CUSTOM_DIR}/.draft-check.svelte`;
+  const def: ComponentDefinition = own ? { ...was!, source } : { schemaVersion: SCHEMA_VERSION, id: 'code.draft-check', componentId: 'project.draft-check', contractVersion: 1, kind: 'code', owner: 'project', name: 'Draft', description: '', category: 'custom', tags: [], properties: {}, parts: { root: { nodeId: 'root', label: 'Root' } }, source, sourcePath: stand };
+  const draft: ProjectState = { ...session.state, components: { ...session.state.components, [def.id]: def } };
+  const base = own ? draft : session.state;
+  const now = session.projectModules(base, undefined, session.state);
+  let drafted: ((path: string) => boolean) | undefined;
+  return (path) => now(path) || (path !== stand && (drafted ??= session.projectModules(base, undefined, draft))(path));
+}
+
+/** Every generated file for `state`, reusing what earlier generations made from inputs that are unchanged. */
+export function generate(session: WritesHost, state: ProjectState, instrument: boolean): Map<string, string> {
+  const files = generateProject(state, { instrument }, session.generation);
+  // How long the generation cache spent finding which files' inputs are unchanged (src/generator/cache.ts).
+  if (perf.on) perf.mark('session.generateCheck', { variant: instrument ? 'dev' : 'clean', ms: session.generation.checkMs, files: session.generation.checked, looked: session.generation.looked, derived: session.generation.derived });
+  return files;
+}
+
+/**
+ * The website's files for the project as it is now (the clean variant, which the build checks compile), made through
+ * the generation cache every save and publication shares: only what changed since the last generation is made again.
+ */
+export function websiteFiles(session: WritesHost): Map<string, string> {
+  return session.generate(session.state, false);
+}
+
+/** `generate`, timed as a save's generations are (writeState), for a publication that generates its own. */
+export function generateTimed(session: WritesHost, state: ProjectState, instrument: boolean): Map<string, string> {
+  const generating = perf.span('session.generate', { variant: instrument ? 'dev' : 'clean' });
+  const files = session.generate(state, instrument);
+  generating();
+  return files;
+}
+
+/**
+ * The hash a generated file's bytes had when last read, while its stat is still what it was then: looking costs a
+ * stat, never a read, and nothing when the path's containment check just saw the file (`looked`, from
+ * safeJoinLooking). Undefined when the file has to be read to be known.
+ */
+export async function seenHash(session: WritesHost, abs: string, looked?: Looked): Promise<string | undefined> {
+  const seen = session.seenOnDisk.get(abs);
+  if (!seen) return undefined;
+  let st = looked;
+  if (st === undefined) {
+    perf.count('files.stats');
+    st = await fs.stat(abs, { bigint: true }).catch(() => null);
+  }
+  return st && stampOf(st) === seen.stamp ? seen.hash : undefined;
+}
+
+/**
+ * What is at a generated file's path now: the SHA-256 of its bytes, null when nothing is there, or UNREADABLE when
+ * something is there that cannot be read as it is (no access, a folder or pipe, a file swapped under every read),
+ * which is someone else's and never passes for missing. `stamp` is the path's stat the hash belongs to, so a
+ * decision made on it can be checked again just before it is acted on. Stats are only ever compared with stats
+ * taken the same way (path with path, handle with handle), since the two can differ in form on some systems.
+ * Remembered by its stat when it can stand for its bytes.
+ */
+export async function readHash(session: WritesHost, abs: string, keep?: (bytes: Buffer) => void): Promise<{ hash: string | null; stamp: string | null }> {
+  session.seenOnDisk.delete(abs);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const started = Date.now();
+    const before = await lookAt(abs);
+    if (before === 'missing') return { hash: null, stamp: null };
+    if (before === 'failed') return { hash: UNREADABLE, stamp: null };
+    const read = await readFileAt(abs);
+    if (read === 'failed') return { hash: UNREADABLE, stamp: null };
+    if (read === 'missing' || read === 'changed') continue;
+    // The path still reaches the file that was read, and its stat did not change meanwhile. Where a path's stat and a
+    // handle's are taken the same way (everywhere but Windows), they must name the same file too.
+    const after = await lookAt(abs);
+    if ((await handleStamp(abs)) !== read.stamp || typeof after === 'string' || stampOf(after) !== stampOf(before)) continue;
+    if (process.platform !== 'win32' && stampOf(before) !== read.stamp) continue;
+    const hash = sha(read.bytes);
+    perf.count('files.hashed');
+    perf.count('files.hashedBytes', read.bytes.length);
+    const stamp = stampOf(before);
+    if (statTrusted(before, started, session.settleMs)) session.seenOnDisk.set(abs, { stamp, hash });
+    keep?.(read.bytes);
+    return { hash, stamp };
+  }
+  // Changing under every read: someone else is writing it.
+  return { hash: UNREADABLE, stamp: null };
+}
+
+/**
+ * Run `fn`, which replaces files the preview shows, with the preview's hot updates held, so it takes what `fn`
+ * changes (each noted in `landing`) as one update once `fn` is done. Inside another such run, `fn` is part of it.
+ */
+export async function publishing<T>(session: WritesHost, fn: () => Promise<T>): Promise<T> {
+  if (session.landing || !session.previewHold) return fn();
+  const landing = new Set<string>();
+  session.landing = landing;
+  let release: ((files: string[]) => void) | null = null;
+  try {
+    release = await session.previewHold().catch(() => null);
+    return await fn();
+  } finally {
+    if (session.landing === landing) session.landing = null;
+    // Also after a publication that stopped part way: the preview then shows what is on disk, as reopening would.
+    release?.([...landing]);
+  }
+}
+
+/** Regenerate derived files. Files edited externally since the last generation are preserved and reported. */
+export function publishGenerated(session: WritesHost, initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
+  return session.publishing(timed('session.publish', () => session.publishGeneratedNow(initial, pre), (files) => ({ initial, changed: files?.length ?? null })));
+}
+
+export async function publishGeneratedNow(session: WritesHost, initial: boolean, pre?: { clean: Map<string, string>; dev: Map<string, string> }): Promise<string[]> {
+  // The website's icons are drawn in the media worker while this generates and checks the files (on opening, when
+  // none are kept yet, that takes as long as everything else here); they are waited for below, as before.
+  if (!pre) await session.siteIcons.prepare(session.dir, session.state, await session.recallSiteIcons());
+  const clean = new Map(pre?.clean ?? session.generateTimed(session.state, false));
+  const dev = new Map(pre?.dev ?? session.generateTimed(session.state, true));
+  const devRoot = session.local('cache', 'dev');
+  const changedFiles: string[] = [];
+  const prev = session.generated.files;
+  const inflight = session.generated.pending ?? {};
+  const known = (path: string) => !!prev[path] || !!inflight[path];
+  // SvelteKit runs one server hook: a project with its own keeps it, and the generated one is left out. The site's
+  // server hook is still written to the library, for the project's own to run (see generateServerHook); one that
+  // does not leaves the not-found page with the addresses it was built with, and pages without their languages, which
+  // the export of the website says.
+  if (ownServerHookOf(session.dir, known(SERVER_HOOK_FILE))) for (const files of [clean, dev]) files.delete(SERVER_HOOK_FILE);
+  // A page served as plain HTML says so in a route module of its own (generator/static-pages.ts). A page with route
+  // files of the project's own runs as they say instead (see ownRouteFiles), its preview's copy of the module gone too.
+  const pageModules = [...clean].filter(([, content]) => content === STATIC_PAGE_JS).map(([path]) => path);
+  const kept: string[] = [];
+  for (const path of pageModules) {
+    if (!ownRouteFiles(session.dir, path, known)) continue;
+    for (const files of [clean, dev]) files.delete(path);
+    await fs.rm(safeJoin(devRoot, path), { force: true });
+    kept.push(path);
+  }
+  const ours = (path: string, hash: string | null) => hash !== null && (hash === prev[path] || hash === inflight[path]);
+  const nextFiles: Record<string, string> = {};
+  const authored = new Set(stateToAuthoredSources(session.state).keys());
+  const hashes = new Map<string, { content: string | Buffer; hash: string }>();
+  const hashOf = (abs: string, content: string | Buffer) => {
+    const was = session.contentHashes.get(abs);
+    const cached = !!was && was.content === content;
+    const hash = cached ? was!.hash : sha(content);
+    if (!cached) {
+      perf.count('files.hashed');
+      if (perf.on) perf.count('files.hashedBytes', typeof content === 'string' ? Buffer.byteLength(content) : content.length);
+    }
+    hashes.set(abs, { content, hash });
+    return hash;
+  };
+  session.conflicts = session.conflicts.filter((c) => c.kind !== 'generated');
+  session.lateConflict = false;
+  /** Files this app wrote that were edited outside it: a design's own may become a code component (see below). */
+  const edited = new Set<string>();
+  // The publication's stretches, one after another, for the benchmark's traces.
+  let stretch = perf.span('session.publish.copies');
+  const next = (name: string, attrs?: Parameters<typeof perf.span>[1]) => {
+    stretch();
+    stretch = perf.span(name, attrs);
+  };
+  // The theme's font files are copied from its pack beside the generated text, under the same ownership rules.
+  const copies = new Map<string, string | Buffer>();
+  const fonts = packFileCopies(session.state, session.generation).filter((c) => !authored.has(c.path) && !clean.has(c.path));
+  /** Copies taken from the pack's bytes the last publication held rather than read from the pack now (see below). */
+  const held = new Map<string, PackFileCopy>();
+  /** A pack that cannot supply a copy costs that font's update, not the save. */
+  const uncopied = async (c: PackFileCopy, e: unknown) => {
+    // A copy already in the project stays, still claimed, so it is neither replaced nor removed as obsolete.
+    console.warn(`Not copying ${c.path}: ${(e as Error).message}`);
+    // Only a copy that already is the pack's validated file is kept: another theme's file of the same name is not.
+    // A copy that cannot be read stays claimed, so it is never removed and a missing one is still noticed.
+    if (!known(c.path)) return;
+    // Checked again on its own: the pack was being read meanwhile.
+    const disk = await readBytesIfExists(safeJoin(session.dir, c.path));
+    const h = disk === null ? null : sha(disk);
+    if (h === null) nextFiles[c.path] = prev[c.path] ?? inflight[c.path];
+    else if (ours(c.path, h) && h === packFileInfo(c.pack, c.file)?.sha256) nextFiles[c.path] = h;
+  };
+  for (const c of fonts) {
+    // Published last time from bytes that hash to what the pack lists for it now: the pack's validated bytes, held
+    // since. While the copy on disk is still those bytes (found below), the pack is not read, nor its bytes hashed,
+    // again; a copy that is anything else is decided only once the pack has been read and checked, as ever.
+    // Named as the check below names it (safeJoinLooking): `resolve` is what it comes to for any path it accepts.
+    const was = session.contentHashes.get(resolvePath(session.dir, c.path));
+    if (was && was.hash === packFileInfo(c.pack, c.file)?.sha256) {
+      copies.set(c.path, was.content);
+      held.set(c.path, c);
+      continue;
+    }
+    try {
+      copies.set(c.path, await readPackFile(c.pack, c.file));
+    } catch (e) {
+      await uncopied(c, e);
+    }
+  }
+  // The website's icons are drawn from the favicon (or the monogram) beside the generated text, under the same rules.
+  // A set that cannot be made now costs the icons' update, not the save: icons already claimed stay, still claimed,
+  // so they are neither replaced nor removed as obsolete. A file of someone else's at an icon's path is still named.
+  next('session.publish.icons');
+  const icons = await session.siteIcons.make(session.dir, session.state);
+  session.iconsAsked = icons.key;
+  for (const path of SITE_ICON_PATHS) {
+    if (authored.has(path) || clean.has(path)) continue;
+    const made = icons.files?.get(path);
+    if (made) {
+      copies.set(path, made);
+      continue;
+    }
+    // A file there that this app never wrote is someone else's, whatever it holds: named, never read.
+    const abs = safeJoin(session.dir, path);
+    if (!known(path)) {
+      // Anything there but nothing at all, including what cannot be looked at, counts as there.
+      perf.count('files.stats');
+      const there = await fs.lstat(abs).then(
+        () => true,
+        (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
+      );
+      if (!initial && there) session.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
+      continue;
+    }
+    // One of this app's is kept as it is: claimed as whichever of its own versions is there (a publication that
+    // stopped part way may have left the newer one), named when it is neither, and still claimed when it has gone.
+    const { hash } = await session.readHash(abs);
+    if (hash !== null && ours(path, hash)) nextFiles[path] = hash;
+    else {
+      nextFiles[path] = prev[path] ?? inflight[path];
+      if (hash !== null) session.conflicts.push({ path, reason: hash === UNREADABLE ? UNREADABLE_REASON : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
+    }
+  }
+  next('session.publish.check');
+  // Looked at together, in one pass that checks each folder on the way once: a file unchanged on disk since it was
+  // last read is not read again. A file is checked again, on its own, just before it is replaced or removed.
+  const projectFiles = [...copies, ...clean].filter(([path]) => !authored.has(path));
+  const projectPass = new FolderPass();
+  const project = projectFiles.map(([path, content]) => ({ path, content, ...safeJoinLooking(session.dir, path, projectPass) }));
+  const seen = await inBatches(project, (f) => session.seenHash(f.abs, f.st));
+  // Decide first which project files are someone else's now, so no editor variant shadows them in the preview.
+  const plan: Array<{ path: string; content: string | Buffer; hash: string; stamp: string | null }> = [];
+  const desired: Record<string, string> = {};
+  // Generated the same as last time, and still the bytes it was then: nothing to decide.
+  const wanted = project.map(({ abs, content }, i) => {
+    const was = session.contentHashes.get(abs)?.hash;
+    const h = hashOf(abs, content);
+    return { h, settled: seen[i] === h && was === h };
+  });
+  // Any other is replaced, kept as someone else's, or found already right: decided on its bytes as they are now,
+  // read a few at a time. A replacement looks at the file again just before it takes its path (`replace`, below).
+  const onDisk = await inBatches(
+    project.map((f, i) => ({ abs: f.abs, settled: wanted[i].settled })),
+    (f) => (f.settled ? null : session.readHash(f.abs))
+  );
+  for (const [i, { path, content, abs }] of project.entries()) {
+    const { h, settled } = wanted[i];
+    desired[path] = h;
+    nextFiles[path] = h;
+    if (settled) continue;
+    const { hash: diskHash, stamp } = onDisk[i]!;
+    if (diskHash === h) continue;
+    // A copy taken from the pack's held bytes that is not those bytes on disk (gone, or someone else's): the pack is
+    // read and checked first, and one that cannot supply it now leaves the copy as a failed read of it would.
+    const copy = held.get(path);
+    if (copy) {
+      const failed = await readPackFile(copy.pack, copy.file).then(
+        () => null,
+        (e: unknown) => ({ e })
+      );
+      if (failed) {
+        delete desired[path];
+        delete nextFiles[path];
+        hashes.delete(abs);
+        await uncopied(copy, failed.e);
+        continue;
+      }
+    }
+    if (!initial && diskHash !== null && known(path) && !ours(path, diskHash)) {
+      // Edited outside the app (or no longer readable by it): keep the external version.
+      nextFiles[path] = prev[path] ?? inflight[path];
+      session.conflicts.push({ path, reason: diskHash === UNREADABLE ? UNREADABLE_REASON : 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
+      if (diskHash !== UNREADABLE) edited.add(path);
+      continue;
+    }
+    if (!initial && diskHash !== null && !known(path)) {
+      // A file we never wrote already lives here: never overwrite someone's own work. One that only tunes caching
+      // (the host's _headers), or one host's own configuration (.htaccess, vercel.json), gives way to it unnamed.
+      delete nextFiles[path];
+      if (yieldsToOwnFile(path)) continue;
+      session.conflicts.push({ path, reason: 'Generated file would replace a file that SiteOrigin Builder did not create. Move or delete that file, then restore.', kind: 'generated' });
+      continue;
+    }
+    plan.push({ path, content, hash: h, stamp });
+  }
+  next('session.publish.variants');
+  const keptExternal = new Set(session.conflicts.filter((c) => c.kind === 'generated').map((c) => c.path));
+  // Generated code kept as edited outside the app, or someone else's file where it goes, may need scripts the
+  // documents know nothing of: while there is any, no page is served as plain HTML (generator/static-pages.ts).
+  if ([...keptExternal].some((path) => isSourceCode(path) && !pageModules.includes(path))) {
+    for (const path of pageModules) {
+      if (!clean.has(path) || keptExternal.has(path)) continue;
+      for (const files of [clean, dev]) files.delete(path);
+      delete desired[path];
+      delete nextFiles[path];
+      hashes.delete(safeJoin(session.dir, path));
+      const planned = plan.findIndex((f) => f.path === path);
+      if (planned >= 0) plan.splice(planned, 1);
+      kept.push(path);
+    }
+  }
+  session.keptPageModules = kept.sort();
+  // Dev variants (with editor identity attributes, never part of the portable source) are written before the
+  // project files, so the dev server never loads a stale instrumented file. A file kept as edited outside the
+  // app has no variant: the preview shows the external version, as the exported site would.
+  // Looked at together as the project's files are, each checked again on its own before it is written or removed.
+  const variantFiles = [...dev].filter(([path]) => !authored.has(path));
+  const variantPass = new FolderPass();
+  const variants = variantFiles.map(([path, content]) => ({ path, content, ...safeJoinLooking(devRoot, path, variantPass) }));
+  // A variant that cannot be read is written again: only the app writes them.
+  const variantsOnDisk = await inBatches(variants, async (f) => (keptExternal.has(f.path) ? null : ((await session.seenHash(f.abs, f.st)) ?? (await session.readHash(f.abs)).hash)));
+  /** Project files whose variant this publication changed (an empty Grid arranged as a Row is named a Row there only). */
+  const variantsChanged = new Set<string>();
+  for (const [i, { path, content, abs }] of variants.entries()) {
+    if (keptExternal.has(path)) {
+      const variant = safeJoin(devRoot, path);
+      perf.count('fs.syncCalls');
+      if (existsSync(variant)) {
+        await fs.rm(variant, { force: true });
+        session.seenOnDisk.delete(abs);
+        // The preview may have cached the variant; touching the real file makes it load that file instead.
+        const now = new Date();
+        if (await fs.utimes(safeJoin(session.dir, path), now, now).then(() => true, () => false)) session.landing?.add(path);
+      }
+      continue;
+    }
+    // Rebuilt from the documents on every publication, so a power loss costs nothing here.
+    const hash = hashOf(abs, content);
+    if (variantsOnDisk[i] !== hash) {
+      variantsChanged.add(path);
+      session.seenOnDisk.delete(abs);
+      await atomicWrite(safeJoin(devRoot, path), content, { durable: false });
+      // Only the app writes its preview variants, so the file now on disk is this one.
+      perf.count('files.stats');
+      const st = await fs.stat(abs, { bigint: true }).catch(() => null);
+      if (st) session.seenOnDisk.set(abs, { stamp: stampOf(st), hash });
+    }
+  }
+  // The preview serves a variant only while the project file is the one generated here; written before the
+  // project files, so a file mid-publication is never mistaken for an edit made outside the app.
+  await atomicWrite(join(devRoot, CLEAN_HASHES), JSON.stringify(desired), { durable: false });
+  next('session.publish.write', { files: plan.length });
+  // Claimed before they are written: a publication that stops part way (a crash, an AI run being rolled back)
+  // leaves files the next one recognises as its own, to replace or remove, never as someone else's.
+  if (plan.length) await session.writeManifest(prev, { ...inflight, ...Object.fromEntries(plan.map((f) => [f.path, f.hash])) });
+  if (initial) {
+    // A new project's first publication, into the folder it was made in: nothing of anyone's can be in the way and
+    // no preview watches it, so its files are written a few at a time, each as durably, into folders made first.
+    for (const f of plan) session.seenOnDisk.delete(safeJoin(session.dir, f.path));
+    await ensureParents(session.dir, plan.map((f) => f.path));
+    await eachAtMost(WRITES_AT_ONCE, plan, (f) => atomicWrite(safeJoin(session.dir, f.path), f.content));
+    for (const f of plan) {
+      changedFiles.push(f.path);
+      session.landing?.add(f.path);
+    }
+  }
+  for (const { path, content, hash: h, stamp } of initial ? [] : plan) {
+    // Checked again on its own, just before it is replaced: the pass that found it changed only looked.
+    const abs = safeJoin(session.dir, path);
+    session.seenOnDisk.delete(abs);
+    let theirs = false;
+    /** Saved by someone else since the check above: not a path the next publication would find blocked again. */
+    let raced = false;
+    // Checked again once the new file is ready, just before it takes the path: a file that changed since it was
+    // looked at (saved by an editor meanwhile, say) is decided again on what is there now.
+    const replace = async () => {
+      // And once more as the new file is about to take its path: a folder swapped for a link while it was being
+      // written is refused, never written through.
+      safeJoin(session.dir, path);
+      if (initial) return true;
+      const now = await lookAt(abs);
+      if ((now === 'missing' ? null : now === 'failed' ? UNREADABLE : stampOf(now)) === stamp) return true;
+      const { hash: there } = await session.readHash(abs);
+      if (there === h) return false;
+      // Nothing readable there may still be something: a link to nowhere is someone else's too.
+      if (there === null) {
+        perf.count('files.stats');
+        if (!(await fs.lstat(abs).catch(() => null))) return true;
+      }
+      if (there !== null && ours(path, there)) return true;
+      theirs = true;
+      raced = true;
+      return false;
+    };
+    let written = false;
+    try {
+      written = await atomicWrite(abs, content, { beforeReplace: replace });
+    } catch (e) {
+      // A folder on the way that is now a file: what is in the way is someone else's, never a reason to stop.
+      if (initial || !['ENOTDIR', 'EEXIST'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+      theirs = true;
+    }
+    if (written) {
+      changedFiles.push(path);
+      session.landing?.add(path);
+    } else if (theirs) {
+      if (known(path)) {
+        nextFiles[path] = prev[path] ?? inflight[path];
+        edited.add(path);
+      } else delete nextFiles[path];
+      session.conflicts.push({ path, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
+      // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
+      if (raced && isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m))) session.lateConflict = true;
+      const variant = safeJoin(devRoot, path);
+      await fs.rm(variant, { force: true });
+      session.seenOnDisk.delete(variant);
+    }
+  }
+  next('session.publish.finish');
+  // The preview does not watch the editor's cache: a project file whose variant alone changed is touched, so the
+  // preview loads the new variant (as a read-only project's private copy does, see syncPreviewStage). Only a file
+  // that is this app's own as it stands, and only once the preview may be running.
+  // A file that could not be touched is tried again at the next publication; one written meanwhile needs none.
+  if (!initial) {
+    const now = new Date();
+    for (const path of new Set([...variantsChanged, ...session.untouched])) {
+      session.untouched.delete(path);
+      if (!(path in nextFiles) || changedFiles.includes(path) || keptExternal.has(path) || session.conflicts.some((c) => c.path === path)) continue;
+      // Never a reason for the save to fail: the path checked again (it may lead elsewhere now), the file read, the stamp set.
+      try {
+        const abs = safeJoin(session.dir, path);
+        if ((await session.seenHash(abs)) !== nextFiles[path] && (await session.readHash(abs)).hash !== nextFiles[path]) continue;
+        session.seenOnDisk.delete(abs);
+        await fs.utimes(abs, now, now);
+        session.landing?.add(path);
+      } catch {
+        session.untouched.add(path);
+      }
+    }
+  }
+  // Remove files that are no longer generated, for good before the manifest stops claiming them.
+  for (const path of new Set([...Object.keys(prev), ...Object.keys(inflight)])) {
+    if (path in nextFiles) continue;
+    let store = false;
+    const abs = safeJoin(session.dir, path);
+    const variant = safeJoin(devRoot, path);
+    await fs.rm(variant, { force: true });
+    session.seenOnDisk.delete(variant);
+    // Read just before it goes, so a save made meanwhile is never removed.
+    const { hash: diskHash } = await session.readHash(abs);
+    // An obsolete file that was edited outside the app is left alone and no longer owned.
+    if (ours(path, diskHash)) {
+      session.seenOnDisk.delete(abs);
+      await removeDurable(abs);
+      session.landing?.add(path);
+      await removeEmptyDirs(dirname(abs), join(session.dir, 'src'));
+      changedFiles.push(path);
+    } else if (diskHash !== null && (claimedWhenObsolete(path) || (store = importsStorefront(path, (await readTextAt(abs))?.text ?? ''))) && (await fs.lstat(abs).then((st) => st.isFile(), () => false))) {
+      // A file for AI agents or feed readers edited outside the app that the website no longer has (its page made a
+      // draft or hidden from search engines, its copy turned off, its last post unpublished) would still publish its
+      // words: it stays claimed, so neither export carries it unnoticed, and named, until it is restored (removed)
+      // or moved away.
+      nextFiles[path] = prev[path] ?? inflight[path];
+      // So would redirect rules a host follows, even past a page given one of their addresses since.
+      session.conflicts.push({ path, reason: isRssPath(path) ? OBSOLETE_FEED_REASON : path === VERCEL_CONFIG_FILE ? OBSOLETE_VERCEL_REASON : path === HTACCESS_FILE ? OBSOLETE_HTACCESS_REASON : routesVisitors(path) ? OBSOLETE_REDIRECTS_REASON : store ? OBSOLETE_STORE_REASON : isPageModule(path) ? OBSOLETE_PAGE_MODULE_REASON : OBSOLETE_DISCOVERY_REASON, kind: 'generated', builderMissing: true });
+    }
+  }
+  await session.writeManifest(nextFiles);
+  // The icons count as published only now, once every file and the manifest claiming them are in place.
+  if (icons.files) {
+    session.iconsPublished = { key: icons.key, id: icons.id };
+    await session.recordSiteIcons(icons, hashes);
+  }
+  session.contentHashes = hashes;
+  // Only files still generated are worth remembering.
+  for (const abs of session.seenOnDisk.keys()) if (!hashes.has(abs)) session.seenOnDisk.delete(abs);
+  // A design's own file, one this app wrote, edited outside it and still text, can become a code component (#737).
+  // Never a page, a stylesheet, the helpers or any other file, nor one that is gone, unreadable or binary.
+  for (const c of session.conflicts) {
+    const design = edited.has(c.path) ? designAt(session.state, c.path) : undefined;
+    if (!design) continue;
+    const read = await readFileAt(safeJoin(session.dir, c.path));
+    if (typeof read === 'object' && textOfBytes(read.bytes) !== null) c.convert = { definitionId: design.id };
+  }
+  stretch();
+  return changedFiles;
+}
+
+/**
+ * On opening, take the website's icons in the project as the set for the project as it is when the record their
+ * publication left says they are that very drawing: made from the same input (the favicon's bytes, the monogram, each
+ * icon's size and background) by the same build of the renderer, and each still the bytes the generated manifest
+ * claims for it. Nothing is drawn for them then. Any difference, or anything that cannot be read, and they are drawn.
+ */
+export async function recallSiteIcons(session: WritesHost): Promise<IconInput | undefined> {
+  if (session.iconsRecalled) return undefined;
+  session.iconsRecalled = true;
+  const where = siteIconRecord(session.dir);
+  if (!where) return undefined;
+  // A regular file of the app's own, read without waiting: anything else there is no record.
+  const text = (await readTextAt(where.file))?.text ?? null;
+  let record: { renderer?: unknown; dir?: unknown; key?: unknown; files?: Record<string, unknown> } | null = null;
+  try {
+    record = text ? JSON.parse(text) : null;
+  } catch {
+    record = null;
+  }
+  const input = await session.siteIcons.input(session.dir, session.state);
+  if (!record || record.renderer !== where.renderer || record.dir !== session.dir || record.key !== input.key || !record.files || typeof record.files !== 'object') return input;
+  const files = new Map<string, Buffer>();
+  const known = new Map<string, { content: Buffer; hash: string }>();
+  for (const { path } of input.icons) {
+    const want = Object.hasOwn(record.files, path) ? record.files[path] : undefined;
+    if (typeof want !== 'string' || session.generated.files[path] !== want) return input;
+    const abs = safeJoin(session.dir, path);
+    let bytes: Buffer | null = null;
+    const { hash } = await session.readHash(abs, (b) => (bytes = b));
+    if (hash !== want || !bytes) return input;
+    files.set(path, bytes);
+    known.set(abs, { content: bytes, hash });
+  }
+  session.iconsRecord = text;
+  // Read and hashed just now: the publication finds them so, as it finds a file it generated before.
+  for (const [abs, k] of known) session.contentHashes.set(abs, k);
+  session.siteIcons.adopt(input.key, files);
+  return input;
+}
+
+/** Note which drawing the icons a publication carried are, for the next opening (recallSiteIcons). A cache: never durable. */
+export async function recordSiteIcons(session: WritesHost, icons: { key: string; files: Map<string, Buffer> | null; standIn: boolean }, hashes: Map<string, { hash: string }>): Promise<void> {
+  const where = siteIconRecord(session.dir);
+  // A stand-in for a picture that could not be decoded is drawn again in a while: never taken as the picture's.
+  if (!where || !icons.files || icons.standIn) return;
+  const files: Record<string, string> = {};
+  for (const path of [...icons.files.keys()].sort()) {
+    const hash = hashes.get(safeJoin(session.dir, path))?.hash;
+    if (!hash) return;
+    files[path] = hash;
+  }
+  const text = toJson({ renderer: where.renderer, dir: session.dir, key: icons.key, files });
+  if (text === session.iconsRecord) return;
+  await atomicWrite(where.file, text, { durable: false }).then(
+    () => (session.iconsRecord = text),
+    () => undefined
+  );
+}
+
+export async function writeManifest(session: WritesHost, files: Record<string, string>, pending?: Record<string, string>) {
+  session.generated = { generator: GENERATOR_VERSION, files, ...(pending ? { pending } : {}) };
+  const sorted = (r: Record<string, string>) => Object.fromEntries(Object.entries(r).sort());
+  const path = join(session.dir, 'siteorigin', 'generated-manifest.json');
+  const text = toJson({ generator: GENERATOR_VERSION, note: 'Hashes of files generated by SiteOrigin Builder.', files: sorted(files), ...(pending ? { pending: sorted(pending) } : {}) });
+  // The file holds this very text already, as opening read it and unchanged since (reopening a project whose files
+  // are current): writing it again would change nothing on disk. Only the final manifest: claims written ahead of
+  // replacing files are always written, and made to last, before any file is replaced. The folder is flushed, so the
+  // file the last writer put there stays even if that writer stopped before flushing it.
+  const read = session.manifestRead;
+  session.manifestRead = null;
+  if (!pending && read?.text === text) {
+    // The very file read, in place: a link there is replaced by the manifest itself, as any write would.
+    perf.count('files.stats');
+    const now = await fs.lstat(path, { bigint: true }).catch(() => null);
+    if (now?.isFile() && stampOf(now) === read.stamp) {
+      await syncDir(dirname(path));
+      session.manifestRead = read;
+      return;
+    }
+  }
+  await atomicWrite(path, text);
+}
+
+/** Restore a generated file from the managed documents, discarding the external edit. */
+export function restoreGeneratedFile(session: WritesHost, path: string): Promise<void> {
+  return session.serialize(async () => {
+    if (!(await session.stillOwner())) throw new Error(session.readOnly?.reason ?? LOCK_UNCHECKED);
+    await session.restoreGeneratedLocked(path);
+  });
+}
+
+/** Writes are refused while the project is read-only or a project document is in conflict. */
+export async function writeBlocked(session: WritesHost): Promise<ApplyResult | null> {
+  if (!(await session.stillOwner())) {
+    if (session.readOnly) return { ok: false, revision: session.revision, error: { code: 'SCOPE_MISMATCH', message: session.readOnly.reason, recoverable: false } };
+    return { ok: false, revision: session.revision, error: { code: 'BUSY', message: LOCK_UNCHECKED, recoverable: true } };
+  }
+  if (session.pending.size) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: 'Resolve the file conflicts in Project health before making more changes.', recoverable: false } };
+  // A new save would replace the journal the failed update left.
+  // Nothing of this change is written, and reopening the project finishes only the earlier save: the editor keeps the
+  // typed text to make again (#1435).
+  if (session.unsettled) return { ok: false, revision: session.revision, error: { code: 'CONFLICT', message: UNSETTLED, recoverable: false, details: { save: 'blocked' } } };
+  return null;
+}
+
+export async function restoreGeneratedLocked(session: WritesHost, path: string) {
+  const content = await session.generatedContent(path);
+  if (content === undefined) {
+    if ((claimedWhenObsolete(path) || session.conflicts.some((c) => c.path === path && c.builderMissing)) && session.generated.files[path]) return session.retireGeneratedLocked(path);
+    if (SITE_ICON_PATHS.includes(path)) throw new Error('The site’s icons could not be made just now, so it was not restored. Try again in a moment.');
+    throw new Error('That file is no longer generated.');
+  }
+  const abs = safeJoin(session.dir, path);
+  // Kept byte for byte before it is replaced; a file that cannot be read is never replaced unkept.
+  const disk = await readFileAt(abs);
+  if (disk === 'failed' || disk === 'changed') throw new Error(`${path} could not be read, so it was not restored. Check that it is a file you can open, then try again.`);
+  // A file that already is what SiteOrigin Builder makes has nothing of anyone else's to keep.
+  if (disk !== 'missing' && !disk.bytes.equals(typeof content === 'string' ? Buffer.from(content) : content)) await session.saveCopy(path, 'generated', 'external', disk.bytes);
+  session.seenOnDisk.delete(abs);
+  // Saved again while the copy was kept: that save is not replaced unkept either.
+  const unchanged = async () => {
+    if (disk === 'missing' ? await absent(abs) : (await handleStamp(abs)) === disk.stamp) return true;
+    throw new Error(`${path} changed while it was being restored, so it was not restored. Try again.`);
+  };
+  await session.publishing(async () => {
+    await atomicWrite(abs, content, { beforeReplace: unchanged });
+    session.landing?.add(path);
+    session.generated.files[path] = sha(content);
+    session.conflicts = session.conflicts.filter((c) => c.path !== path);
+    await session.publishGenerated(false);
+  });
+  session.emit('changed', { revision: session.revision, changedDocs: [], changedFiles: [path], label: 'Restore generated file', source: 'user' } satisfies SessionEvent);
+}
+
+/**
+ * Writes the generated files for a state already installed from disk. Should that fail, the files may still say what
+ * the project said before (a page since made a draft, in llms-full.txt): the save is unfinished, so nothing more is
+ * written and no export runs until the project is reopened.
+ */
+export async function publishInstalled(session: WritesHost): Promise<string[]> {
+  try {
+    return await session.publishGenerated(false);
+  } catch (e) {
+    if (!session.readOnly) session.unsettled = true;
+    throw e;
+  }
+}
+
+/**
+ * Restores a file for AI agents the website no longer has (see publishGenerated): the file itself is moved into the
+ * recovery folder in one step and listed under Saved copies, so what is kept is exactly what was there, and nothing
+ * is left part way under static/ whatever happens meanwhile.
+ */
+export async function retireGeneratedLocked(session: WritesHost, path: string) {
+  const abs = safeJoin(session.dir, path);
+  const st = await fs.lstat(abs).catch(() => null);
+  if (st && !st.isFile()) throw new Error(`${path} is not a file, so it was not restored. Move it ${path.startsWith('static/') ? 'out of static/' : 'away'}, then try again.`);
+  await session.publishing(async () => {
+    if (st) {
+      // Read first, so a list that cannot be added to stops the restore before anything moves.
+      const listed = await session.loadSavedCopies({ forWrite: true });
+      const id = randomBytes(8).toString('hex');
+      const savedAt = Date.now();
+      const file = `${LOCAL_DIR}/recovery/${savedAt}-${id}-${path.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80)}.external`;
+      const kept = safeJoin(session.dir, file);
+      await ensureDir(dirname(kept));
+      await fs.rename(abs, kept);
+      session.landing?.add(path);
+      session.seenOnDisk.delete(abs);
+      const copy: SavedCopy = { id, path, kind: 'generated', side: 'external', savedAt, file };
+      await atomicWrite(safeJoin(session.dir, `${LOCAL_DIR}/recovery/${SAVED_COPIES}`), toJson({ copies: [copy, ...listed] }));
+      session.savedCopies = [copy, ...session.savedCopies];
+    }
+    // The claim stays until the publication below finds the path empty: a file put back there meanwhile is named again.
+    await session.publishGenerated(false);
+  });
+  session.emit('changed', { revision: session.revision, changedDocs: [], changedFiles: [path], label: 'Restore generated file', source: 'user' } satisfies SessionEvent);
+}
+
+/**
+ * Run `write`, which creates, renames or deletes project code files at `paths` from the code workspace (#1873), and
+ * then bring the generated files up to date with what it left: a server hook of the project's own takes the generated
+ * one's place, and route files of its own take a page's route module's (see publishGeneratedNow). Called in the
+ * project's turn (whileOwner), so nothing else the app does comes between the change and the files that follow from
+ * it, and the preview takes both as one update. Nothing follows a change `landed` says did not land. Null when the
+ * generated files are up to date, or why they are not (or why the change was not made at all: a save unfinished).
+ */
+export async function codeFilesChangedLocked(session: WritesHost, paths: string[], write: () => Promise<void>, landed: () => boolean): Promise<string | null> {
+  // A save that did not finish holds the generated files as they are until the project is reopened (see persist).
+  if (session.unsettled) return 'The project’s last save did not finish, so a file that changes what SiteOrigin Builder generates can’t be changed until the project is reopened.';
+  let changedFiles: string[] = [];
+  let failed: string | null = null;
+  await session.publishing(async () => {
+    await write();
+    // A change refused (a name taken, a file changed meanwhile) left the files as they were: nothing follows from it.
+    if (!landed()) return;
+    for (const p of paths) session.landing?.add(p);
+    try {
+      changedFiles = await session.publishInstalled();
+    } catch (e) {
+      failed = `The generated files could not be brought up to date: ${(e as Error).message} Reopen the project to try again.`;
+    }
+  });
+  if (landed()) session.emit('changed', { revision: session.revision, changedDocs: [], changedFiles: [...new Set([...paths, ...changedFiles])], label: 'Change code files', source: 'user' } satisfies SessionEvent);
+  return failed;
+}
+
+export async function saveLocalState(session: WritesHost) {
+  await session.writeRevision(session.revision);
+}
+
+export async function writeRevision(session: WritesHost, revision: number) {
+  await atomicWrite(session.local('state.json'), toJson({ revision }));
+}
