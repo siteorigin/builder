@@ -74,7 +74,7 @@ window.mountForm = (props) => {
 
 /** The submission hold exactly as the instrumented layout installs it, before the page's own code runs. */
 function holdFrom(layout: string): string {
-  const hold = /\tif \(typeof window !== 'undefined' && !window\.__siteoriginLiveViewer && !window\.__siteoriginBridge[\s\S]*?\n\t\}/.exec(layout)?.[0];
+  const hold = /\tif \(typeof window !== 'undefined' && !standalone && !window\.__siteoriginLiveViewer && !window\.__siteoriginBridge[\s\S]*?\n\t\}/.exec(layout)?.[0];
   if (!hold) throw new Error('The instrumented layout holds no submissions');
   return hold;
 }

@@ -114,7 +114,11 @@ export function runViewMenuAction(action: ViewMenuAction, target: string): boole
       } else openAiFromViewMenu();
       return true;
     case 'open-in-browser':
-      if (canvasCovered(activeWorkspace(s)) || !canOpenInBrowser(s)) return false;
+      if (canvasCovered(activeWorkspace(s))) return false;
+      if (!canOpenInBrowser(s)) {
+        toast('A component on its own has no address in a browser. Preview a page to open it.', 'info');
+        return false;
+      }
       openPreviewInBrowser();
       return true;
     case 'edit':
