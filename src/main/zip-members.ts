@@ -171,23 +171,23 @@ async function findDirectories(source: ZipSource): Promise<Directory[]> {
  * directory be read over and over.
  */
 async function indexArchive(source: ZipSource, signal?: AbortSignal): ReturnType<typeof readIndex> {
-  const candidates = (await findDirectories(source)).slice(0, 4);
-  let empty: Awaited<ReturnType<typeof readIndex>> | null = null;
+  const candidates = await findDirectories(source);
+  // One that lists nothing needs no reading, so only those that list something count against the few tried.
+  const listing = candidates.filter((dir) => dir.count > 0).slice(0, 4);
+  const empty = candidates.find((dir) => dir.count === 0 && !dir.split);
   let first: unknown = null;
-  for (const dir of candidates) {
+  for (const dir of listing) {
     try {
       if (dir.split) throw new ZipError(SPLIT);
-      const index = await readIndex(source, dir, signal);
-      if (index.members.length) return index;
-      empty ??= index;
+      return await readIndex(source, dir, signal);
     } catch (e) {
       // A failed read of the file, or a call to stop, is not a candidate that failed to fit.
       if (!(e instanceof ZipError)) throw e;
       first ??= e;
     }
   }
-  if (empty) return empty;
-  throw first;
+  if (empty) return readIndex(source, empty, signal);
+  throw first ?? new ZipError(candidates.some((dir) => dir.split) ? SPLIT : DAMAGED);
 }
 
 /** The directory a ZIP64 locator (at `locatorAt`) points to, or null when it points at nothing that fits. */
@@ -414,46 +414,63 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
       const body = inflate ?? raw;
       let bytes = 0;
       let crc = 0;
+      // Every stage's errors are heard for as long as it lives: zlib can report damage after it has ended its output.
+      let failure: Error | null = null;
+      const heard = (err: Error) => void (failure ??= err);
+      raw.on('error', heard);
+      inflate?.on('error', heard);
+      let started = false;
+      // Nothing is read until the consumer first asks, so a stream opened and never read costs nothing.
+      const start = () => {
+        if (started) return;
+        started = true;
+        body.on('data', (chunk: Buffer) => {
+          if (out.destroyed) return;
+          bytes += chunk.length;
+          if (bytes > member.size) return fail(damagedMember(member.path));
+          crc = crc32(chunk, crc);
+          if (!out.push(chunk)) body.pause();
+        });
+        // The member ends only once the stage it reads from has closed, cleanly, having taken exactly the member's
+        // stored bytes, and what came out is what the index gives.
+        body.once('close', () => {
+          if (out.destroyed) return;
+          if (failure) return fail(failure);
+          if (!body.readableEnded || (inflate && inflate.bytesWritten !== member.compressedSize)) return fail(damagedMember(member.path));
+          if (bytes !== member.size || crc >>> 0 !== member.crc) return fail(damagedMember(member.path));
+          out.push(null);
+        });
+        if (inflate) pipeline(raw, inflate, (err) => err && heard(err));
+      };
       // The member's stream owns the streams that read it: destroying it (a consumer done early, a signal, the archive
       // closing) destroys them at once, rather than once the next piece arrives.
       const out = new Readable({
         highWaterMark: CHUNK,
-        read: () => void body.resume(),
+        read: () => {
+          start();
+          body.resume();
+        },
         destroy(err, done) {
           raw.destroy();
           inflate?.destroy();
           done(err);
         }
       });
+      // A stream nobody listens to (opened, then left, then called off or closed with the archive) has nobody to tell.
+      // Its consumer, if it has one, still hears every error.
+      out.on('error', () => {});
       const fail = (err: Error) => {
         const code = (err as NodeJS.ErrnoException).code ?? '';
         out.destroy(/^Z_/.test(code) ? damagedMember(member.path) : err);
       };
-      body.on('data', (chunk: Buffer) => {
-        if (out.destroyed) return;
-        bytes += chunk.length;
-        if (bytes > member.size) return fail(damagedMember(member.path));
-        crc = crc32(chunk, crc);
-        if (!out.push(chunk)) body.pause();
-      });
-      body.pause();
-      // Every stage's errors are heard for as long as it lives: zlib can report damage after it has ended its output.
-      let failure: Error | null = null;
-      const heard = (err: Error) => void (failure ??= err);
-      raw.on('error', heard);
-      inflate?.on('error', heard);
-      if (inflate) pipeline(raw, inflate, (err) => err && heard(err));
-      // The member ends only once the stage it reads from has closed, cleanly, and what came out is what the index gives.
-      body.once('close', () => {
-        if (out.destroyed) return;
-        if (failure) return fail(failure);
-        if (!body.readableEnded || bytes !== member.size || crc >>> 0 !== member.crc) return fail(damagedMember(member.path));
-        out.push(null);
-      });
       if (signal) addAbortSignal(signal, out);
+      // The member's stream is the archive's until it and the read under it have both closed: a read in flight settles
+      // before `raw` closes, and `out` can outlive `raw` while the inflater still holds its output.
       reading.set(out, raw);
-      // The archive's read for this member is over only once `raw` closes, after any read it has in flight.
-      raw.once('close', () => reading.delete(out));
+      let open = 2;
+      const closedOne = () => void (--open === 0 && reading.delete(out));
+      out.once('close', closedOne);
+      raw.once('close', closedOne);
       return out;
     },
     async readBuffer(member, { maxBytes, signal }) {
@@ -468,8 +485,6 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
       closed ??= (async () => {
         const open = [...reading];
         for (const [out] of open) {
-          // A stream nobody is reading has nobody to tell, so its error is heard here too.
-          out.once('error', () => {});
           out.destroy(new ZipError('That ZIP file has been closed.'));
         }
         // Each read in flight finishes before its stream closes, so the source is closed only once nothing reads it.

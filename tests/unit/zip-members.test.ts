@@ -509,10 +509,14 @@ describe('ZIP64', () => {
     locator.writeUInt32LE(1, 16);
     const end = Buffer.alloc(22);
     end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(0xffff, 8);
     end.writeUInt16LE(0xffff, 10);
     end.writeUInt32LE(SENTINEL32, 12);
     end.writeUInt32LE(SENTINEL32, 16);
-    for (const comment of [empty, Buffer.concat([empty, record, locator, end])]) {
+    // In the second, the empty archive's own comment runs over the ZIP64 decoy to the end, so both fit as end records.
+    const emptyBefore = Buffer.from(empty);
+    emptyBefore.writeUInt16LE(56 + 20 + 22, 20);
+    for (const comment of [empty, Buffer.concat([emptyBefore, record, locator, end])]) {
       const archive = await open([{ name: 'real.txt', data: 'real' }], { comment });
       try {
         expect(archive.members.map((m) => m.path)).toEqual(['real.txt']);
@@ -623,6 +627,20 @@ describe('damage and refusals', () => {
       } finally {
         await archive.close();
       }
+    }
+  });
+
+  it('names a deflated member with bytes left over after its compressed data as damaged', async () => {
+    const data = Buffer.from(longText);
+    const body = Buffer.concat([deflateRawSync(data), Buffer.from('left over')]);
+    const l = layout([{ name: 'extra.sql', data, deflate: true, csize: body.length }]);
+    const member = l.pieces[0];
+    const withRest: Layout = { size: l.size, pieces: [{ at: member.at, bytes: Buffer.concat([member.bytes.subarray(0, member.bytes.length - deflateRawSync(data).length), body]) }, ...l.pieces.slice(1)] };
+    const archive = await readZipArchive(virtual(withRest).source);
+    try {
+      expect(await refusal(archive.readBuffer(archive.members[0], { maxBytes: 1024 ** 2 }))).toMatch(/"extra\.sql" in that ZIP file is damaged/);
+    } finally {
+      await archive.close();
     }
   });
 
@@ -766,11 +784,25 @@ describe('damage and refusals', () => {
     expect(state.closes).toBe(1);
   });
 
-  it('closes with a stream nobody has read, without an unheard error', async () => {
-    const archive = await open([{ name: 'a.txt', data: 'alpha' }]);
-    const stream = archive.open(archive.members[0]);
+  it('reads nothing for a stream nobody has read, and closes it with the archive without an unheard error', async () => {
+    for (const deflate of [false, true]) {
+      const { source, state } = virtual(layout([{ name: 'a.sql', data: longText, deflate }]));
+      const archive = await readZipArchive(source);
+      const indexed = state.reads.length;
+      const stream = archive.open(archive.members[0]);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(state.reads.length).toBe(indexed);
+      await archive.close();
+      expect(stream.destroyed).toBe(true);
+      expect(state.closes).toBe(1);
+    }
+    // Nor does one that fails, or is called off, before anyone listens.
+    const archive = await open([{ name: 'bad.txt', data: 'hello', crc: 1 }]);
+    const controller = new AbortController();
+    const unheard = archive.open(archive.members[0], { signal: controller.signal });
+    controller.abort();
+    await new Promise((r) => unheard.once('close', r));
     await archive.close();
-    expect(stream.destroyed).toBe(true);
   });
 
   it('stops reading at once when a stream is called off while decompressing gives nothing yet', async () => {
