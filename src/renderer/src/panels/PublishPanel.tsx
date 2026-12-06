@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref } from 'react';
 import { formTestLine } from '../lib/form-tests';
 import { CircleAlert, CircleCheck, Copy, ExternalLink, GitBranch, Info, LoaderCircle, QrCode as QrCodeIcon, TriangleAlert } from 'lucide-react';
-import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingFormPage, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
+import { appRestartPending, connectedAccount, targetAccountName, hostingKindNoun, HOSTING_SUMMARIES, RECOMMENDED_STATIC_HOST, HOSTING_KIND_MODES, HOSTING_PROVIDER_KINDS, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, HOSTING_PUBLISH_MODES, hostingCan, hostingCanPreview, hostWithAccount, type HostingBinding, type HostingBindingResult, type HostingBindings, type HostingConnection, type HostingFormPage, type HostingLiveDeployment, type HostingProgress, type HostingProviderId, type HostingPublishIntent, type HostingPublishMode, type HostingPublishRequest, type HostingReceipt, type HostingSetBindingOptions, type HostingTarget, type WebServerBackup } from '@shared/hosting';
 import { DEPLOY_TARGET_DETAILS, DEPLOY_TARGET_LABELS, pickedDeployTarget, type ServerCode } from '@shared/deploy-target';
 import type { ExportNote } from '@shared/api';
 import { handoverPublication } from '@shared/handover-note';
@@ -38,6 +38,8 @@ import { PasswordHostGuides } from '../components/PasswordHostGuides';
 import type { PasswordHost } from '@shared/site-visibility';
 import { PublishEnvSection, keptText, type HostingEnvState } from './PublishEnv';
 import { PublishVisitorAccess } from './PublishVisitorAccess';
+import { PublishPreview } from './PublishPreview';
+import { passwordProtected } from '@shared/site-visibility';
 import { PublishDomainsSection, type PublishDomainsProps } from './PublishDomains';
 import { PublishRollback } from './PublishRollback';
 
@@ -175,6 +177,8 @@ export interface PublishPress {
   replaceLive?: string;
   force?: boolean;
   replaceSite?: true;
+  /** A preview, or a preview published live (#3882). */
+  intent?: HostingPublishIntent;
 }
 
 /** A site chosen that serves a deployment this project did not put there, waiting on the author (#2656). */
@@ -251,6 +255,10 @@ export interface HostingState {
   rollback(deployId: string, expectedLive: string | null): Promise<void>;
   /** Put the last outcome away: the author kept the live site as it is. */
   dismiss(): void;
+  /** Discard the target's preview with `deployId` (#3882): removed at the host, then no longer kept. */
+  discardPreview(deployId: string): Promise<void>;
+  /** A preview is being discarded: nothing is published meanwhile. */
+  discarding: boolean;
   /** The target of the way the website goes out, when a publish found its host no longer has it (#3073): Publish waits. */
   gone: GoneTarget | null;
   settleGone(report: string, deleted: boolean, bindingId: string): void;
@@ -300,6 +308,8 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   const [, regone] = useState(0);
   const [pendingTarget, setPendingTarget] = useState<PendingTarget | null>(null);
   const [checking, setChecking] = useState(false);
+  // A preview being discarded (#3882).
+  const [discarding, setDiscarding] = useState(false);
   // The targets have been read for this opening: until then, what a kept outcome was said of is not checked against them.
   const [targetsRead, setTargetsRead] = useState(false);
   const holds = useRef(0);
@@ -410,7 +420,8 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     const said = ended?.outcome;
     if (!said) return;
     // The receipt kept with the target, or a target that changed meanwhile, read again: what the next publish goes to.
-    if (said.kind === 'live' || (said.kind === 'failed' && said.code === 'not-bound')) void refresh();
+    // A preview (#3882) is kept with the target too.
+    if (said.kind === 'live' || said.kind === 'preview' || (said.kind === 'failed' && (said.code === 'not-bound' || said.code === 'not-found'))) void refresh();
   }, [ended, refresh]);
 
   const setTarget = useCallback(
@@ -490,15 +501,15 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
   }, []);
 
   const publish = useCallback(
-    async ({ published, ready, replaceLive, force, replaceSite, hostProtected }: Parameters<HostingState['publish']>[0]) => {
+    async ({ published, ready, replaceLive, force, replaceSite, hostProtected, intent }: Parameters<HostingState['publish']>[0]) => {
       const at = live.current;
       // Only this project's publish holds it: one still being checked for a project closed since is let go as this starts.
-      if (busy || holds.current || !at || !binding || !publishable) return;
+      if (busy || holds.current || !at || !binding || !publishable || discarding) return;
       // Named with the account it publishes with (#2653): “Publishing to client-site on Cloudflare (Client Co)”.
       const accountName = targetAccountName(bound, binding);
-      await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(hostProtected ? { hostProtected: true } : {}), alive: () => mounted.current && live.current === at });
+      await startHostingRun({ source: 'dialog', opening: at, mode, host: hostWithAccount(binding.provider, accountName), target: async () => ({ ...binding, ...(accountName ? { accountName } : {}) }), ready: async (stopped) => (await ready(stopped)) ?? false, published, ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(hostProtected ? { hostProtected: true } : {}), ...(intent ? { intent } : {}), alive: () => mounted.current && live.current === at });
     },
-    [binding, bound, mode, publishable, busy]
+    [binding, bound, mode, publishable, busy, discarding]
   );
 
   // Restart app and check again (#3340): a run of its own in the publish's place, named and called off as a publish is.
@@ -565,6 +576,34 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     setOutcome((o) => (o && (o.kind === 'replace' || o.kind === 'checked' || o.kind === 'trust' || o.kind === 'existing-site' || (o.kind === 'failed' && o.code === 'outcome-unknown')) && o.bindingId && o.bindingId !== binding?.id ? null : o));
   }, [binding?.id, targetsRead]);
 
+  // Discard preview (#3882): only the preview the card showed, for the target it showed it on. The target is read again
+  // whatever came of it, as it may have been discarded meanwhile.
+  const discardPreview = useCallback(
+    async (deployId: string) => {
+      const at = live.current;
+      const id = binding?.id;
+      if (!at || !id || busy || hostingRunBusy() || discarding) return;
+      setDiscarding(true);
+      const release = hold();
+      try {
+        const r = await api.project.hostingDiscardPreview({ bindingId: id, deployId });
+        if (live.current !== at) return;
+        if (r.ok) {
+          if (r.binding?.mode === 'static' && r.binding.id === id) setBindings((now) => ({ ...now, static: r.binding }));
+          setOutcome((o) => (o?.kind === 'preview' ? null : o));
+          forgetHostingOutcome();
+        } else setOutcome({ kind: 'failed', code: r.code, message: r.message, warnings: [], bindingId: id, mode, report: nextReport() });
+        void refresh();
+      } catch (e) {
+        if (live.current === at) setOutcome({ kind: 'failed', code: 'failed', message: 'The preview could not be discarded. Try again.', warnings: [], details: (e as Error).message, bindingId: id, mode, report: nextReport() });
+      } finally {
+        release();
+        if (live.current === at) setDiscarding(false);
+      }
+    },
+    [binding?.id, busy, discarding, hold, mode, refresh]
+  );
+
   // Each Trust this server and publish, by number: one the author called off (Don't publish, another outcome) publishes nothing.
   const trustAttempt = useRef(0);
   const dismiss = useCallback(() => {
@@ -615,7 +654,7 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
     }
   }, [binding?.id, hold, outcome, refresh]);
 
-  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, restartApp, rollback, dismiss, trustServer, gone, settleGone };
+  return { connections, binding, bindings, publishable, problem, busy, host: run?.host ?? '', progress: run?.progress ?? null, stopping: !!run?.stopping, finalizing: !!run?.finalizing, outcome, publish, cancel: cancelHostingRun, keep, refresh, setTarget, held, hold, refused, setRefused, pendingTarget, confirmTarget, checking, checkLive, restartApp, rollback, dismiss, trustServer, gone, settleGone, discardPreview, discarding };
 }
 
 /** Where the files a publish to a web server replaced were backed up (#2659), with a way to show them. */
@@ -661,6 +700,9 @@ function RestartAppButton({ describedBy, disabled, primary = true, onRestart }: 
     </button>
   );
 }
+
+/** What a preview published says (#3882). */
+export const previewTitle = (host: string) => `Preview published on ${host}. The live site is unchanged.`;
 
 export const liveTitle = (live: { host: string; unverified?: string; rolledBack?: true }) =>
   live.rolledBack ? (live.unverified ? `Rolled back on ${live.host}, but a check found a problem.` : `Rolled back on ${live.host}: it serves the earlier deployment again.`) : live.unverified ? `Published to ${live.host}, but a check found a problem.` : `Your website is live on ${live.host}.`;
@@ -818,7 +860,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const { mode } = choice;
   // A publish that went live is said while its way of publishing is chosen, and the target it went to still is: the
   // other way's target, or one chosen in its place, is another site.
-  const outcome = hosting.outcome?.kind === 'live' && (hosting.outcome.mode !== mode || hosting.outcome.bindingId !== binding?.id) ? null : hosting.outcome;
+  const outcome = (hosting.outcome?.kind === 'live' || hosting.outcome?.kind === 'preview') && (hosting.outcome.mode !== mode || hosting.outcome.bindingId !== binding?.id) ? null : hosting.outcome;
   // The other way of publishing's target, when this way has none yet: named, so the author knows it is kept.
   const otherMode: HostingPublishMode = mode === 'full' ? 'static' : 'full';
   const other = binding ? null : hosting.bindings[otherMode];
@@ -857,13 +899,17 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
   const [revealDomain, setRevealDomain] = useState<(() => void) | null>(null);
   const onRevealDomain = useCallback((reveal: (() => void) | null) => setRevealDomain(() => reveal), []);
   const hostTarget = useStore((s) => s.snapshot?.publishStatus?.hostTarget);
+  // Password protected makes no preview (#3882).
+  const siteSettings = useStore((s) => s.snapshot?.state.site);
   // Publish steps aside while it publishes (the card shows how far it is): focus it held goes to Cancel publish.
   useLayoutEffect(() => {
     if (hosting.busy && document.activeElement === document.body) document.querySelector<HTMLElement>('.modal .export-cancel')?.focus();
   }, [hosting.busy]);
   const tone = !outcome
     ? ''
-    : outcome.kind === 'live'
+    : outcome.kind === 'preview'
+      ? 'shared'
+      : outcome.kind === 'live'
       ? outcome.unverified
         ? 'site'
         : 'shared'
@@ -1065,7 +1111,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
     <div className="publish-panel">
       {/* Always mounted, so what a publish came to is announced when it is said: the result below holds its details. */}
       <div className="sr-only" role="status" data-testid="publish-announce">
-        {outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? liveTitle(outcome) : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
+        {outcome?.kind === 'preview' ? previewTitle(outcome.host) : outcome?.kind === 'live' && outcome.upToDate && !outcome.unverified ? `The live site on ${outcome.host} is already up to date.` : outcome?.kind === 'live' && !outcome.unverified ? liveTitle(outcome) : outcome?.kind === 'cancelled' || outcome?.kind === 'replace' || outcome?.kind === 'trust' || outcome?.kind === 'existing-site' ? outcome.message : outcome?.kind === 'checked' && outcome.status !== 'other' ? outcome.message : ''}
       </div>
       {/* And what needs the author: a failure, or a decision to make, said at once. */}
       <div className="sr-only" role="alert" data-testid="publish-alert">
@@ -1080,7 +1126,9 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
           data-testid="publish-outcome"
           data-outcome={outcome.kind === 'failed' ? outcome.code : outcome.kind === 'live' && outcome.unverified ? 'smoke-failed' : outcome.kind === 'live' && outcome.upToDate ? 'up-to-date' : outcome.kind === 'checked' ? `checked-${outcome.status}` : outcome.kind}
         >
-          {outcome.kind === 'live' ? (
+          {outcome.kind === 'preview' ? (
+            <CircleCheck />
+          ) : outcome.kind === 'live' ? (
             outcome.unverified ? (
               <TriangleAlert />
             ) : (
@@ -1098,7 +1146,27 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
             <CircleAlert />
           )}
           <div className="export-note-body">
-            {outcome.kind === 'live' && outcome.upToDate ? (
+            {outcome.kind === 'preview' ? (
+              <>
+                <strong className="publish-receipt-title" data-testid="publish-preview-done">
+                  {previewTitle(outcome.host)}
+                </strong>
+                {!outcome.previewSaved && (
+                  <span className="export-note-line warn" data-testid="publish-preview-unsaved">
+                    <TriangleAlert aria-hidden />
+                    <span>
+                      The preview is at <bdi dir="ltr">{outcome.preview.url}</bdi>, but the project couldn’t keep it, so it can’t be published live from here. Publish a new preview.
+                    </span>
+                  </span>
+                )}
+                {outcome.laterEdits && (
+                  <span className="export-note-line warn" data-testid="publish-later-edits">
+                    <TriangleAlert aria-hidden />
+                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in the preview. Publish a new preview to include them.
+                  </span>
+                )}
+              </>
+            ) : outcome.kind === 'live' && outcome.upToDate ? (
               <>
                 <LiveReceipt receipt={outcome.receipt} primary={!!outcome.unverified && !outcome.laterEdits} title={outcome.unverified ? liveTitle(outcome) : `The live site on ${outcome.host} is already up to date.`} line={binding?.id === outcome.bindingId ? undefined : `${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)}`}>
                   {outcome.unverified && (
@@ -1166,7 +1234,7 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
               <>
                 <strong id={`${targetId}-replace`}>{outcome.message}</strong>
                 <span className="publish-receipt-actions">
-                  <button type="button" className="btn btn-primary" aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')} aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined} onClick={() => !(locked || unavailable || !hosting.publishable || unconfirmed) && onPublish({ replaceLive: outcome.live.deployId })}>
+                  <button type="button" className="btn btn-primary" aria-describedby={[`${targetId}-replace`, ...(unconfirmed ? [`${targetId}-password`] : [])].join(' ')} aria-disabled={locked || unavailable || !hosting.publishable || unconfirmed || undefined} onClick={() => !(locked || unavailable || !hosting.publishable || unconfirmed) && onPublish({ replaceLive: outcome.live.deployId, ...(outcome.intent ? { intent: outcome.intent } : {}) })}>
                     Replace live site
                   </button>
                   <button type="button" className="btn" onClick={() => (hosting.dismiss(), backToDestination())}>
@@ -1336,6 +1404,19 @@ export function PublishPanel({ hosting, env, envDisabled, domains, choice, unava
                 </span>
               </label>
             </div>
+          )}
+          {/* A preview first (#3882): a static site's, at a host that makes them. */}
+          {!(changing && boundReady) && hostingCanPreview(bound?.capabilities, binding.kind, mode) && (
+            <PublishPreview
+              binding={binding}
+              host={label}
+              disabled={publishOff || hosting.busy || hosting.checking || !!pendingTarget}
+              protectedSite={!!siteSettings && passwordProtected(siteSettings)}
+              discarding={hosting.discarding}
+              onPreview={() => onPublish({ intent: { kind: 'preview' } })}
+              onPromote={(deployId) => onPublish({ intent: { kind: 'promote', deployId } })}
+              onDiscard={(deployId) => void hosting.discardPreview(deployId)}
+            />
           )}
           <PublishVisitorAccess key={binding.id} binding={binding} disabled={locked || hosting.busy} published={live?.bindingId === binding.id ? `${live.receipt.deployId} ${live.receipt.publishedAt} ${live.unverified ?? ''}` : undefined} />
           {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}

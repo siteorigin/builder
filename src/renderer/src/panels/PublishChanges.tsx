@@ -23,7 +23,8 @@ import '../components/PasswordHostGuides.css';
 import { formTestLine } from '../lib/form-tests';
 
 /** The publish under way for the shown project, or the last one's outcome, whoever started it. */
-const shownRun = (s: Pick<State, 'hostingRun' | 'snapshot'>): HostingRunView | null => (s.hostingRun && s.hostingRun.opening === s.snapshot?.workspaceKey ? s.hostingRun : null);
+// A preview's result (#3882) is the Publish dialog's alone: the toolbar speaks of the live site.
+const shownRun = (s: Pick<State, 'hostingRun' | 'snapshot'>): HostingRunView | null => (s.hostingRun && s.hostingRun.opening === s.snapshot?.workspaceKey && !(s.hostingRun.preview && !s.hostingRun.busy) ? s.hostingRun : null);
 
 /**
  * What the popover shows, if it shows: a publish under way or what it came to, or, asked for from the state or from

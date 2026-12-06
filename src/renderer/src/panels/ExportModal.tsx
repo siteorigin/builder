@@ -1382,7 +1382,7 @@ export function ExportModal() {
     domainRemovingRef.current = removing;
     setDomainRemoving(removing);
   }, []);
-  const publishNow = ({ replaceLive, force, replaceSite }: PublishPress = {}, resume?: PublishResume, confirmed?: { key: string; url: string }) => {
+  const publishNow = ({ replaceLive, force, replaceSite, intent }: PublishPress = {}, resume?: PublishResume, confirmed?: { key: string; url: string }) => {
     if (resume && resume.key !== publicAddress.key) return;
     // A domain made the Public URL from Your own domain (#2645): for the target it was confirmed for, and no other.
     if (confirmed && confirmed.key !== publicAddress.key) return;
@@ -1400,7 +1400,8 @@ export function ExportModal() {
     const urlAsked = publicAddress.asked(resume?.without ?? null);
     // The author has just confirmed that address as the Public URL: it is what they saw, whatever the host names first.
     if (confirmed) urlAsked.seen = confirmed.url;
-    const how: PublishPress = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}) };
+    // A preview, or a preview published live (#3882), is that again when it resumes, as each of these is.
+    const how: PublishPress = resume ? lastPress.current : { ...(replaceLive ? { replaceLive } : {}), ...(force ? { force: true } : {}), ...(replaceSite ? { replaceSite } : {}), ...(intent ? { intent } : {}) };
     lastPress.current = how;
     void hosting.publish({
       ...(hostPassword ? { hostProtected: true } : {}),

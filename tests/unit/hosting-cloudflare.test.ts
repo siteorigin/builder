@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3';
 import { bytesToHex } from '@noble/hashes/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflareAdapter, DEPLOY_WAIT_MS } from '../../src/main/hosting/cloudflare';
+import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflareAdapter, DEPLOY_WAIT_MS, PAGES_PREVIEW_BRANCH } from '../../src/main/hosting/cloudflare';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest } from '../../src/main/hosting/provider';
 import { publicHttpsUrl } from '../../src/main/hosting/binding';
@@ -341,7 +341,7 @@ describe('Cloudflare Pages projects', () => {
   it('takes a static site in a Pages project alone, and a full site with its variables in a Worker alone', async () => {
     const { cf, adapter } = setup();
     // Direct Upload sends no Functions: a Pages project takes a static site, and has no variables to set.
-    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true }, worker: { modes: ['full'], env: true, domains: true } } });
+    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false, domains: true, rollback: true, previews: true }, worker: { modes: ['full'], env: true, domains: true } } });
     expect(typeof adapter.deployServer).toBe('function');
     expect(typeof adapter.listEnv).toBe('function');
     expect(typeof adapter.setEnv).toBe('function');
@@ -1113,5 +1113,59 @@ describe('the tokens in what Cloudflare says', () => {
     expect(e.message).toContain('Cloudflare said: Bad payload for [secret] and [secret] and [secret]');
     expect(e.serialized).not.toContain(TOKEN);
     for (const jwt of cf.jwts) expect(e.serialized).not.toContain(jwt);
+  });
+});
+
+describe('a Cloudflare Pages preview (#3882)', () => {
+  const target = { accountId: ACCOUNT, kind: 'pages' as const, siteId: 'bookshop' };
+
+  it('goes up on a branch of its own, at its own address, and leaves what the live site serves as it was', async () => {
+    const { cf, adapter } = setup();
+    const live = await deploy(adapter, website()).run;
+    const made = await deploy(adapter, website(), { preview: true }).run;
+    expect(made.deployId).not.toBe(live.deployId);
+    expect(made.url).toBe(`https://${made.deployId.slice(0, 8)}.preview.pages.dev/`);
+    expect(cf.deployments.map((d) => d.branch)).toEqual([undefined, PAGES_PREVIEW_BRANCH]);
+    expect(await adapter.liveDeployment(TOKEN, target)).toMatchObject({ deployId: live.deployId, url: live.url });
+  });
+
+  it('says a preview Cloudflare put up as the live site is live, never a preview', async () => {
+    const { cf, adapter } = setup();
+    // Cloudflare's production branch, as it read the branch the preview went up on.
+    cf.previewEnvironment = 'production';
+    const e = await deploy(adapter, website(), { preview: true }).run.then(
+      () => null,
+      (err: unknown) => err as HostingError
+    );
+    expect(e).toBeInstanceOf(HostingError);
+    expect(e!.code).toBe('failed');
+    expect(e!.live).toBe(true);
+  });
+
+  it('is never made with a password check, which is the live site’s', async () => {
+    const { cf, adapter } = setup();
+    expect((await failure(deploy(adapter, website(), { preview: true, passwordGate: true }).run)).code).toBe('unsupported-target');
+    expect(cf.requests.filter(isCreate)).toHaveLength(0);
+  });
+
+  it('is removed by its ID, once, and the live site’s deployment never is', async () => {
+    const { cf, adapter } = setup();
+    const live = await deploy(adapter, website()).run;
+    const made = await deploy(adapter, website(), { preview: true }).run;
+    await adapter.discardPreview!(TOKEN, target, made.deployId);
+    const deletes = cf.requests.filter((r) => r.method === 'DELETE');
+    expect(deletes.map((r) => r.path)).toEqual([`/accounts/${ACCOUNT}/pages/projects/bookshop/deployments/${made.deployId}?force=true`]);
+    expect(cf.deployments.map((d) => d.id)).toEqual([live.deployId]);
+    // Gone already: done.
+    await adapter.discardPreview!(TOKEN, target, made.deployId);
+    expect(cf.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
+    expect((await failure(adapter.discardPreview!(TOKEN, target, live.deployId))).code).toBe('failed');
+    expect(cf.deployments.map((d) => d.id)).toEqual([live.deployId]);
+  });
+
+  it('says it can make previews of a Pages project, and not of a Worker', () => {
+    const { adapter } = setup();
+    expect(adapter.capabilities.targets.pages?.previews).toBe(true);
+    expect(adapter.capabilities.targets.worker?.previews).toBeUndefined();
   });
 });

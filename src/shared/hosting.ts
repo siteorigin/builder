@@ -1207,23 +1207,27 @@ export type HostingPublishResult =
       formPage?: HostingFormPage | null;
     }
   | (HostingFailure & { warnings: string[]; details?: string; backup?: WebServerBackup })
-  /**
-   * A preview published (#3882): the host has it at its own address, and the live site is as it was. `previewSaved`:
-   * false when the project could not keep it, so it can't be published live or discarded from here.
-   */
-  | {
-      ok: true;
-      preview: HostingPreview;
-      previewSaved: boolean;
-      warnings: string[];
-      notes: ExportNote[];
-      browserCheck?: ExportBrowserCheck;
-      laterEdits?: true;
-    }
   /** The target serves a deployment this project did not put there: nothing was built or sent (#2656). */
   | (HostingLiveFailure & { warnings: string[] })
   /** A web server's identity needs the author's word, or its folder holds a website already (#2659): nothing was sent. */
   | ((WebServerTrustFailure | WebServerExistingSiteFailure) & { warnings: string[]; backup?: WebServerBackup });
+
+/**
+ * A preview published (#3882): the host has it at its own address, and the live site is as it was. `previewSaved`:
+ * false when the project could not keep it, so it can't be published live or discarded from here.
+ */
+export interface HostingPreviewPublished {
+  ok: true;
+  preview: HostingPreview;
+  previewSaved: boolean;
+  warnings: string[];
+  notes: ExportNote[];
+  browserCheck?: ExportBrowserCheck;
+  laterEdits?: true;
+}
+
+/** What a publish with an intent comes to (#3882): a preview's is a preview published, or the failures a publish has. */
+export type HostingPublishOutcome = HostingPublishResult | HostingPreviewPublished;
 
 /**
  * Restart the Node.js app a site with a server was last published to on a web server, and check it again (#3340): the

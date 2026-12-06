@@ -100,6 +100,8 @@ import {
   type DnsManager,
   type HostingFailure,
   type HostingProviderId,
+  type HostingPublishIntent,
+  type HostingPublishOutcome,
   type HostingPublishRequest,
   type HostingPublishResult,
   type HostingReceipt,
@@ -1979,10 +1981,14 @@ export class HostingPublishing {
    * stages are sent as `hosting:progress` events carrying it, and hostingCancel(id) calls it off until it is being
    * recorded.
    */
-  hostingPublish(request: unknown): Promise<HostingPublishResult> {
+  hostingPublish(request: HostingPublishRequest & { intent: HostingPublishIntent }): Promise<HostingPublishOutcome>;
+  hostingPublish(request: unknown): Promise<HostingPublishResult>;
+  hostingPublish(request: unknown): Promise<HostingPublishOutcome> {
     const logged: { log?: WebServerLog } = {};
     const publish = async () => {
       const r = await this.hostingPublishNow(request, logged);
+      // A preview goes to no web server (#3882).
+      if ('preview' in r) return r;
       // A receipt means the server has it, whatever its check there said.
       if (r.ok) logged.log?.note(`done: ${r.upToDate ? 'up to date, so nothing was sent' : 'published'}`);
       // An unknown outcome is always said in the app's own words, so they are never left out.
@@ -1994,7 +2000,7 @@ export class HostingPublishing {
   }
 
   /** `logged` gets the publish's log once it is known to go to a web server (#3334). */
-  private async hostingPublishNow(request: unknown, logged: { log?: WebServerLog }): Promise<HostingPublishResult> {
+  private async hostingPublishNow(request: unknown, logged: { log?: WebServerLog }): Promise<HostingPublishOutcome> {
     const fail = (code: HostingFailure['code'], message: string, extra: { warnings?: string[]; details?: string; backup?: WebServerBackup; permission?: HostingPermissionNeed } = {}): HostingPublishResult => ({
       ok: false,
       code,
@@ -2169,7 +2175,7 @@ export class HostingPublishing {
         },
         commit: () => undefined
       };
-      const outcome: { result?: HostingPublishResult } = {};
+      const outcome: { result?: HostingPublishOutcome } = {};
       let notSent: (() => Promise<void>) | null = null;
       const deploy: DeployHandoff = async ({ out, server: built, live, state, revision, notes, warn, browserCheck: checkedBuilt, checkPages, sent, netlifyForms }) => {
         let browserCheck = checkedBuilt;

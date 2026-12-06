@@ -256,7 +256,8 @@ useStore.subscribe((s) => {
  */
 export function carriedByRun(s: State, collectionId: string, entryId: string, entry: unknown): boolean {
   const r = s.hostingRun;
-  if (!r?.busy || runPin?.run !== r.id || r.opening !== s.snapshot?.workspaceKey) return false;
+  // A preview (#3882) puts nothing live.
+  if (!r?.busy || r.preview || runPin?.run !== r.id || r.opening !== s.snapshot?.workspaceKey) return false;
   const target = s.snapshot.publishStatus?.hostTarget;
   // To the binding the status speaks of, once the run has read its target (a second site at the same host is another).
   if (!target || r.bindingId !== target.bindingId) return false;

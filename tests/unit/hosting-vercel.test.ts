@@ -14,7 +14,7 @@ import { chmodSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createVercelAdapter, deployedPath, productionUrl, VERCEL_API, type VercelAdapterOptions } from '../../src/main/hosting/vercel';
+import { createVercelAdapter, deployedPath, PREVIEW_FIRST, productionUrl, VERCEL_API, type VercelAdapterOptions } from '../../src/main/hosting/vercel';
 import { HostingError, HostingUnreachable, type DeployFile, type DeployRequest, type EnvTarget, type ServerBuildArtifact, type ServerDeployRequest, type StagedServerBuild } from '../../src/main/hosting/provider';
 import { deployBuilt } from '../../src/main/hosting/publish';
 
@@ -43,6 +43,8 @@ interface FakeDeployment {
   readyState: string;
   polls: number;
   aliasAssigned: boolean;
+  /** Removed (#3882): Vercel finds it no more. */
+  deleted?: true;
 }
 
 /**
@@ -132,7 +134,9 @@ function fakeVercel() {
     name: d.name,
     url: `${d.name}-abc123-sam.vercel.app`,
     readyState: d.readyState,
-    target: 'production',
+    projectId: d.projectId,
+    // A preview (#3882) is made for no target.
+    target: (d.body.target as string | undefined) ?? null,
     aliasAssigned: d.aliasAssigned,
     alias: d.aliasAssigned ? (projects[d.teamId ?? '']!.find((p) => p.id === d.projectId)?.targets as { production?: { alias?: string[] } } | undefined)?.production?.alias ?? [`${d.name}.vercel.app`] : [],
     aliasError: net.finish === 'ALIAS_ERROR' && d.readyState === 'READY' ? { code: 'domain_not_verified', message: 'The domain books.example is not verified' } : null,
@@ -193,9 +197,19 @@ function fakeVercel() {
     if (req.method === 'GET' && one) {
       const d = deployments.get(decodeURIComponent(one[1]!));
       // A deployment is found only in its own scope.
-      if (!d || (scope || null) !== d.teamId) return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
+      if (!d || d.deleted || (scope || null) !== d.teamId) return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
       advance(d);
       return { status: 200, json: deploymentJson(d) };
+    }
+    // A deployment removed (#3882): never the one a project's live site serves, which Vercel refuses.
+    if (req.method === 'DELETE' && one) {
+      const d = deployments.get(decodeURIComponent(one[1]!));
+      if (!d || d.deleted || (scope || null) !== d.teamId) return { status: 404, json: { error: { code: 'not_found', message: 'Deployment not found' } } };
+      const live = (projects[scope] ?? []).find((x) => x.id === d.projectId) as { targets?: { production?: { id?: string } } } | undefined;
+      if (live?.targets?.production?.id === d.id) return { status: 400, json: { error: { code: 'bad_request', message: 'Cannot delete the current production deployment' } } };
+      // Kept as removed, so the next deployment never takes its ID.
+      d.deleted = true;
+      return { status: 200, json: { uid: d.id, state: 'DELETED' } };
     }
     const cancel = /^\/v12\/deployments\/([^/]+)\/cancel$/.exec(p);
     if (req.method === 'PATCH' && cancel) {
@@ -1057,7 +1071,7 @@ function serverRequest(artifact: ServerBuildArtifact, over: Partial<ServerDeploy
 
 describe('Vercel: a full site', () => {
   it('declares full sites and their variables for a project', () => {
-    expect(adapterFor(fakeVercel()).capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
+    expect(adapterFor(fakeVercel()).capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true, previews: true } } });
   });
 
   it('deploys the build as a prebuilt Build Output API folder, uploads what is missing, follows it to READY and returns the live address', async () => {
@@ -1514,5 +1528,77 @@ describe('Vercel: a full site’s build published end to end', () => {
     const secret = 'a-saved-secret-0123456789';
     const leaky = staged(`../fn.func/${secret}`);
     expect(await publish(fakeVercel(), leaky, [secret])).toMatchObject({ ok: false, code: 'secret', message: expect.not.stringContaining(secret) });
+  });
+});
+
+describe('Vercel: previews (#3882)', () => {
+  /** The project's live site, as Vercel names it once something is live there. */
+  const liveAt = (net: ReturnType<typeof fakeVercel>, id: string) => {
+    const project = net.projects.team_books![0]! as { targets: { production: Record<string, unknown> } };
+    project.targets.production.id = id;
+  };
+
+  it('makes a new deployment for no target, at its own address, and moves none of the project’s domains', async () => {
+    const net = fakeVercel();
+    liveAt(net, 'dpl_live');
+    const before = JSON.stringify(net.projects);
+    const made = await adapterFor(net).deployFiles(TOKEN, request(filesOf(SITE).files, { preview: true }));
+    expect(made).toEqual({ deployId: 'dpl_1', url: 'https://bookshop-abc123-sam.vercel.app/' });
+    const create = net.requests.find((r) => r.method === 'POST' && r.path === '/v13/deployments')!;
+    expect(create.json).not.toHaveProperty('target');
+    // A deployment of its own, never one Vercel already has (which discarding would take from another).
+    expect(create.query.get('forceNew')).toBe('1');
+    // Ready is enough: no domain is waited for, and nothing of the project changed.
+    expect(net.deployments.get('dpl_1')!.aliasAssigned).toBe(false);
+    expect(JSON.stringify(net.projects)).toBe(before);
+  });
+
+  it('makes no preview of a project with nothing live, which Vercel would make its live site', async () => {
+    const net = fakeVercel();
+    const e = await rejection(adapterFor(net).deployFiles(TOKEN, request(filesOf(SITE).files, { preview: true })));
+    expect(e.message).toBe(PREVIEW_FIRST);
+    expect(net.requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  it('says a preview Vercel made for the live site is live, never a preview', async () => {
+    const net = fakeVercel();
+    liveAt(net, 'dpl_live');
+    net.intercept = (req) => {
+      if (req.method === 'POST' && req.path === '/v13/deployments') (req.json as Record<string, unknown>).target = 'production';
+      return undefined;
+    };
+    const e = await rejection(adapterFor(net).deployFiles(TOKEN, request(filesOf(SITE).files, { preview: true })));
+    expect(e.code).toBe('failed');
+    expect(e.live).toBe(true);
+  });
+
+  it('removes a preview of the project, once, and never one made for the live site, another project’s, or what is live', async () => {
+    const net = fakeVercel();
+    liveAt(net, 'dpl_live');
+    const a = adapterFor(net);
+    await a.deployFiles(TOKEN, request(filesOf(SITE).files, { preview: true }));
+    const target = { accountId: 'team_books', kind: 'site' as const, siteId: 'prj_books' };
+    await a.discardPreview!(TOKEN, target, 'dpl_1');
+    expect(net.deployments.get('dpl_1')!.deleted).toBe(true);
+    expect(net.requests.filter((r) => r.method === 'DELETE').map((r) => `${r.path}?${r.query}`)).toEqual(['/v13/deployments/dpl_1?teamId=team_books']);
+    // Gone already: done.
+    await a.discardPreview!(TOKEN, target, 'dpl_1');
+    expect(net.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
+
+    // One made for the live site.
+    await a.deployFiles(TOKEN, request(filesOf(SITE).files));
+    expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_2'))).code).toBe('failed');
+    // Another project's.
+    await a.deployFiles(TOKEN, request(filesOf(SITE).files, { preview: true }));
+    expect((await rejection(a.discardPreview!(TOKEN, { ...target, siteId: 'prj_draft' }, 'dpl_3'))).code).toBe('failed');
+    // What the project serves, promoted at Vercel since.
+    liveAt(net, 'dpl_3');
+    expect((await rejection(a.discardPreview!(TOKEN, target, 'dpl_3'))).code).toBe('failed');
+    expect(net.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
+    expect([...net.deployments.values()].filter((d) => !d.deleted).map((d) => d.id)).toEqual(['dpl_2', 'dpl_3']);
+  });
+
+  it('says it can make previews of a project', () => {
+    expect(adapterFor(fakeVercel()).capabilities.targets.site?.previews).toBe(true);
   });
 });

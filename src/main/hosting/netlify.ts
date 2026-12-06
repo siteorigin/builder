@@ -1370,10 +1370,10 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       }
       if (preview) {
         // A draft Netlify published after all is the live site now, which nothing here may say it is not.
-        if (current.publishedAt) throw new HostingError('failed', PREVIEW_PUBLISHED, { live: true });
+        if (current.publishedAt) throw new Final('failed', PREVIEW_PUBLISHED, { live: true });
         if (!current.deployUrl) current = await poll();
-        if (current.publishedAt) throw new HostingError('failed', PREVIEW_PUBLISHED, { live: true });
-        if (!current.deployUrl) throw new HostingError('failed', 'Netlify made the preview, but did not say its address. Find it among the site’s deploys at Netlify.');
+        if (current.publishedAt) throw new Final('failed', PREVIEW_PUBLISHED, { live: true });
+        if (!current.deployUrl) throw new Final('failed', 'Netlify made the preview, but did not say its address. Find it among the site’s deploys at Netlify.');
         return outcome(current);
       }
       for (;;) {
@@ -1386,7 +1386,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         current = await poll();
       }
     } catch (e) {
-      if (e instanceof Final) throw new HostingError(e.code, e.message);
+      if (e instanceof Final) throw new HostingError(e.code, e.message, { live: e.live });
       // Confirmed live before it was stopped: kept, with the site's address asked for apart from the stopped run.
       if (confirmed(current)) return await outcome(current);
       // What stopped it first: the deadline, or the author.
