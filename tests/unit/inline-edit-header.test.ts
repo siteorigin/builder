@@ -78,10 +78,12 @@ const doubleClickLine = async (line: number) => {
 describe('a pick on the page', () => {
   // The browser tests' host stands in for Canvas, so this holds Canvas to what the host does.
   it('is selected without being scrolled to, wherever Canvas takes one from the page', () => {
+    // The page's picks come through the bridge's messages (canvas/useBridgeMessages); the hover box is Canvas's own.
+    const bridge = readFileSync(resolve('src/renderer/src/panels/canvas/useBridgeMessages.ts'), 'utf8');
     const canvas = readFileSync(resolve('src/renderer/src/panels/Canvas.tsx'), 'utf8');
-    const block = (from: string, to: string) => canvas.slice(canvas.indexOf(from), canvas.indexOf(to, canvas.indexOf(from)));
-    for (const [from, to] of [["case 'select': {", "case 'dblclick': {"], ["case 'dblclick': {", "case 'textCommit': {"], ["case 'contextmenu': {", "case 'download': {"], ['className="ov-box ov-hover"', 'onPointerEnter']]) {
-      const code = block(from, to);
+    const block = (source: string, from: string, to: string) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)));
+    for (const [source, from, to] of [[bridge, "case 'select': {", "case 'dblclick': {"], [bridge, "case 'dblclick': {", "case 'textCommit': {"], [bridge, "case 'contextmenu': {", "case 'download': {"], [canvas, 'className="ov-box ov-hover"', 'onPointerEnter']]) {
+      const code = block(source, from, to);
       expect(code, from).toContain('selectOnPage(');
       // Only clearing the selection is set directly.
       expect(code, from).not.toMatch(/setState\(\{ selection: (?!null)/);

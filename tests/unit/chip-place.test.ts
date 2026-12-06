@@ -36,16 +36,19 @@ describe("the selection chip", () => {
 
   it("is drawn above the page frame, never on it", () => {
     // The canvas parks it its own height and a gap above the frame's top edge: nothing of it reaches the page.
+    // The chip itself is drawn by canvas/SelectionChrome; Canvas places it and hands it the view.
+    const chrome = readFileSync("src/renderer/src/panels/canvas/SelectionChrome.tsx", "utf8");
     const canvas = readFileSync("src/renderer/src/panels/Canvas.tsx", "utf8");
-    expect(canvas).toMatch(/const top = -CHIP_H - 6;/);
+    expect(chrome).toMatch(/const top = -CHIP_H - 6;/);
+    expect(chrome).not.toMatch(/chipPlacement|placement === 'inside'/);
     expect(canvas).not.toMatch(/chipPlacement|placement === 'inside'/);
     // Both chips (selected, and text being typed) line up with the selection and may be as wide as the frame: a
     // collection layout's band has a row of its own, so nothing else shares the strip.
     expect(
-      canvas.match(/chipLeft\(box\.left, w, frameWidth, view\)/g),
+      chrome.match(/chipLeft\(box\.left, w, frameWidth, view\)/g),
     ).toHaveLength(1);
     expect(
-      canvas.match(
+      chrome.match(
         /maxWidth: view \? Math\.min\(frameWidth, view\.right - view\.left\) : frameWidth \}/g,
       ),
     ).toHaveLength(2);
