@@ -3339,10 +3339,13 @@ describe('ai-profile examples', () => {
 
 describe('sections only a full run lists (fullListingOnly)', () => {
   type Listing = { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; variant?: { enum: string[] }; variants?: { properties: Record<string, { enum: string[] }> } } }>; properties?: { componentId: { enum: string[] } } } } } };
-  /** The sections a page tool offers: one branch each, or in its compact form (#3862) the one shape's componentIds. */
+  /**
+   * The sections a page tool offers: one branch each, or in its compact form (#3862) the one shape's componentIds. The
+   * site theme's and the project's, each typed by its componentId: not the one branch for another theme's (#3801).
+   */
   const listed = (schema: unknown) => {
     const items = (schema as Listing).properties.sections.items;
-    return items.oneOf ? items.oneOf.map((o) => o.properties.componentId.enum[0]) : items.properties!.componentId.enum;
+    return items.oneOf ? items.oneOf.filter((o) => !('packId' in o.properties)).map((o) => o.properties.componentId.enum[0]) : items.properties!.componentId.enum;
   };
   const pageTool = (tools: ToolDefinition[]) => tools.find((t) => t.name === 'upsert_page_with_sections')!.parameters;
   const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 16000 };
@@ -4228,7 +4231,9 @@ describe('a run limited to one page (#513)', () => {
 
   it('keeps the theme’s blocks out of a page’s sections, and says where they go instead (#664)', async () => {
     const state = createStarterState('business', 'Test', false);
-    const listed = ((upsertToolSchema(state) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } } }).properties.sections.items.oneOf).map((o) => o.properties.componentId.enum[0]);
+    const listed = ((upsertToolSchema(state) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } } }).properties.sections.items.oneOf)
+      .filter((o) => !('packId' in o.properties))
+      .map((o) => o.properties.componentId.enum[0]);
     expect(listed).toContain('features.grid');
     expect(listed.filter((id) => id.startsWith('block.'))).toEqual([]);
     const { host, state: now } = hostFor(state, { kind: 'site' });
@@ -4508,7 +4513,7 @@ describe('a run limited to one page (#513)', () => {
       // A key a block does not take is a problem of this call, so this call is the draft, not the one before it.
       const out = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'New opening' } }, slotted({ componentId: 'block.feature', index: 0, props: { title: 'Plan' } })] }), host, 'c1');
       expect(out.ok).toBe(false);
-      expect((out.content as unknown as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields).toEqual([{ field: 'sections[1].slots.content[0].index', message: expect.stringContaining('only componentId, variant, variants and props') }]);
+      expect((out.content as unknown as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields).toEqual([{ field: 'sections[1].slots.content[0].index', message: expect.stringContaining('only componentId, packId, variant, variants and props') }]);
       const repaired = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 1, ...slotted({ componentId: 'block.feature', props: { title: 'Plan' } }) }] }), host, 'c2');
       expect(repaired.ok).toBe(true);
       const page = pageAt(now(), '/draft/')!;
