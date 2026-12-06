@@ -758,13 +758,17 @@ describe('guests’ editor calls', () => {
 
     h.manager.editorChanged();
     const events = await until(() => complete(socket.sent.flatMap((f) => (f.type === 'rpc:event' && f.event === 'project:changed' ? [f.payload as { count: number }] : []))), 'every part of the change');
-    expect(events.map((e) => (e as { kind: string }).kind)).toEqual(['chunk', 'chunk', 'chunk']);
+    expect(events.map((e) => (e as unknown as { kind: string }).kind)).toEqual(['chunk', 'chunk', 'chunk']);
     expect(whole(events)).toEqual(big);
 
-    // A host with that much still going out has a guest ask again shortly, rather than queueing more behind it.
-    socket.bufferedAmount = 7 * 1024 * 1024;
+    // A host with that much still going out has a guest ask again shortly, rather than queueing more behind it; one
+    // whose parts still fit under the backlog is answered.
+    socket.bufferedAmount = 6.5 * 1024 * 1024;
     call(socket, 'q2', 'project.snapshot');
     expect(await answerTo(socket, 'q2')).toMatchObject({ ok: false, error: { code: 'BUSY', recoverable: true } });
+    h.env.snapshot = { ...SNAPSHOT, revision: 10, state: { pad: 'x'.repeat(800 * 1024) } as never };
+    call(socket, 'q3', 'project.snapshot');
+    expect(await answerTo(socket, 'q3')).toMatchObject({ ok: true, result: { kind: 'chunk', seq: 0, count: 2 } });
   });
 
   it('refuses a snapshot too large even in parts, and announces such a change by its revision', async () => {

@@ -228,7 +228,7 @@ describe('joining', () => {
 describe('a project too large for one frame, in parts (#3888)', () => {
   /** About 1.2 MB of JSON, two bytes a character: three parts. */
   const bigAt = (revision: number) => snapshotAt(revision, { copyEditable: { hero: ['é'.repeat(600 * 1024)] } });
-  const partsOf = (value: { revision: number }) => snapshotChunks(value, value.revision)!;
+  const partsOf = (value: LiveProjectSnapshot & { previewRevision?: number }) => snapshotChunks(value, value.revision)!;
   const asks = (g: ReturnType<typeof guest>) => g.socket().sent.filter((f) => f.type === 'rpc:request' && f.method === 'project.snapshot');
   const answer = (g: ReturnType<typeof guest>, requestId: unknown, result: unknown) => g.socket().receive({ type: 'rpc:response', requestId, method: 'project.snapshot', ok: true, result });
   const change = (g: ReturnType<typeof guest>, payload: unknown) => g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload });
@@ -330,6 +330,46 @@ describe('a project too large for one frame, in parts (#3888)', () => {
     for (const part of partsOf(bigAt(4))) answer(g, asks(g)[3].requestId, part);
     await until(() => g.changed.length, 'the project');
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([4]);
+  });
+
+  it('asks again for a project it could not be sent, and for one whose parts say one thing and hold another', async () => {
+    const g = guest({ busyRetryMs: 10 });
+    await inRoom(g);
+    // The relay held back the whole answer from a connection too far behind: asked again, as no change may follow.
+    change(g, { kind: 'missed' });
+    expect(asks(g)).toHaveLength(2);
+    g.socket().receive({ type: 'rpc:response', requestId: asks(g)[1].requestId, method: 'project.snapshot', ok: false, error: { code: 'UNAVAILABLE', message: 'Your connection is too far behind. Try again shortly.', recoverable: true } });
+    await until(() => asks(g).length === 3, 'the project asked for again');
+    answer(g, asks(g)[2].requestId, snapshotAt(4));
+    await flush();
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 4]);
+    // A first part that cannot be read: the project is asked for rather than the rest passed over.
+    const [a, b, c] = partsOf(bigAt(5));
+    change(g, { ...a, data: 'not base64' });
+    expect(asks(g)).toHaveLength(4);
+    change(g, b);
+    change(g, c);
+    answer(g, asks(g)[3].requestId, snapshotAt(5));
+    await flush();
+    // Parts that say revision 7 but hold revision 6: not shown, and asked for.
+    for (const part of snapshotChunks(bigAt(6), 7)!) change(g, part);
+    expect(asks(g)).toHaveLength(5);
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 4, 5]);
+  });
+
+  it('lets a change part way through arriving go when the host takes the room on a new connection', async () => {
+    const g = guest();
+    await inRoom(g);
+    g.socket().receive({ type: 'host:availability', connected: true });
+    expect(asks(g)).toHaveLength(1);
+    const [a, b, c] = partsOf(bigAt(5));
+    change(g, a);
+    // Told again on the same socket: the old connection will send no more of it, and the project is asked for.
+    g.socket().receive({ type: 'host:availability', connected: true });
+    expect(asks(g)).toHaveLength(2);
+    change(g, b);
+    change(g, c);
+    expect(g.changed.map((s) => s.snapshot.revision)).toEqual([3]);
   });
 
   it('lets a change part way through arriving go when the connection drops, and when the session ends', async () => {

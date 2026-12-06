@@ -86,6 +86,8 @@ describe('live snapshot parts', () => {
     const bad: Array<[string, unknown]> = [
       ['no part', { ...first, kind: 'snapshot' }],
       ['a negative revision', { ...first, revision: -1 }],
+      ['a fractional revision', { ...first, revision: 1.5 }],
+      ['an unsafe revision', { ...first, revision: 2 ** 53 }],
       ['a fractional seq', { ...first, seq: 0.5 }],
       ['a seq past the count', { ...first, seq: 3 }],
       ['a count the total does not take', { ...first, count: 4 }],
@@ -113,5 +115,19 @@ describe('live snapshot parts', () => {
     expect(assemble([notText])).toEqual({ reason: 'The snapshot’s parts did not make a whole.' });
     const notJson = { ...notText, data: Buffer.alloc(bytes, 0x61).toString('base64url') };
     expect(assemble([notJson])).toEqual({ reason: 'The snapshot’s parts did not make a whole.' });
+    // A byte that is not UTF-8 inside an otherwise good JSON string: never read as a replacement character.
+    const quoted = Buffer.concat([Buffer.from('{"a":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+    const stray = { kind: 'chunk', revision: 1, seq: 0, count: 1, bytes: quoted.length, data: quoted.toString('base64url') };
+    expect(assemble([stray])).toEqual({ reason: 'The snapshot’s parts did not make a whole.' });
+  });
+
+  it('take no more parts once the snapshot is whole', () => {
+    const parts = snapshotChunks({ a: 1 }, 1)!;
+    const assembly = SnapshotAssembly.start(parts[0])!;
+    expect(assembly.add(parts[0])).toEqual({ ok: true, done: true, value: { a: 1 } });
+    expect(assembly.open).toBe(false);
+    expect(assembly.add(parts[0])).toMatchObject({ ok: false });
+    // A tighter limit than the protocol's, as the host uses for a change it sends.
+    expect(snapshotChunks({ a: 'x'.repeat(100) }, 1, 50)).toBeNull();
   });
 });

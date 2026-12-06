@@ -18,10 +18,12 @@ const encodedLength = (bytes: number) => Math.ceil((bytes * 4) / 3);
 const pieceLength = (seq: number, count: number, bytes: number) => (seq < count - 1 ? SNAPSHOT_CHUNK_BYTES : bytes - (count - 1) * SNAPSHOT_CHUNK_BYTES);
 
 /**
- * `value`'s JSON in parts, with `revision` on each, or null when it is larger than MAX_SNAPSHOT_BYTES (or JSON cannot
- * hold it). A value that fits in one part still comes back as one: whether it needs parts at all is the frame's to say.
+ * `value`'s JSON in parts, with `revision` on each, or null when it is larger than `limit` (at most MAX_SNAPSHOT_BYTES)
+ * or JSON cannot hold it. A value that fits in one part still comes back as one: whether it needs parts at all is the
+ * frame's to say.
  */
-export function snapshotChunks(value: unknown, revision: number): LiveSnapshotChunk[] | null {
+export function snapshotChunks(value: unknown, revision: number, limit = MAX_SNAPSHOT_BYTES): LiveSnapshotChunk[] | null {
+  const most = Math.min(limit, MAX_SNAPSHOT_BYTES);
   let text: string | undefined;
   try {
     text = JSON.stringify(value);
@@ -30,9 +32,9 @@ export function snapshotChunks(value: unknown, revision: number): LiveSnapshotCh
   }
   if (typeof text !== 'string') return null;
   // Every UTF-16 unit is at least one byte, so a string longer than the limit is too large without encoding it.
-  if (text.length > MAX_SNAPSHOT_BYTES) return null;
+  if (text.length > most) return null;
   const bytes = Buffer.from(text, 'utf8');
-  if (!bytes.length || bytes.length > MAX_SNAPSHOT_BYTES) return null;
+  if (!bytes.length || bytes.length > most) return null;
   const count = Math.ceil(bytes.length / SNAPSHOT_CHUNK_BYTES);
   return Array.from({ length: count }, (_, seq) => ({
     kind: 'chunk',

@@ -7,7 +7,7 @@ import { checkRpcRequest, type LiveCall, type LiveEditBatch } from '@shared/live
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge, type HostKeyPair } from '@shared/live/crypto';
 import { checkGuestExpiry, checkSessionExpiry, guestAccessEndsAt, isExpired, isSessionDuration, type SessionDuration } from '@shared/live/expiry';
-import { GUEST_ID_RE, GUEST_ROLES, leastRole, LIVE_PROTOCOL_VERSION, MAX_ID_LENGTH, MAX_MESSAGE_LENGTH, narrower, PROJECT_NAME_MAX, type GuestRole } from '@shared/live/limits';
+import { GUEST_ID_RE, GUEST_ROLES, leastRole, LIVE_PROTOCOL_VERSION, MAX_ID_LENGTH, MAX_MESSAGE_LENGTH, MAX_SNAPSHOT_BYTES, narrower, PROJECT_NAME_MAX, type GuestRole } from '@shared/live/limits';
 import { encodeFrame, LIVE_UNDONE_LABEL_MAX, normalizeDisplayName, parseFrame, type ElementTarget, type FrameError, type LiveHistoryUndone, type Frame, type HostToRelay, type Participant, type Presence, type RpcError } from '@shared/live/messages';
 import { HOST_PATH_PLACEHOLDER, hostPathTail, scrubHostPaths, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot, type LiveSnapshotChunk, smallerSnapshots } from '@shared/live/snapshot';
 import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, GUEST_NOTE_REFILL_MS, NOTE_KEPT, NOTES_CHANGED, type GuestNotes, type LiveNotes, type NoteDraft } from '@shared/live/notes';
@@ -156,6 +156,8 @@ export const MAX_GUEST_NOTE_CALLS = 2;
 /** Note lists a guest may ask for in a burst, and how often one more after: asked on joining and after each change. */
 export const GUEST_NOTE_READ_BURST = 5;
 export const GUEST_NOTE_READ_REFILL_MS = 1_000;
+/** What a snapshot sent as an answer may add to its JSON: the preview's revision (`,"previewRevision":` and a number). */
+const PREVIEW_REVISION_ROOM_BYTES = 64;
 /** Answers wait while this much is still going out on the host's socket, rather than piling up behind it. */
 const RPC_BACKLOG_BYTES = 8 * 1024 * 1024;
 /**
@@ -1531,7 +1533,9 @@ export class LiveHostManager {
     for (const candidate of [snapshot, ...smallerSnapshots(snapshot)]) {
       sent = send('project:changed', { kind: 'snapshot', snapshot: candidate } satisfies LiveProjectChanged);
       if (!tooLarge(sent)) break;
-      const chunks = snapshotChunks(candidate, candidate.revision);
+      // Within what a guest asking for it could be answered with, its preview's revision added: a project sent to the
+      // guests already in is never one a guest let in next could not open.
+      const chunks = snapshotChunks(candidate, candidate.revision, MAX_SNAPSHOT_BYTES - PREVIEW_REVISION_ROOM_BYTES);
       if (!chunks) continue;
       for (const chunk of chunks) {
         sent = send('project:changed', chunk satisfies LiveProjectChanged);

@@ -105,6 +105,8 @@ export interface RemotePreviewAccess {
 const OPEN = 1;
 /** How long an `ended` status waits for the close after it, which may say the host stayed away too long. */
 const ENDING_CLOSE_WAIT_MS = 1_000;
+/** The longest a guest waits before asking again for a project it could not be sent once it is open (#3888). */
+const BEHIND_RETRY_MAX_MS = 30_000;
 /** Numbers each edit shown, so the editor tells a new one from one it already shows. */
 let activitySeq = 0;
 /** The code the guest closes a connection it gives up on with (one of the codes a client may send). */
@@ -193,6 +195,10 @@ interface Join {
   fetching: Promise<LiveProjectSnapshot | null> | null;
   refetch: boolean;
   busyTimer: ReturnType<typeof setTimeout> | null;
+  /** Requests for the project in a row that could not be answered after it was opened, for the delay before the next. */
+  behindRetries: number;
+  /** The socket the host's availability was last reported on (its socketSeq), so a second report on it is a takeover. */
+  availabilityOn: number;
   /** A change the host is sending in parts (#3888), and the deadline for its last part. */
   pushParts: SnapshotAssembly | null;
   pushTimer: ReturnType<typeof setTimeout> | null;
@@ -396,6 +402,8 @@ export class LiveGuestManager {
       fetching: null,
       refetch: false,
       busyTimer: null,
+      behindRetries: 0,
+      availabilityOn: -1,
       pushParts: null,
       pushTimer: null,
       notes: null,
@@ -531,11 +539,15 @@ export class LiveGuestManager {
       case 'host:availability': {
         const back = !join.hostConnected && frame.connected;
         const gone = join.hostConnected && !frame.connected;
+        // Connected again on a socket already told so: the host took the room on a new connection while its old one was
+        // still open, and the old one answers nothing more, a project part way through being sent included (#3888).
+        const replaced = join.hostConnected && frame.connected && join.availabilityOn === join.socketSeq;
+        join.availabilityOn = join.socketSeq;
         join.hostConnected = frame.connected;
         // The host answers nothing asked of the connection it lost: what was waiting is answered now, not at its deadline.
-        if (gone) this.failCalls(join, 'The host’s connection to the live session dropped.');
+        if (gone || replaced) this.failCalls(join, 'The host’s connection to the live session dropped.');
         // Whatever the host changed while it was away reaches the editor now.
-        if (back && join.phase === 'admitted') {
+        if ((back || replaced) && join.phase === 'admitted') {
           void this.fetchSnapshot(join);
           if (join.notesWanted) {
             join.notesRetries = 0;
@@ -581,7 +593,9 @@ export class LiveGuestManager {
           call.parts ??= SnapshotAssembly.start(frame.result) ?? undefined;
           const step = call.parts ? call.parts.add(frame.result) : { ok: false as const, reason: 'The first part of the project did not come first.' };
           if (step.ok && !step.done) return;
-          answer = step.ok ? { ok: true, result: step.value } : { ok: false, error: unavailable('The host’s project arrived incomplete. Try again shortly.') };
+          // What the parts make must be the project they said they were.
+          const whole = step.ok && (step.value as { revision?: unknown } | null)?.revision === call.parts?.revision;
+          answer = step.ok && whole ? { ok: true, result: step.value } : { ok: false, error: unavailable('The host’s project arrived incomplete. Try again shortly.') };
         }
         join.calls.delete(frame.requestId);
         clearTimeout(call.timer);
@@ -753,6 +767,11 @@ export class LiveGuestManager {
    */
   private onPart(join: Join, payload: unknown): void {
     const first = SnapshotAssembly.start(payload);
+    // A first part that cannot be read starts nothing, and the rest of it would be passed over: asked for instead.
+    if (!first && (payload as { seq?: unknown }).seq === 0) {
+      this.dropPush(join);
+      return void this.fetchSnapshot(join);
+    }
     if (first) {
       this.dropPush(join);
       join.pushParts = first;
@@ -768,7 +787,7 @@ export class LiveGuestManager {
     const step = parts.add(payload);
     if (step.ok && !step.done) return;
     this.dropPush(join);
-    if (step.ok && isSnapshot(step.value)) return this.accept(join, step.value);
+    if (step.ok && isSnapshot(step.value) && step.value.revision === parts.revision) return this.accept(join, step.value);
     void this.fetchSnapshot(join);
   }
 
@@ -811,6 +830,7 @@ export class LiveGuestManager {
         if (join.ended || this.current !== join) return null;
         join.fetchFailed = !(answer.ok && isSnapshot(answer.result));
         if (answer.ok && isSnapshot(answer.result)) {
+          join.behindRetries = 0;
           const at = previewRevisionOf(answer.result);
           // A raised revision while a page is shown reloads it, so the canvas counts it as what it now shows.
           if (at !== null && this.notePreviewRevision(join, at) && join.opened) this.reload(join);
@@ -823,13 +843,20 @@ export class LiveGuestManager {
         } else if (!answer.ok && answer.error.code === 'TOO_LARGE') {
           join.tooLarge = true;
           this.publish();
-        } else if (!answer.ok && (answer.error.code === 'BUSY' || (!join.opened && answer.error.recoverable)) && !join.busyTimer) {
+        } else if (!answer.ok && answer.error.recoverable && !join.busyTimer) {
           // The host lets a guest ask only so often, and may be briefly unable to answer: asked again shortly, so a guest
-          // let in never waits for a project that is not coming.
-          join.busyTimer = setTimeout(() => {
-            join.busyTimer = null;
-            if (!join.ended) void this.fetchSnapshot(join);
-          }, this.timings.busyRetryMs);
+          // let in never waits for a project that is not coming. Once the project is open, a request that could not be
+          // answered (the relay holding back a whole project, or a part of one, from a connection too far behind) is asked
+          // again too, less often each time, while the host is there to answer: no later change may come to bring the
+          // editor up to date (#3888). A host away is asked once it is back.
+          const behind = join.opened && answer.error.code !== 'BUSY';
+          if (!behind || (join.hostConnected && !join.reconnecting)) {
+            const delay = behind ? Math.min(BEHIND_RETRY_MAX_MS, this.timings.busyRetryMs * 2 ** join.behindRetries++) : this.timings.busyRetryMs;
+            join.busyTimer = setTimeout(() => {
+              join.busyTimer = null;
+              if (!join.ended) void this.fetchSnapshot(join);
+            }, delay);
+          }
         }
         if (!join.refetch) return join.latest;
       }
