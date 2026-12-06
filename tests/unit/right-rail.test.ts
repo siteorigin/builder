@@ -14,6 +14,7 @@ type Rail = {
   aiShown: (s: unknown) => boolean;
   canvasPickPanel: (s: { aiOpen: boolean; rightTab: string }) => unknown;
   pickOpensDock: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean }) => boolean;
+  clickPickPanel: (s: { aiOpen: boolean; dockOpen: boolean; dockAwaitsPick: boolean; rightTab: string }) => unknown;
   inspectUnlessAi: (s: unknown) => unknown;
   doubleClickPanel: (s: unknown) => unknown;
   aiAimedAtSelection: (s: unknown) => boolean;
@@ -122,6 +123,16 @@ describe('pressing a right rail button', () => {
     // A double-click with nothing to type into brings it forward too, on the Inspector.
     expect(rail.doubleClickPanel({ ...at({ dockOpen: false }), dockAwaitsPick: true })).toEqual({ rightTab: 'inspect', dockOpen: true });
     expect(rail.doubleClickPanel({ ...at({ dockOpen: false }), dockAwaitsPick: false })).toEqual({ rightTab: 'inspect' });
+    // Showing already, the double-click asks only for the Inspector.
+    expect(rail.doubleClickPanel({ ...at({ dockOpen: true, rightTab: 'styles' }), dockAwaitsPick: true })).toEqual({ rightTab: 'inspect' });
+    // A click on the page or on an element's name brings it forward on the Inspector, whatever view it was left on.
+    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: true, rightTab: 'inspect' })).toEqual({ rightTab: 'inspect', dockOpen: true });
+    // Not waiting, it is canvasPickPanel's answer (#3357).
+    expect(rail.clickPickPanel({ aiOpen: false, dockOpen: false, dockAwaitsPick: false, rightTab: 'inspect' })).toBeNull();
+    expect(rail.clickPickPanel({ aiOpen: true, dockOpen: false, dockAwaitsPick: true, rightTab: 'styles' })).toEqual({ rightTab: 'inspect' });
+    // A right-click's menu is never moved: canvasPickPanel, which it uses, never brings the panel forward.
+    expect(rail.canvasPickPanel({ aiOpen: false, rightTab: 'inspect', dockOpen: false, dockAwaitsPick: true } as never)).toBeNull();
   });
 
   it('brings the Inspector forward for an Outline row or a placed image, except over a showing AI (#3357)', () => {

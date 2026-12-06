@@ -66,11 +66,15 @@ assert.deepEqual(await rightRail.getByRole('button').evaluateAll((all) => all.ma
 assert.equal(await win.locator('#editor-dock [role="tab"]').count(), 0);
 /** The right panel's view the right rail presses: what the window shows. */
 const selectedTab = () => win.locator('.rail-right :is([data-rail="inspect"], [data-rail="styles"])[aria-pressed="true"]').getAttribute('data-rail');
-assert.equal(await selectedTab(), 'inspect', 'a new window opens on the Inspector');
-// A new project shows the Inspector alone. Opening the AI switches the right side to it.
+// The harness's 1440px window is narrower than the one the app opens at: a new project shows the sidebar alone, the
+// right panel waiting for the first pick on the page (#3765). Asked for, it opens on the Inspector.
 const aiToggle = win.locator('.rail-right [data-rail="ai"]');
 assert.equal(await aiToggle.getAttribute('aria-pressed'), 'false', 'a new project opens with the AI closed');
-assert.equal(await win.locator('#editor-dock').isVisible(), true, 'and the right panel showing');
+assert.equal(await win.locator('#editor-dock').isVisible(), false, 'and the right panel waiting for a pick');
+await rightRail.getByRole('button', { name: 'Inspector', exact: true }).click();
+await win.locator('#editor-dock').waitFor();
+assert.equal(await selectedTab(), 'inspect', 'the right panel opens on the Inspector');
+// A new project shows the Inspector alone. Opening the AI switches the right side to it.
 await aiToggle.click();
 await win.locator('#editor-ai').getByText('Connect an AI provider').first().waitFor();
 assert.equal(await win.locator('#editor-dock').isVisible(), false, 'the AI takes the right panel’s place in the default window');

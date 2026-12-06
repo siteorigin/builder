@@ -52,7 +52,7 @@ const ENTRY = [
   '  layout: () => { const s = getState(); return { leftTab: s.leftTab, leftWidth: s.leftWidth, rightWidth: s.rightWidth, viewport: s.viewport, zoom: s.zoom }; },',
   '  dock: () => { const s = getState(); return { workspace: s.workspace, dockOpen: s.dockOpen, dockSteppedAside: s.dockSteppedAside, dockAwaitsPick: s.dockAwaitsPick }; },',
   // The project's snapshot arriving, with the layout its workspace file holds, as the main process sends it.
-  "  openSnapshot: (localState) => openSnapshot({ workspaceKey: '/sites/opened#1', revision: 1, runtime: { state: 'idle' }, localState, state: { manifest: {}, site: { name: 'Coast Florist', homePageId: 'home' }, pages: { home: {} }, components: {}, tokens: {}, assets: { assets: {} }, collections: {} }, missingAssets: [] }),",
+  "  openSnapshot: (localState, workspaceKey = '/sites/opened#1') => openSnapshot({ workspaceKey, revision: 1, runtime: { state: 'idle' }, localState, state: { manifest: {}, site: { name: 'Coast Florist', homePageId: 'home' }, pages: { home: {} }, components: {}, tokens: {}, assets: { assets: {} }, collections: {} }, missingAssets: [] }),",
   '  status: (props) => flushSync(() => showStatus(props))',
   '};'
 ].join('\n');
@@ -297,6 +297,8 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await so('openSnapshot', { leftTab: 'pages', leftWidth: 260, rightWidth: 400, aiOpen: true });
     await page.clock.runFor(FRAME_MS);
     expect(await so('layout')).toMatchObject({ rightWidth: 400 });
+    // The AI holds the right side: nothing waits for a pick (#3765).
+    expect(await so('dock')).toMatchObject({ dockOpen: false, dockAwaitsPick: false });
     expect(await visible('.editor-skeleton .sk-ai')).toBe(true);
     expect(await outlineSizes()).toEqual(clicked);
   });
@@ -311,6 +313,16 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await so('openSnapshot', { leftTab: 'seo' });
     // In a 1280px window the right panel waits for the first pick on the page (#3765), so it has nothing to step aside.
     expect(await so('dock')).toEqual({ workspace: 'seo', dockOpen: false, dockSteppedAside: false, dockAwaitsPick: true });
+  });
+
+  it('opens a live session’s host project on the Inspector beside the sidebar in a narrow window, as the host’s AI is not there (#3765)', async () => {
+    await so('packsReady');
+    await so('openSnapshot', {}, 'remote:j1');
+    expect(await so('dock')).toMatchObject({ dockOpen: true, dockAwaitsPick: false });
+    // And this computer's own project waits, armed afresh over whatever the last opening left.
+    await so('set', { dockOpen: true, dockAwaitsPick: false });
+    await so('openSnapshot', {});
+    expect(await so('dock')).toMatchObject({ dockOpen: false, dockAwaitsPick: true });
   });
 
   it('draws a project with no saved layout at the defaults, not at the last project’s sizes', async () => {

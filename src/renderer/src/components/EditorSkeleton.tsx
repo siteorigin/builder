@@ -147,12 +147,14 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
   const aiOpen = useStore((s) => s.aiOpen);
+  const viewport = useStore((s) => s.viewport);
+  const zoom = useStore((s) => s.zoom);
   // As the editor will draw them (#3008): the AI column where the project was left with it, else the right panel, which
   // a project opens with whatever the last one did with it (App), unless it opens into the SEO view or the writer, which
   // the panel steps aside for (#2899), or into a narrow window, where it waits for the first pick on the canvas (#3765).
   // A compact window holds one panel in all, and the right side's keeps it (Editor).
   const showAi = aiOpen;
-  const showDock = !showAi && !workspaceFor(leftTab) && !dockWaitsAtOpening(windowWidth);
+  const showDock = !showAi && !workspaceFor(leftTab) && !dockWaitsAtOpening(windowWidth, { leftWidth, rightWidth, viewport, zoom });
   const showLeft = !!leftTab && !((showAi || showDock) && compactSidePanels(windowWidth));
   // The right side has one width, whichever of its sections shows (#3021).
   const shown = fitPanels(windowWidth, { left: showLeft ? leftWidth : null, right: showAi || showDock ? rightWidth : null });

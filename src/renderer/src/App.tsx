@@ -379,7 +379,7 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
   const aiOpen = !isRemoteOpening(snap.workspaceKey) && layout.aiOpen && aiFeaturesOn(getState());
   // In a narrow window the page gets the right panel's room until an element is picked (#3765). A guest's opening keeps
   // the host's Inspector beside it.
-  const dockWaits = !aiOpen && !isRemoteOpening(snap.workspaceKey) && dockWaitsAtOpening(window.innerWidth);
+  const dockWaits = !aiOpen && !isRemoteOpening(snap.workspaceKey) && dockWaitsAtOpening(window.innerWidth, layout);
   setState({
     ...(was && was !== snap.workspaceKey ? detachedRun() : {}),
     // A notice from the project that was open (or from the welcome screen) is not this project's.

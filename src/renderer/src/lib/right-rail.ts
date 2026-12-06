@@ -80,10 +80,12 @@ export const pickOpensDock = (s: Pick<State, 'aiOpen' | 'dockOpen' | 'dockAwaits
 export const PICK_OPENS_DOCK = { rightTab: 'inspect', dockOpen: true } as const satisfies Partial<State>;
 
 /**
- * How long a click on the page waits before it brings the right panel forward (#3765): past a double-click's second
- * press, which the narrower canvas would otherwise move the page under (a word typed into would be another one).
+ * What a click on the page (or on the name over an element) asks of the right side: the right panel brought forward on
+ * the Inspector while it waits for the first pick (#3765), else as canvasPickPanel says.
  */
-export const PICK_DOCK_DELAY = 400;
+export function clickPickPanel(s: Pick<State, 'rightTab' | 'aiOpen' | 'dockOpen' | 'dockAwaitsPick'>): Partial<State> | null {
+  return pickOpensDock(s) ? { ...PICK_OPENS_DOCK } : canvasPickPanel(s);
+}
 
 /**
  * What an element selected from elsewhere asks of the right side (an Outline row, an image placed from Assets): its

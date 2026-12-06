@@ -167,7 +167,14 @@ describe('one panel on the right (#3008)', () => {
   it.each([1100, 1280, 1440])('keeps a right panel waiting for the first pick until anything shows or hides the right side, at %ipx (#3765)', (width) => {
     win.innerWidth = width;
     const waits = () => (getState() as unknown as { dockAwaitsPick: boolean }).dockAwaitsPick;
+    const arm = () => {
+      setState({ dockOpen: false, dockAwaitsPick: true });
+      expect(waits()).toBe(true);
+    };
+    arm();
+    // Armed again while it waits (a project opening after another): the update's own word stands.
     setState({ dockOpen: false, dockAwaitsPick: true });
+    expect(waits()).toBe(true);
     // The sidebar, the selection and the right panel's view say nothing of the right side.
     setState({ leftTab: 'layers' });
     setState({ selection: ref, rightTab: 'styles' });
@@ -175,15 +182,19 @@ describe('one panel on the right (#3008)', () => {
     // Hidden again (its shortcut pressed twice): the author's, and a pick leaves it hidden from now on.
     setState({ dockOpen: false });
     expect(waits()).toBe(false);
-    setState({ dockOpen: false, dockAwaitsPick: true });
-    // The AI column brought forward and put away: the right side is the author's too.
+    // The AI column brought forward, or put away: the right side is the author's too.
+    arm();
     setState({ aiOpen: true });
+    expect(waits()).toBe(false);
+    setState({ aiOpen: false });
+    arm();
     setState({ aiOpen: false });
     expect(waits()).toBe(false);
     expect(panels()).toMatchObject({ dock: false, ai: false });
-    // The pick that brings it forward ends the wait.
-    setState({ dockOpen: false, dockAwaitsPick: true });
-    actions.selectOnPage(ref, rail.doubleClickPanel({ ...getState(), dockAwaitsPick: true }) as Patch);
+    // A double-click on another element with nothing to type into brings it forward on the Inspector, and ends the wait.
+    arm();
+    actions.selectOnPage(other, doubleClickPanel(getState()));
+    expect(getState().selection?.nodeId).toBe(otherId);
     expect(panels()).toMatchObject({ dock: true, tab: 'inspect' });
     expect(waits()).toBe(false);
   });

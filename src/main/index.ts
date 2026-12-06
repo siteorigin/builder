@@ -1911,10 +1911,9 @@ async function createWindow() {
   }
   appearance = settings.appearance;
   win = new BrowserWindow({
-    // The page's own size, whatever frame the platform draws round it: the editor opens its layout for this width (#3765).
+    // The editor opens both side panels at this width and wider (#3765, lib/layout dockWaitsAtOpening).
     width: DEFAULT_WINDOW.width,
     height: DEFAULT_WINDOW.height,
-    useContentSize: true,
     minWidth: 1100,
     minHeight: 700,
     show: false,

@@ -414,6 +414,8 @@ describe("the right side's one width (#3021)", () => {
 });
 
 describe("the right panel at a project's opening (#3765)", () => {
+  // A project with no saved layout: the default panels and the desktop preview at Fit.
+  const DEFAULTS = { leftWidth: PANEL_DEFAULTS.left, rightWidth: PANEL_DEFAULTS.right, viewport: DEFAULT_VIEWPORT, zoom: "fit" as const };
   // The desktop preview's scale at Fit beside both panels at their default widths, as Canvas draws it.
   const fit = (win: number) => {
     const w = fitPanels(win, PANEL_DEFAULTS);
@@ -424,13 +426,26 @@ describe("the right panel at a project's opening (#3765)", () => {
     // 1280px: the issue's 584px page at 46%; 1440px: 55%.
     expect(Math.round(fit(1280) * 100)).toBe(46);
     expect(Math.round(fit(1440) * 100)).toBe(55);
-    for (const w of [1100, 1280, 1366, 1440, 1470, 1479]) expect(dockWaitsAtOpening(w), `${w}px`).toBe(true);
+    for (const w of [1100, 1280, 1366, 1440, 1470, 1479]) expect(dockWaitsAtOpening(w, DEFAULTS), `${w}px`).toBe(true);
+    // Saved panel widths of the author's own wait too.
+    expect(dockWaitsAtOpening(1280, { ...DEFAULTS, leftWidth: 300, rightWidth: 400 })).toBe(true);
   });
 
   it("opens with both panels in the window the app opens at, and any wider", () => {
     expect(DEFAULT_WINDOW.width).toBe(1480);
     expect(Math.round(fit(1480) * 100)).toBe(58);
-    for (const w of [1480, 1512, 1728, 1920]) expect(dockWaitsAtOpening(w), `${w}px`).toBe(false);
+    for (const w of [1480, 1512, 1728, 1920]) expect(dockWaitsAtOpening(w, DEFAULTS), `${w}px`).toBe(false);
+  });
+
+  it("opens with both panels where the right panel's room would not make the page any bigger", () => {
+    // A phone's preview is whole beside both panels at 1280px; a tablet's is not.
+    expect(dockWaitsAtOpening(1280, { ...DEFAULTS, viewport: 390 })).toBe(false);
+    expect(dockWaitsAtOpening(1280, { ...DEFAULTS, viewport: 768 })).toBe(true);
+    // Exactly whole: 1280 - 96 - 224 - 320 - 56 = 584.
+    expect(dockWaitsAtOpening(1280, { ...DEFAULTS, viewport: 584 })).toBe(false);
+    expect(dockWaitsAtOpening(1280, { ...DEFAULTS, viewport: 585 })).toBe(true);
+    // A zoom the author chose stays theirs: the room changes nothing of its scale.
+    for (const zoom of ZOOM_LEVELS) expect(dockWaitsAtOpening(1280, { ...DEFAULTS, zoom })).toBe(false);
   });
 
   it("leaves the page at a legible scale without the right panel at 1280px", () => {
