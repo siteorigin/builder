@@ -104,7 +104,7 @@ try {
   const notice = win.getByRole('region', { name: 'Join requests' });
   await notice.getByText('Ann wants to join').waitFor();
   await eventually(async () => assert.equal(await win.locator('.toasts .live-announce').innerText(), 'Ann wants to join the live session'));
-  assert.equal(await share().locator('.share-badge').innerText(), '1 waiting');
+  assert.equal(await share().locator('.share-badge').innerText(), '1', 'the compact badge shows one guest waiting');
   assert.match(await share().getAttribute('aria-label'), /^Share: live session, 0 guests, 1 waiting to join, \d+ minutes left$/);
   await win.screenshot({ path: join(SHOTS, 'live-share-waiting.png') });
   await notice.getByRole('group', { name: 'Answer Ann' }).getByRole('button', { name: 'Admit as viewer' }).click();

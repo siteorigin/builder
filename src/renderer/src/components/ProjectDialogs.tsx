@@ -18,7 +18,7 @@ import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { siteLookVars, variationSwatches } from '../lib/site-look';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
-import { importOnceOpen } from '../lib/wordpress-start';
+import { importOnceOpen } from '../lib/wordpress-start-pending';
 import './ProjectDialogs.css';
 
 /*

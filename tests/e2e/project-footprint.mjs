@@ -31,9 +31,10 @@ async function children() {
 
 /** What Electron says each process is, for failure messages, and the app's windows and the editor's frames. */
 const described = () =>
-  app.evaluate(({ app, BrowserWindow }) => ({
+  app.evaluate(({ app, BrowserWindow, session }) => ({
     processes: app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, name: m.serviceName === 'node.mojom.NodeService' ? m.name : m.serviceName ?? m.name, kb: m.memory.workingSetSize })),
     windows: BrowserWindow.getAllWindows().length,
+    thumbWindows: BrowserWindow.getAllWindows().filter((w) => w.webContents.session === session.fromPartition('siteorigin-thumbs')).length,
     frames: BrowserWindow.getAllWindows().flatMap((w) => w.webContents.mainFrame.framesInSubtree.map((f) => f.url))
   }));
 const helpers = (d) => d.processes.filter((p) => /^SiteOrigin /.test(p.name ?? ''));
@@ -91,7 +92,7 @@ await eventually(async () => {
   const thumb = await win.evaluate(([id, opening]) => window.builder.project.componentThumb(id, opening), [card, workspaceKey]);
   assert.equal(thumb.state, 'ready', `the card is photographed (${JSON.stringify(thumb).slice(0, 200)})`);
 }, 90000, 1000);
-assert.equal((await described()).windows, 2, 'the thumbnails have their hidden window, kept for the next photograph');
+assert.equal((await described()).thumbWindows, 1, 'the thumbnails have their hidden window, kept for the next photograph');
 
 const totals = [];
 for (let cycle = 1; cycle <= CYCLES; cycle++) {

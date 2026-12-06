@@ -149,6 +149,7 @@ step('writing: paragraphs, a section heading, a list and a link to a page');
 const textStyle = async (name) => {
   await win.locator('.post-tools [data-tool="style"]').click();
   await win.getByRole('menuitemradio', { name, exact: true }).click();
+  await writerFocused();
 };
 /** One of the post bar's less frequent actions, behind its More button. */
 const barAction = async (name) => {
@@ -160,10 +161,12 @@ await win.keyboard.type('The first firing of the year.');
 await win.keyboard.press('Enter');
 await win.keyboard.type('What we fired');
 await textStyle('Heading 2');
+await body.getByRole('heading', { level: 2, name: 'What we fired' }).waitFor();
 await win.keyboard.press('End');
 await win.keyboard.press('Enter');
 await textStyle('Paragraph');
 await win.keyboard.type('Bowls');
+await body.locator('p', { hasText: /^Bowls$/ }).waitFor();
 await win.locator('.post-tools [aria-label="Bulleted list"]').click();
 await win.keyboard.press('Enter');
 await win.keyboard.type('Mugs');

@@ -281,7 +281,7 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   await eventually(() => assert.deepEqual(site().redirects, [{ from: '/old-services/', custom: true, pageId: contact }]));
   // The site is published under /studio, so the rules are too.
   await eventually(() => assert.match(rules(), /^\/studio\/old-services\/ \/studio\/contact\/ 301$/m, 'the 301 rule is written beside the website'));
-  assert.match(await row('/old-services/').innerText(), /Contact \(\/contact\/\)[\s\S]*Added by you/);
+  assert.match(await row('/old-services/').innerText(), /Contact\s+\/contact\/[\s\S]*Added by you/);
 
   // Sent to an address instead, and a second redirect leading through it: the chain is named on its row.
   await row('/old-services/').getByRole('button', { name: 'Edit the redirect from /old-services/' }).click();
@@ -297,14 +297,14 @@ step('Redirects lists, adds, changes and removes old addresses, with the host ru
   await section().getByRole('radio', { name: 'An address' }).check();
   await section().getByRole('textbox', { name: 'Address', exact: true }).fill('/old-services/');
   await section().getByRole('button', { name: 'Add redirect' }).click();
-  await eventually(async () => assert.match(await row('/promo/').innerText(), /reaches \/about\/ through \/old-services\//, 'the chain is named where it is fixed'));
+  await eventually(async () => assert.match(await row('/promo/').innerText(), /straight to About \(\/about\/\), but only while \/old-services\/ leads there/, 'the chain is named where it is fixed'));
   await eventually(() => assert.match(rules(), /^\/studio\/promo\/ \/studio\/about\/ 301$/m, 'the website goes straight to the end of the chain'));
 
   // A loop is refused, and nothing changes.
   await row('/old-services/').getByRole('button', { name: 'Edit the redirect from /old-services/' }).click();
   await row('/old-services/').getByRole('textbox', { name: 'Address', exact: true }).fill('/promo/');
   await row('/old-services/').getByRole('button', { name: 'Save' }).click();
-  await eventually(async () => assert.match(await win.locator('.toasts .toast.error').last().innerText(), /would make a loop of old addresses/));
+  await row('/old-services/').locator('.field-error').filter({ hasText: /would make a loop of old addresses/ }).waitFor();
   // An empty address is never taken for Home: the form says what it needs, and nothing is saved.
   await row('/old-services/').getByRole('textbox', { name: 'Address', exact: true }).fill('');
   await row('/old-services/').getByRole('button', { name: 'Save' }).click();

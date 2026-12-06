@@ -2864,7 +2864,7 @@ export const INTERACTIONS: Interaction[] = [
     proof: [
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'the server models are discovered and the second is chosen' },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a cloud key pasted into the Local key field is refused, and never sent' },
-      { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a message goes only to the model the composer named, even if Settings changed underneath' },
+      { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a message goes only to the model the composer named when the server changes its first model' },
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a second server: the model menu and the requests follow it' },
       { test: 'tests/unit/local-adapter.test.ts', kind: 'unit' },
       { test: 'tests/unit/local-model-per-server.test.ts', kind: 'unit' },
@@ -2876,12 +2876,13 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Try another model in one chat, and make it the default if I like it',
     start: 'A project open, two providers set up',
-    routes: ['chat:Model', 'item:Chat:Make * the default', 'dialog:App settings › AI assistant › Default model'],
-    outcome: 'A pick in the chat’s model menu sends that chat’s messages to it and leaves the default and every other chat alone; Make default saves it as the model new chats start with',
+    routes: ['chat:Model', 'item:Chat:Make * the default', 'item:Chat:Make Automatic the default', 'dialog:App settings › AI assistant › Default model'],
+    outcome: 'A pick in the chat’s model menu sends that chat’s messages to it and leaves the default and every other chat alone; Make default saves it (or Automatic routing) as the model new chats start with',
     scenario: 'Blank starter · fake bridge',
     proof: [
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'switches this chat’s model from the menu in two clicks, leaving the default model alone (#3393)' },
       { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'makes this chat’s model the default, and goes by what main holds when that could not be saved' },
+      { test: 'tests/unit/chat-model-menu-browser.test.ts', kind: 'unit', step: 'routes this chat automatically from the menu, sending no one model, and makes that the default (#3866)' },
       { test: 'tests/unit/settings-provider-activation-browser.test.ts', kind: 'unit', step: 'leaves a default that is set up alone, and changes it only from the Default model menu' }
     ]
   },
@@ -3219,7 +3220,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a click on her card selects the grid, which offers Team and each person it shows' },
-      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'step into the grid and then her card, and Edit Hannah Wells opens her in the writer' },
+      { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'pick the grid in the gap between cards, then her card, and open Hannah Wells in the writer' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'Back to Home saves her, and finds her card selected, updated and in view' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'an edit that takes her out of the list returns to the Team section' },
       { test: 'tests/e2e/collection-jumps.mjs', kind: 'e2e', step: 'a double-click on a card’s name types nothing there, and says where it is changed, with the way to it' },

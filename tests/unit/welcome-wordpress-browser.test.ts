@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 // changes reach).
 import '../../src/renderer/src/Welcome.tsx?raw';
 import '../../src/renderer/src/lib/wordpress-start.ts?raw';
+import '../../src/renderer/src/lib/wordpress-start-pending.ts?raw';
 import '../../src/renderer/src/components/ProjectDialogs.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());

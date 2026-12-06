@@ -16,6 +16,7 @@
 import type { ComponentCopy, ProjectSnapshot } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { api, applyOps, commitOps, getState, setState, shownAt, toast, undoAction, type State } from '../store';
+import { placedPanel } from './right-rail';
 import { currentOwner, focusInLayers, focusSelectedRow, groupName, insertionPoint, planLayers, type InsertAt, type LayersPlan } from './actions';
 import { markArrival } from './arrival';
 import { isRemoteShell } from './remote-session';
@@ -335,7 +336,7 @@ async function pasteCopied(latest: Copied, opening: string, follow: boolean) {
   if (!ids.length || !stillWhere(s, opening, at.owner)) return;
   const pick = (i: number) => ids[Math.min(i, ids.length - 1)];
   // Several pasted together stay selected together, as they were when copied.
-  setState({ selection: layerRef(at.owner, pick(entry.primary)), layerSet: ids.length > 1 ? { owner: at.owner, ids, anchor: pick(entry.anchor) } : null, rightTab: 'inspect' });
+  setState({ selection: layerRef(at.owner, pick(entry.primary)), layerSet: ids.length > 1 ? { owner: at.owner, ids, anchor: pick(entry.anchor) } : null, ...placedPanel(getState()) });
   if (follow) focusSelectedRow();
 }
 
@@ -407,7 +408,7 @@ async function pasteComponent(copy: ComponentCopy, pressed: State, opening: stri
   if (!r?.ok || !r.results?.some((x) => x?.nodeId === named) || !stillWhere(pressed, opening, at.owner)) return;
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: insertSelection(ops, named) };
   markArrival(ref);
-  setState({ selection: ref, layerSet: null, rightTab: 'inspect' });
+  setState({ selection: ref, layerSet: null, ...placedPanel(getState()) });
   if (follow) focusSelectedRow();
 }
 
@@ -469,7 +470,7 @@ async function pasteElsewhere(copy: ComponentCopy, pressed: State, follow: boole
   if (notes.length) toast(notes.join(' '), 'info');
   const ref: ElementRef = { owner: at.owner, instancePath: [], nodeId: r.nodeId };
   markArrival(ref);
-  setState({ selection: ref, layerSet: null, rightTab: 'inspect' });
+  setState({ selection: ref, layerSet: null, ...placedPanel(getState()) });
   if (follow) focusSelectedRow();
 }
 

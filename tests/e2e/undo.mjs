@@ -12,6 +12,7 @@ import { MOD, createProject, eventually, launch, scratch, step, clickPreview } f
 const mac = process.platform === 'darwin';
 const { WORK, cleanup } = scratch('undo');
 const { app, win, errors } = await launch(WORK);
+const nativeWindow = await app.browserWindow(win);
 const frame = await createProject(win, { name: 'Undo Routing', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
 // A form insert can queue another Vite full reload after the route first becomes ready. Text history belongs to the
 // current document, so start its checks after the preview has stayed on one document for a short quiet period.
@@ -41,9 +42,8 @@ const focusedTag = () => win.evaluate(() => document.activeElement?.tagName);
 
 /** Press a chord at the main process, as the editor shortcut forwarder receives it. */
 const chord = (key, shift = false) =>
-  app.evaluate(
-    ({ BrowserWindow }, { key, shift, mac }) => {
-      const wc = BrowserWindow.getAllWindows()[0].webContents;
+  nativeWindow.evaluate(
+    ({ webContents: wc }, { key, shift, mac }) => {
       const modifiers = [mac ? 'meta' : 'control', ...(shift ? ['shift'] : [])];
       wc.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers });
       wc.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers });

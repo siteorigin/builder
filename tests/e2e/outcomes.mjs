@@ -42,9 +42,10 @@ const KEY = 'sk-OUTCOMES-SENTINEL-4b8e1d';
 /** The edit a person makes: Split hero chosen in Layers, its Heading replaced in the Inspector and committed. */
 async function editHeading(text) {
   await click((await find({ role: 'button', name: 'Layers', region: 'Panels' })).ref);
-  await until('ui.present', { role: 'treeitem', name: 'Split hero' });
-  await click((await find({ role: 'treeitem', name: 'Split hero' })).ref);
-  // A project opens with the Inspector showing (#2964), its right rail button pressed (#2965): pressing it would hide it.
+  await until('ui.present', { role: 'treeitem', name: 'Split hero', exact: false });
+  await click((await find({ role: 'treeitem', name: 'Split hero', exact: false })).ref);
+  const inspector = await find({ role: 'button', name: 'Inspector', region: 'Right panels' });
+  if (!inspector.pressed) await click(inspector.ref);
   await until('ui.present', { role: 'textbox', name: 'Heading', scope: 'editor' });
   const field = await find({ role: 'textbox', name: 'Heading', scope: 'editor' });
   await act('ui.fill', { target: { ref: field.ref }, text });
@@ -202,11 +203,13 @@ try {
   await click((await find({ role: 'menuitem', name: 'App settings…', exact: false, scope: 'editor' })).ref);
   await until('ui.context', { dialog: 'App settings' });
   await click((await find({ role: 'tab', name: 'AI assistant', scope: 'editor' })).ref);
-  await until('ui.present', { role: 'textbox', name: 'API key (optional)', scope: 'editor' });
-  await act('ui.fill', { target: { ref: (await find({ role: 'textbox', name: 'API key (optional)', scope: 'editor' })).ref }, text: KEY });
+  const provider = await find({ role: 'button', name: 'OpenAI No key', exact: false, scope: 'editor' });
+  if (!provider.expanded) await click(provider.ref);
+  await until('ui.present', { role: 'textbox', name: 'OpenAI API key', scope: 'editor' });
+  await act('ui.fill', { target: { ref: (await find({ role: 'textbox', name: 'OpenAI API key', scope: 'editor' })).ref }, text: KEY });
   await act('ui.press', { key: 'Escape' });
-  await until('ui.context', { dialog: 'Save the API key you entered?' });
-  await click((await find({ role: 'button', name: 'Discard', scope: 'editor' })).ref);
+  await until('ui.context', { dialog: 'Discard the OpenAI key you typed?' });
+  await click((await find({ role: 'button', name: 'Discard and close', scope: 'editor' })).ref);
   await until('ui.context', { dialog: null });
   // The key, and a folder of the host's, sent later as arguments: the record keeps neither, whatever the field.
   ok(await call('project.summary', { find: KEY }), 'a search for the key');

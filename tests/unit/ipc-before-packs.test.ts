@@ -2,7 +2,8 @@
  * The editor's requests that the main process answers while the theme packs are still being verified (src/main/index.ts
  * `handle(..., { anytime: true })`). Everything else waits for verification, since nothing may reach a pack before it is
  * verified. Welcome's own requests are among those that do not wait (#958): it shows, with its recent projects, while
- * the packs are verified, and none of them reaches a pack.
+ * the packs are verified, and none of them reaches a pack: the newest project's card reads the picture kept of its first
+ * page (projects:recentPicture) from the app's own store of them, without checking it against the project or its theme.
  */
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
@@ -30,7 +31,7 @@ describe('requests answered before the theme packs are verified', () => {
   it('are exactly the failure screens’, Welcome’s and the menu button’s, none of which reaches a pack', () => {
     const all = channels();
     expect(all.size).toBeGreaterThan(50);
-    expect([...all].filter(([, anytime]) => anytime).map(([c]) => c).sort()).toEqual(['app:buildDetails', 'app:info', 'app:openExternal', 'app:quit', 'menu:popup', 'project:feed', 'project:snapshot', 'projects:recents']);
+    expect([...all].filter(([, anytime]) => anytime).map(([c]) => c).sort()).toEqual(['app:buildDetails', 'app:info', 'app:openExternal', 'app:quit', 'menu:popup', 'project:feed', 'project:snapshot', 'projects:recentPicture', 'projects:recents']);
     // What reaches a pack, or opens a project that does, still waits.
     for (const channel of ['app:catalogue', 'packs:preview', 'projects:open', 'projects:create', 'projects:trustAndOpen']) expect(all.get(channel)).toBe(false);
   });

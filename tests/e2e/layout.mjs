@@ -9,6 +9,7 @@ import { MOD, createProject, eventually, launch, scratch, step } from './harness
 const { WORK, SHOTS: OUT, cleanup } = scratch('layout');
 // No emulated viewport: the page follows the native window, so the sizes below are the window's own.
 const { app, win, errors } = await launch(WORK, {}, { viewport: null });
+const nativeWindow = await app.browserWindow(win);
 const name = 'Field Notes Bookshop and Neighbourhood Reading Room';
 await createProject(win, { name, parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
 const dir = (await win.evaluate(() => window.builder.projects.recents())).find((r) => r.name === name).dir;
@@ -78,9 +79,8 @@ const settled = async (width) => {
 };
 /** Size the native window's content area (what the editor gets), as dragging the window's corner would. */
 const size = async (width, height) => {
-  const content = await app.evaluate(
-    ({ BrowserWindow }, [w, h]) => {
-      const b = BrowserWindow.getAllWindows()[0];
+  const content = await nativeWindow.evaluate(
+    (b, [w, h]) => {
       b.setContentSize(w, h);
       const c = b.getContentBounds();
       return { width: c.width, height: c.height };
@@ -92,7 +92,7 @@ const size = async (width, height) => {
 };
 /** Zoom the interface, as View › Zoom In does: the same window then has fewer CSS pixels. */
 const zoomUi = async (factor, cssWidth) => {
-  await app.evaluate(({ BrowserWindow }, f) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(f), factor);
+  await nativeWindow.evaluate((b, f) => b.webContents.setZoomFactor(f), factor);
   return settled(cssWidth);
 };
 
@@ -128,8 +128,7 @@ const LEFT = win.getByRole('separator', { name: 'Resize sidebar' });
 const RIGHT = win.getByRole('separator', { name: 'Resize right panel' });
 
 step('the native window stops at its declared 1100×700 minimum, and the toolbar fits there');
-const smallest = await app.evaluate(({ BrowserWindow }) => {
-  const b = BrowserWindow.getAllWindows()[0];
+const smallest = await nativeWindow.evaluate((b) => {
   b.setSize(900, 600);
   const c = b.getContentBounds();
   return { minimum: b.getMinimumSize(), size: b.getSize(), content: { width: c.width, height: c.height } };

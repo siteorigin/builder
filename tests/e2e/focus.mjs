@@ -3,18 +3,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, openInspector, scratch, step, withTimeout } from './harness.mjs';
+import { createProject, eventually, launch, openInspector, sampleAsset, scratch, step, withTimeout } from './harness.mjs';
 
 const { WORK, SHOTS: OUT, cleanup } = scratch('focus');
 const { app, win, errors } = await launch(WORK);
 const frame = await createProject(win, { name: 'Focus Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: true });
 // Focus editing needs a managed image node; the shipped image parts are marked code elements.
-await win.evaluate(async () => {
+await win.evaluate(async (placements) => {
   const home = (await window.builder.project.snapshot()).state.site.homePageId;
-  for (const [name, assetId, ratio, index] of [
-    ['Editable focus hero', 'a_hero', '4/5', 0],
-    ['Editable focus media', 'a_studio', '4/3', 1]
-  ]) {
+  for (const [name, assetId, ratio, index] of placements) {
     const made = await window.builder.project.apply({ operations: [{ type: 'component.upsert', name,
       properties: { image: { type: 'image', label: 'Image', default: { assetId, alt: name } } },
       parts: { media: { nodeId: 'media', label: 'Image', styleControls: ['aspectRatio', 'objectFit', 'objectPosition'] } },
@@ -24,7 +21,10 @@ await win.evaluate(async () => {
     const placed = await window.builder.project.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, index, definitionId: made.results[0].definitionId }] }, { label: `Place ${name}` });
     if (!placed.ok) throw new Error(placed.error?.message);
   }
-});
+}, [
+  ['Editable focus hero', sampleAsset('hero'), '4/5', 0],
+  ['Editable focus media', sampleAsset('studio'), '4/3', 1]
+]);
 const dir = join(WORK, 'sites', 'focus-studio');
 const siteCss = () => readFileSync(join(dir, 'src/lib/siteorigin/styles/site.css'), 'utf8');
 const block = (css, media) => (media ? (css.split(`@media ${media}`)[1] ?? '').split('@media')[0] : css.split('@media')[0]);
@@ -81,13 +81,14 @@ await eventually(async () => assert.equal(await studio.evaluate((el) => getCompu
 await win.screenshot({ path: join(OUT, 'focus-01-square.png') });
 
 step('Portrait 1 in the Home hero, cropped to 16:9 on phones');
-await win.evaluate(async () => {
+const person1 = sampleAsset('person-1');
+await win.evaluate(async (assetId) => {
   const s = await window.builder.project.snapshot();
   const page = s.state.pages[s.state.site.homePageId];
   const hero = page.nodes[page.rootIds[0]];
-  const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: hero.id, prop: 'image', value: { assetId: 'a_person1', alt: 'Portrait of Hannah Wells' } }] }, { label: 'Change image' });
+  const r = await window.builder.project.apply({ operations: [{ type: 'instance.setProp', owner: { kind: 'page', id: page.id }, nodeId: hero.id, prop: 'image', value: { assetId, alt: 'Portrait of Hannah Wells' } }] }, { label: 'Change image' });
   if (!r.ok) throw new Error(JSON.stringify(r.error));
-});
+}, person1);
 const heroImg = await editableImage('Editable focus hero');
 await heroImg.waitFor({ timeout: 30000 });
 await selectPart(heroImg, 'Editable focus hero');
@@ -215,7 +216,7 @@ await eventually(async () => {
     const page = s.state.pages[s.state.site.homePageId];
     return page.nodes[page.rootIds[0]].props.image?.assetId;
   });
-  assert.notEqual(assetId, 'a_person1', 'Undo puts the hero’s own picture back');
+  assert.notEqual(assetId, person1, 'Undo puts the hero’s own picture back');
 });
 await undo();
 await eventually(() => assert.deepEqual(positions(siteCss()), [], 'Undo removes the square photo’s focus'));

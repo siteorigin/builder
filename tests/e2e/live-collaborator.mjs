@@ -311,7 +311,7 @@ try {
   await railTab('Components').click();
   await components().getByRole('heading', { name: 'Components', exact: true }).waitFor();
   await components().locator('.cmp-card[data-source="own"]', { hasText: 'Offer card' }).waitFor({ timeout: 15000 });
-  const groups = await components().locator('.cmp-group h4').allTextContents();
+  const groups = await components().locator('.cmp-group-label').allTextContents();
   assert.ok(groups.includes('Theme components') && groups.includes('Header and footer'), `the host’s components are listed: ${groups.join(', ')}`);
   // A theme component's picture is this computer's own copy of the theme's preview.
   await eventually(async () => assert.equal(await heroCard().locator('.component-thumb').getAttribute('data-thumb'), 'ready', 'the Split hero shows its pack’s preview'), 15000);

@@ -53,7 +53,7 @@ const panel = win.locator('.side-panel-view:not([hidden])');
 
 step('Insert shows pack thumbnails and sketches for sections that start empty');
 await win.getByRole('button', { name: 'Insert', exact: true }).click();
-const tiles = panel.locator('.insert-group[data-kind="section"] .insert-tile.section');
+const tiles = panel.locator('.insert-group[data-kind="section"] .insert-tile.section[data-key^="s:"]');
 const shots = tiles.locator('img.insert-shot');
 const sketches = tiles.filter({ has: win.locator('.sparse .sketch') });
 const empty = ['Carousel', 'Embed', 'Gallery', 'Map', 'Section', 'Split layout', 'Video'];

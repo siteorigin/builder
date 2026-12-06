@@ -2116,7 +2116,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     mkdirSync(join(path, '..', 'uploads'));
     writeFileSync(join(path, '..', 'uploads', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
     const source = await readWordPress(path, {});
-    expect(source.media).toEqual([expect.objectContaining({ path: realpathSync(join(path, '..', 'uploads', 'logo.svg')) })]);
+    expect(source.media).toHaveLength(1);
+    expect(realpathSync(source.media[0].path!)).toBe(realpathSync(join(path, '..', 'uploads', 'logo.svg')));
     expect(source.media[0].problem).toBeUndefined();
   });
 });

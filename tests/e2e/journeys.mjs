@@ -105,10 +105,10 @@ try {
 
   step('principal journey: the hero heading edited in the Inspector, saved and shown');
   await click({ role: 'button', name: 'Layers', region: 'Panels' });
-  await until('ui.present', { role: 'treeitem', name: 'Split hero' });
-  await click({ role: 'treeitem', name: 'Split hero' });
-  // A project opens with the Inspector showing (#2964), its right rail button pressed (#2965): pressing it would hide it.
-  await until('ui.present', { role: 'button', name: 'Inspector', region: 'Right panels' });
+  await until('ui.present', { role: 'treeitem', name: 'Split hero', exact: false });
+  await click({ role: 'treeitem', name: 'Split hero', exact: false });
+  const inspector = await find({ role: 'button', name: 'Inspector', region: 'Right panels' });
+  if (!inspector.pressed) await ok('ui.click', { target: { ref: inspector.ref } });
   await until('ui.present', editor('textbox', 'Heading'));
   await fill(editor('textbox', 'Heading'), HEADING);
   await press('Tab');

@@ -68,7 +68,7 @@ try {
   assert.equal(await destination.locator('svg[data-host-mark="vercel"]').count(), 1, 'with its mark');
   assert.match(await card.innerText(), /Not connected/);
   const mark = await desktopCursor(app);
-  await card.getByRole('button', { name: 'Create a token in Vercel' }).click();
+  await card.getByRole('button', { name: 'Create an access token in Vercel' }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, mark)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://vercel.com/account/tokens']));
 
   const shoot = async (name) => {
@@ -81,8 +81,8 @@ try {
   await shoot('connect');
 
   step('a token connects it, and the account is named');
-  await card.getByLabel('Access token').fill(TOKEN);
-  await card.getByLabel('Access token').press('Enter');
+  await card.getByLabel('Access token', { exact: true }).fill(TOKEN);
+  await card.getByLabel('Access token', { exact: true }).press('Enter');
   await eventually(async () => assert.match(await card.innerText(), /Connected as ada/));
   assert.equal((await fake()).token, TOKEN);
 
