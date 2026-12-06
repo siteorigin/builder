@@ -136,7 +136,7 @@ describe.skipIf(!browserInstalled)('notices (#827)', { timeout: 30_000 }, () => 
     await page.evaluate(`openModal(true)`);
     await awayFromNotices();
     await say('Raised by the dialog');
-    const opacity = (text: string) => notice(text).evaluate('(el) => getComputedStyle(el).opacity');
+    const opacity = (text: string) => page.evaluate<string>(`getComputedStyle([...document.querySelectorAll('.toast')].find((n) => n.textContent.includes(${JSON.stringify(text)}))).opacity`);
     expect(await notice('Not a project folder').getAttribute('data-stale')).toBe('');
     await expect.poll(() => opacity('Not a project folder')).toBe('0.45');
     expect(await notice('Raised by the dialog').getAttribute('data-stale')).toBeNull();
