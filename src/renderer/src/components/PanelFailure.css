@@ -1,0 +1,11 @@
+@layer components {
+  /* One panel that failed while showing (PanelFailure.tsx): what happened and its way back, in the panel's own space,
+     so the rest of the editor carries on around it. The red is the failure's, with its icon and words. */
+  .panel-failure { display: flex; flex-direction: column; gap: 10px; margin: 12px; padding: 12px 14px; border-radius: var(--r-sm); background: var(--red-soft); color: var(--text); font-size: 13px; line-height: 1.45; text-wrap: pretty; }
+  .panel-failure-head { display: flex; align-items: flex-start; gap: 8px; }
+  .panel-failure-head svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--red); }
+  .panel-failure h3 { margin: 0; font-size: 13px; font-weight: 600; outline-offset: 2px; }
+  .panel-failure p { margin: 0; color: var(--text-2); }
+  .panel-failure-detail { margin: 6px 0 0; padding: 8px 10px; max-height: 180px; overflow: auto; border-radius: var(--r-sm); background: var(--panel); border: 1px solid var(--border); color: var(--text-2); font: 11px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .panel-failure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+}
