@@ -66,7 +66,7 @@ export const IMPORT_IMAGE_EXTENSIONS = [...IMAGE_EXTENSIONS, ...PHOTO_EXTENSIONS
 /** Above this a JPEG or PNG is offered a web-sized copy at import: the size Assets flags as a large file. */
 export const LARGE_PHOTO_BYTES = 1_500_000;
 /** The largest photo the importer reads to make a web-sized copy of; what it stores is still held to MAX_BYTES. */
-const CONVERT_MAX_BYTES = 64 * 1024 * 1024;
+export const CONVERT_MAX_BYTES = 64 * 1024 * 1024;
 
 /** Why a picture over the decode cap (MAX_VARIANT_PIXELS) is not added, as the end of "{file} was not imported because …". */
 const TOO_MANY_PIXELS = 'it is over 100 megapixels, too large to make web-sized copies of. Save a smaller copy of it in an image editor, then add that.';

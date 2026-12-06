@@ -3,7 +3,7 @@
  * project, skipping them changes nothing, and the author's choice to update them reaches the import, as one change.
  * An import into Posts brings the export's pages too (#1847).
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -630,5 +630,42 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     expect(await downloading).toEqual({ ok: false });
     await vi.waitFor(() => expect(kept()).toEqual([]));
     expect(await c.commitPostImport(first.id, key(), false)).toMatchObject({ ok: false });
+  });
+});
+
+describe('a picture over what an import takes (#3651)', { timeout: 60_000 }, () => {
+  const MISSING = 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg';
+  /** The export's missing picture, put in the uploads folder at `megabytes` (a sparse file: nothing is written). */
+  const big = async (megabytes: number) => {
+    const dir = await exportFolder();
+    mkdirSync(join(dir, 'uploads/2019/05'), { recursive: true });
+    writeFileSync(join(dir, 'uploads/2019/05/missing.jpg'), '');
+    truncateSync(join(dir, 'uploads/2019/05/missing.jpg'), megabytes * 1024 * 1024);
+    return dir;
+  };
+
+  it('says its size and how to bring it, in the review and in the post’s note, where it was said to be missing', async () => {
+    const c = await open();
+    const preview = await review(c, join(await big(68), 'export.xml'));
+    expect(preview.missing).toMatchObject([{ ref: MISSING, problem: 'it is 68 MB, and an import takes pictures up to 25 MB: make it smaller, then add it in Assets' }]);
+    expect(preview.missing[0]).not.toHaveProperty('download');
+    expect(preview.posts.find((p) => p.title === 'Summer plans')!.notes.join(' ')).toContain('it is 68 MB');
+    expect(JSON.stringify(preview)).not.toContain('not in the chosen folder');
+  });
+
+  it('sends a JPEG that Assets takes straight there', async () => {
+    const c = await open();
+    const preview = await review(c, join(await big(30), 'export.xml'));
+    expect(preview.missing).toMatchObject([{ problem: 'it is 30 MB, and an import takes pictures up to 25 MB: add it in Assets, which makes a web-sized copy' }]);
+  });
+
+  it('still uses a smaller copy of it that is there', async () => {
+    const c = await open();
+    const dir = await big(30);
+    const xml = join(dir, 'export.xml');
+    writeFileSync(xml, readFileSync(xml, 'utf8').replaceAll('/missing.jpg', '/missing-1024x768.jpg'));
+    writeFileSync(join(dir, 'uploads/2019/05/missing-1024x768.jpg'), await sharp({ create: { width: 16, height: 16, channels: 3, background: { r: 1, g: 2, b: 3 } } }).jpeg().toBuffer());
+    const preview = await review(c, join(dir, 'export.xml'));
+    expect(preview.missing).toEqual([]);
   });
 });

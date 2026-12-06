@@ -10,6 +10,7 @@ import { extname } from 'node:path';
 import type { SourceMedia } from './source';
 import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { safeSegments } from './files';
+import { CONVERT_MAX_BYTES } from '../project/assets';
 import { downloadAddressProblem } from './download';
 import { FOLDER_WORDING, type PictureLookup, type PictureWording } from './pictures';
 
@@ -25,6 +26,14 @@ export const localAddressProblem = (host: string, offSite = false, { place, rest
   offSite
     ? `it is on this computer or the local network (${host}), which is never downloaded from, and only pictures in ${place} are imported: add it in Assets`
     : `${notThere(place)}, and its old address (${host}) is on this computer or the local network, which is never downloaded from: ${restore}`;
+
+/** Why a picture in the folder that is over what an import takes is left out, and how to bring it (#3651). */
+export const oversizeProblem = (size: number, ext: string) => {
+  const mb = Math.ceil(size / (1024 * 1024));
+  const head = `it is ${mb} MB, and an import takes pictures up to ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`;
+  // Assets reads a JPEG or PNG up to 64 MB and keeps a web-sized copy of it.
+  return size <= CONVERT_MAX_BYTES && ['jpg', 'jpeg', 'png'].includes(ext) ? `${head}: add it in Assets, which makes a web-sized copy` : `${head}: make it smaller, then add it in Assets`;
+};
 
 /**
  * A reference's path segments from the folder's root, read against `dir` (the segments of the folder the post is
@@ -178,6 +187,23 @@ export class MediaTable {
         if (found) break;
       }
       if (!found) {
+        // Only when no candidate fits at all: the original is tried before its resized name, so a smaller copy is still used.
+        let big: { size: number; ext: string } | null = null;
+        if (this.lookup.oversize) {
+          for (const c of p.candidates) {
+            const size = await this.lookup.oversize(c, MAX_PICTURE_BYTES);
+            if (size !== null) {
+              big = { size, ext: extname(c[c.length - 1]).slice(1).toLowerCase() };
+              break;
+            }
+          }
+        }
+        if (big && PICTURE_EXTENSIONS.includes(big.ext)) {
+          // No download could bring it either: it is the same size on the old site.
+          p.media.problem = oversizeProblem(big.size, big.ext);
+          p.media.picture = p.picture;
+          continue;
+        }
         if (p.local) p.media.problem = localAddressProblem(p.local, false, this.lookup);
         else {
           p.media.problem = notThere(this.lookup.place);

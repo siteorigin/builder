@@ -8,7 +8,7 @@
  */
 import { promises as fs } from 'node:fs';
 import { basename } from 'node:path';
-import { containedFile, readContained } from './files';
+import { containedFile, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
 
 /** How the review speaks of where pictures were looked for. */
@@ -34,6 +34,8 @@ export interface PictureLookup extends PictureWording {
    * where it is (its last segment its name) and what it was when found, for the import to read only that very file.
    */
   find(segments: string[], maxBytes: number): Promise<{ path: string; stamp?: string } | null>;
+  /** The size of the file at `segments` when it is there but larger than `maxBytes` (what `find` refuses for its size), else null (#3651). */
+  oversize?(segments: string[], maxBytes: number): Promise<number | null>;
 }
 
 /** Pictures looked for under folder `root` (whose real path is `realRoot`), never outside it or through a link. */
@@ -41,7 +43,8 @@ export function folderLookup(root: string, realRoot: string): PictureLookup {
   return {
     ...FOLDER_WORDING,
     origin: { kind: 'folder', place: FOLDER_WORDING.place, root, realRoot },
-    find: (segments, maxBytes) => containedFile(realRoot, root, segments, maxBytes)
+    find: (segments, maxBytes) => containedFile(realRoot, root, segments, maxBytes),
+    oversize: (segments, maxBytes) => oversizeFile(realRoot, root, segments, maxBytes)
   };
 }
 
