@@ -1828,8 +1828,10 @@ export interface PostImportPreviewPost {
   /** For one already here: as updating leaves it (#2276), `draftHere` as it is now, which skipping leaves it. */
   draft: boolean;
   draftHere?: boolean;
-  /** Why a post published at the source arrives as a draft. */
+  /** Why it arrives as a draft. */
   draftReason?: string;
+  /** A WordPress post published on the old site, with or without a password. */
+  wasLive?: true;
   route: string;
   /** The slug it had, when it takes a numbered one because its address is taken. */
   wantedSlug?: string;

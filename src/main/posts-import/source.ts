@@ -61,8 +61,10 @@ export interface SourcePost {
   /** YYYY-MM-DD, or null when the source has no date the import can read. */
   date: string | null;
   draft: boolean;
-  /** Why a post published at the source arrives as a draft (scheduled, private, password-protected...). */
+  /** Why it arrives as a draft when it isn't one at the source alone (scheduled, private, password-protected...). */
   draftReason?: string;
+  /** A WordPress post published on the old site, with or without a password: the review says so of those kept as drafts. */
+  wasLive?: true;
   author?: string;
   /** YYYY-MM-DD it was last revised, when the source says. */
   updatedAt?: string;
@@ -115,7 +117,7 @@ export interface SourcePage {
   /** The slug it had, if any; the plan makes one from the title otherwise. */
   slug: string;
   draft: boolean;
-  /** Why a page published at the source arrives as a draft (private, password-protected...). */
+  /** Why it arrives as a draft when it isn't one at the source alone (private, password-protected...). */
   draftReason?: string;
   /** The text: a picture's assetId is a media key, and a link to another imported page goes to `page:<key>`. */
   body: RichText;
