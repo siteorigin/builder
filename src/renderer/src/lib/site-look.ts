@@ -14,7 +14,7 @@ function resolve(tokens: Tokens, variation: { tokens: Record<string, unknown> } 
  * The site's own colours and type as CSS variables for the New Project sketch: the theme's tokens, with a style
  * variation's values laid over them the way the project applies it.
  */
-export function siteLookVars(tokens: Tokens, variation?: Pick<StyleVariation, 'tokens'>): CSSProperties {
+export function siteLookVars(tokens: Tokens, variation?: Pick<StyleVariation, 'tokens'>): Record<string, string> {
   const read = (id: string) => {
     return resolve(tokens, variation, id);
   };
@@ -28,7 +28,7 @@ export function siteLookVars(tokens: Tokens, variation?: Pick<StyleVariation, 't
     '--site-inverse': read('color.inverse'),
     '--site-on-inverse': read('color.on-inverse')
   };
-  return Object.fromEntries(Object.entries(vars).filter(([, v]) => v)) as CSSProperties;
+  return Object.fromEntries(Object.entries(vars).filter(([, v]) => v)) as Record<string, string>;
 }
 
 /** The three swatches a style shows in its picker: surface, ink and accent. */
