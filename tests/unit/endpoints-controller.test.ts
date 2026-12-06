@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 /** A stand-in for Electron's utility process that starts at once and exits when asked to stop. */
 class FakeWorker extends EventEmitter {
@@ -70,7 +71,7 @@ async function opened(dir?: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
   let restarts = 0;
-  c.startRuntime = async () => void restarts++;
+  partOf(c, 'lifecycle').startRuntime = async () => void restarts++;
   controllers.push(c);
   expect((await c.trustAndOpen(at)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -186,9 +187,10 @@ describe('the Endpoints panel', () => {
     servers.push(server);
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const ctl = c as unknown as { dev: unknown; early: unknown; publishedRevision: number | null; publishedTicket: number; publishMoved(): void };
+    const ctl = c as unknown as { dev: unknown };
+    const lifecycle = partOf<{ early: unknown; publishedRevision: number | null; publishedTicket: number; publishMoved(): void }>(c, 'lifecycle');
     // The preview has started (startRuntime is stubbed here, so the opening's own hold is never handed over).
-    ctl.early = null;
+    lifecycle.early = null;
     let holding = 0;
     ctl.dev = {
       url,
@@ -208,9 +210,9 @@ describe('the Endpoints panel', () => {
         // Vite takes the files a little later, and only then says the revision is published.
         setTimeout(() => {
           events.push('published');
-          ctl.publishedRevision = Math.max(ctl.publishedRevision ?? 0, revision);
-          ctl.publishedTicket = Math.max(ctl.publishedTicket, ticket);
-          ctl.publishMoved();
+          lifecycle.publishedRevision = Math.max(lifecycle.publishedRevision ?? 0, revision);
+          lifecycle.publishedTicket = Math.max(lifecycle.publishedTicket, ticket);
+          lifecycle.publishMoved();
           setTimeout(() => {
             events.push('routed');
             routed = true;

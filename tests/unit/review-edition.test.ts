@@ -11,6 +11,7 @@ import { promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', documents: '', builds: 0, duringBuild: null as null | ((signal?: AbortSignal) => Promise<void>), saveAs: null as null | string, saveDialogs: [] as Array<{ defaultPath?: string; filters?: unknown }>, revealed: [] as string[], dialogHold: null as null | Promise<void> }));
 vi.mock('electron', () => ({
@@ -127,7 +128,7 @@ function fakeShooter(opts: { unavailable?: Record<string, number[]>; throws?: Re
 async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -417,8 +418,8 @@ describe('capturing a review edition', () => {
     const { shoot, asked } = fakeShooter();
     c.reviewShoot = shoot;
     // Stopped as the build's tools are looked at, the last step before the build itself.
-    const ready = (c as unknown as { toolsUnready: (s: unknown) => Promise<string | null> }).toolsUnready.bind(c);
-    (c as unknown as { toolsUnready: (s: unknown) => Promise<string | null> }).toolsUnready = async (s) => {
+    const ready = partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready.bind(partOf(c, 'lifecycle'));
+    partOf<{ toolsUnready: (s: unknown) => Promise<string | null> }>(c, 'lifecycle').toolsUnready = async (s) => {
       c.stopReviewCapture('late');
       return ready(s);
     };

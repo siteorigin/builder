@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editorView } from './editor-feed';
+import { partOf } from './controller-parts';
 
 /** A stand-in for Electron's utility process that starts at once and exits when asked to stop. */
 class FakeWorker extends EventEmitter {
@@ -282,7 +283,7 @@ describe('pointing at a recent project on Welcome', () => {
     const dir = await recentProject(c, 'taken');
     c.warm(dir);
     await until(() => forkedIn(dir).length === 2, 'the warm start to fork');
-    (c as unknown as { warmed: { lease: InstanceType<typeof ProjectSession> } | null }).warmed!.lease.emit('lock-lost');
+    partOf<{ warmed: { lease: InstanceType<typeof ProjectSession> } | null }>(c, 'lifecycle').warmed!.lease.emit('lock-lost');
     await until(() => !c.isWarm, 'the warm start to end');
     expect(running()).toHaveLength(0);
   });

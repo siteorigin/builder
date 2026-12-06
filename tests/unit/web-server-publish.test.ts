@@ -13,6 +13,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FTPS_HOST_AVAILABLE, startFtpsHost, type FtpsHost } from './ftps-test-server';
 import { startSftpHost, type SftpHost } from './sftp-test-server';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -94,7 +95,7 @@ async function site(opts: { url?: string; name?: string } = {}) {
   const c = new Controller(() => null);
   const sent: unknown[] = [];
   c.send = (channel: string, payload?: unknown) => void sent.push([channel, payload]);
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   c.pageCheck = async () => ({ status: 'working' });
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
@@ -484,8 +485,8 @@ describe('publishing to the author’s own web server', () => {
     symlinkSync(host.root, ftps.root);
     expect(await c.hostingSetWebServer(at.request({ protocol: 'ftps', port: ftps.port, password: undefined }))).toMatchObject({ code: 'untrusted-server' });
     // The target is written, and then the write is said to have failed (its folder's sync, say).
-    const fenced = c as unknown as { writeFence(s: unknown): (f: () => Promise<unknown>) => Promise<unknown> };
-    const fence = fenced.writeFence.bind(c);
+    const fenced = partOf<{ writeFence(s: unknown): (f: () => Promise<unknown>) => Promise<unknown> }>(c, 'assets');
+    const fence = fenced.writeFence.bind(fenced);
     fenced.writeFence = (s) => async (f) => {
       fenced.writeFence = fence;
       await fence(s)(f);
@@ -576,7 +577,7 @@ describe('publishing to the author’s own web server', () => {
     await at.c.close();
     const c = new Controller(() => null);
     c.send = () => undefined;
-    c.startRuntime = async () => undefined;
+    partOf(c, 'lifecycle').startRuntime = async () => undefined;
     c.pageCheck = async () => ({ status: 'working' });
     controllers.push(c);
     expect((await c.trustAndOpen(copy)).ok).toBe(true);

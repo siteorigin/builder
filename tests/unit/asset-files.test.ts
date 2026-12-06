@@ -13,6 +13,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
 import type { SavedAltReview } from '../../src/shared/api';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 
@@ -681,7 +682,7 @@ describe('a project whose picture was moved out of its folder', () => {
     const { c, dir } = await openProject();
     const s = c.session!;
     await s.refreshAssetFiles();
-    for (const watcher of (c as unknown as { watchers: Array<{ close(): void }> }).watchers) watcher.close();
+    for (const watcher of partOf<{ watchers: Array<{ close(): void }> }>(c, 'external').watchers) watcher.close();
     unlinkSync(join(dir, s.state.assets.assets[READING].file));
     await until(() => c.snapshot()!.missingAssets.some((m) => m.assetId === READING && m.original), 'the silent watch to be recovered by the asset poll', 20_000);
   });

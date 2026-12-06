@@ -8,6 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', pick: null as null | (() => Promise<string>), picked: 0 }));
 vi.mock('electron', () => ({
@@ -81,7 +82,7 @@ async function openProject(name = 'Bookshop') {
   await (await ProjectSession.create(dir, createStarterState('business', name, false))).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

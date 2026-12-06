@@ -1,0 +1,262 @@
+/**
+ * What the editor and a live session's guests are shown of the open project, moved out of the Controller (#3716): the
+ * snapshot and the change feed the editor is sent, the copy of the project guests are given, and the edits they make.
+ */
+import type { WebContents } from 'electron';
+import { homedir } from 'node:os';
+import type { ProjectSnapshot } from '@shared/api';
+import type { ProjectState } from '@shared/types';
+import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
+import { ProjectSession } from '../project/session';
+import { missingFileDiagnostics } from '../project/asset-files';
+import { LIVE_BATCH_LABEL_MAX, type LiveEditBatch } from '@shared/live/capabilities';
+import { MAX_MESSAGE_LENGTH } from '@shared/live/limits';
+import { normalizeDisplayName, RPC_ERROR_CODES, type RpcError } from '@shared/live/messages';
+import { liveSnapshot, scrubHostPaths, type LiveApplyResult, type LiveProjectSnapshot, type LiveSnapshotSource } from '@shared/live/snapshot';
+import { guestEditProblem } from '@engine/guest-edits';
+import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
+import { shippedHashes } from '@engine/shipped-copy';
+import type { LiveGuestEdit } from '../live/host';
+import { perf } from '../perf';
+import { packsGeneration } from '@catalogue/index';
+import type { ControllerContext, Coordinators } from './context';
+
+/** Project health's missing-file entries; a hand-edited project may not follow the shapes they are worked out from. */
+function safeMissingDiagnostics(s: ProjectSession) {
+  try {
+    // The uses the snapshot shows, worked out once per state.
+    return missingFileDiagnostics(s.state, s.missingAssets, () => s.assetUsages());
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * One operation's result as a live-session guest is given it: the IDs of what it made (`nodeId`, `pageId`,
+ * `definitionIds`…), which the guest's next edit can name, and nothing else the engine reports.
+ */
+function sharedIds(result: Record<string, unknown>): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  for (const [key, value] of Object.entries(result ?? {})) {
+    if (!/^[a-z][A-Za-z]*Ids?$/.test(key)) continue;
+    if (typeof value === 'string') out[key] = value;
+    else if (Array.isArray(value) && value.every((v) => typeof v === 'string')) out[key] = value as string[];
+  }
+  return out;
+}
+
+/** Asset usage counts; a project open read-only may hold shapes that cannot be counted. */
+function safeUsages(s: ProjectSession): Record<string, number> {
+  try {
+    return s.assetUsages();
+  } catch (e) {
+    if (s.readOnly) return {};
+    throw e;
+  }
+}
+
+/** The open project as the editor and a live session's guests see it. */
+export class SnapshotFeed {
+  /** What this sees of the Controller: read when needed, never a copy. */
+  private readonly context: ControllerContext;
+  /** The other coordinators the Controller made with this one. */
+  private readonly peers: Coordinators;
+
+  constructor(context: ControllerContext, peers: Coordinators) {
+    this.context = context;
+    this.peers = peers;
+  }
+
+  /** The snapshot guests were last given, and what it was made from (guestSnapshot): a copy of the whole project, let
+   *  go as soon as the live session ends and when the project closes (#1039). */
+  shared: (LiveSnapshotSource & { kept: object; packs: number; snapshot: LiveProjectSnapshot }) | null = null;
+
+  /**
+   * Each open project's documents as of its last change that finished, with that change's revision. A save installs
+   * its documents before its files have all landed and its revision moves on, so guests are given these instead:
+   * never the documents of one revision under the number of the one before (#766). Keyed weakly by the session, so an
+   * entry goes with its project once it is closed, and never keeps it (#1039).
+   */
+  settled = new WeakMap<ProjectSession, { state: ProjectState; revision: number }>();
+
+  /** The editor is sent each change against the copy it was sent before (#967), while it is the same page's. */
+  private feed = new ProjectFeed();
+
+  private feedTo: WebContents | null = null;
+
+  snapshot(): ProjectSnapshot | null {
+    const s = this.context.session;
+    if (!s) return null;
+    const timing = perf.span('controller.snapshot', { revision: s.revision });
+    const starter = this.peers.lifecycle.starter;
+    const snap: ProjectSnapshot = {
+      dir: s.dir,
+      state: s.state,
+      revision: s.revision,
+      history: s.historyInfo(),
+      versions: s.versionsInfo(),
+      // Missing image files are for the author, not the AI: it cannot bring them back, and its checks compare messages.
+      diagnostics: [...s.diagnostics(), ...safeMissingDiagnostics(s), ...s.refusedSourceDiagnostics()],
+      runtime: this.peers.lifecycle.runtimeStatus(),
+      recoveryNotes: s.openNotes.length ? [...s.recoveryNotes, ...s.openNotes] : s.recoveryNotes,
+      aiBusy: this.context.aiBusy(),
+      aiRunId: this.context.aiRunId(),
+      assetUsage: safeUsages(s),
+      missingAssets: s.missingAssets,
+      conflicts: s.shownConflicts,
+      savedCopies: s.savedCopies,
+      cloudCopies: s.cloudCopies,
+      keptPageModules: s.keptPageModules,
+      readOnly: s.readOnly,
+      themeUpdates: s.readOnly ? undefined : s.themeUpdates(),
+      localState: this.peers.lifecycle.localState,
+      workspaceKey: this.peers.lifecycle.workspaceKey ?? '',
+      recentExports: this.peers.exports.recentExports,
+      ...(this.peers.exports.websiteBaseline ? { unexported: this.peers.exports.unexported(s) } : {}),
+      // Another app may be publishing a project open read-only, so nothing is said of its live site.
+      ...this.peers.exports.shownPublishStatus(s),
+      sourceSyncStatus: this.peers.sources.sourceSyncStatus,
+      performance: this.peers.exports.performanceStatus(),
+      saveFailure: s.saveFailure,
+      ...(this.peers.lifecycle.keptPage ? { keptPage: this.peers.lifecycle.keptPage } : {}),
+      ...(starter?.session === s && starter.standIn.active ? { starterPage: { pageId: starter.standIn.pageId, route: starter.standIn.route } } : {})
+    };
+    timing();
+    return snap;
+  }
+
+  broadcast() {
+    this.sendSnapshot();
+    this.context.live.editorChanged();
+  }
+
+  /**
+   * Send the editor the project as it is now, as a change from the copy it was sent before (shared/project-feed.ts):
+   * whole to another window than the one last sent to, and after `forgetEditorCopy`.
+   */
+  sendSnapshot(): boolean {
+    const snap = this.snapshot();
+    if (!snap) return false;
+    const w = this.context.getWindow();
+    const to = w && !w.isDestroyed() ? w.webContents : null;
+    if (this.feedTo !== to) {
+      this.feed.reset();
+      this.feedTo = to;
+    }
+    const change = this.feed.next(snap);
+    try {
+      this.context.send('project:changed', change);
+    } catch (e) {
+      // Never sent: the next one is whole, not a change from a copy the editor never had.
+      this.feed.reset();
+      throw e;
+    }
+    return true;
+  }
+
+  /** The editor's copy of the project is gone (its window closed, the project closed): the next one sent is whole. */
+  forgetEditorCopy() {
+    this.feed.reset();
+  }
+
+  /**
+   * The editor holds a copy a change does not fit (it missed one): send it the whole project on project:changed. False
+   * when there is none to send (no project is open).
+   */
+  resyncEditor(): boolean {
+    this.feed.reset();
+    return this.sendSnapshot();
+  }
+
+  /**
+   * The project as it is now, whole, for an editor page that has just loaded: the changes sent from here on are made
+   * against it. Null when no project is open.
+   */
+  editorFeed(): ProjectChange | null {
+    const snap = this.snapshot();
+    const w = this.context.getWindow();
+    this.feed.reset();
+    this.feedTo = w && !w.isDestroyed() ? w.webContents : null;
+    return snap ? this.feed.next(snap) : null;
+  }
+
+  /**
+   * The project as a live session's guests are given it, in the opening `opening` (shared/live/snapshot.ts): its
+   * documents, with nothing of this computer in them, and whether it can be edited now. The same object while none of
+   * that has changed, so guests are sent each change once.
+   */
+  guestSnapshot(opening: string): LiveProjectSnapshot | null {
+    const s = this.context.session;
+    if (!s || !this.peers.lifecycle.workspaceKey || opening !== this.peers.lifecycle.workspaceKey) return null;
+    const settled = this.settled.get(s) ?? { state: s.state, revision: s.revision };
+    const source = { state: settled.state, revision: settled.revision, readOnly: !!s.readOnly, aiBusy: this.context.aiBusy(), runtime: this.peers.lifecycle.runtimeStatus().state };
+    // Sample content the author keeps as it is leaves the guests' Project health too, at the same revision.
+    const kept = s.samplesKept;
+    // What is worked out from the documents and the themes: the themes loaded again (#3781) change it at the same revision.
+    const packs = packsGeneration();
+    const last = this.shared;
+    if (last && last.packs === packs && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
+    const same = !!last && last.state === source.state && last.packs === packs;
+    // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
+    const copyEditable = same ? last.copyEditable : copyEditableProps(source.state);
+    // Which of them are as the app bundles them, code and all: guests are sent no code to tell (#2184).
+    const shipped = same ? last.shipped : shippedHashes(source.state);
+    // Project health of the documents the guests are sent (#1797), which may be a revision behind this session's own.
+    const diagnostics = same && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
+    const snapshot = liveSnapshot({ ...source, copyEditable, shipped, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
+    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, packs, snapshot };
+    return snapshot;
+  }
+
+  /**
+   * Make a live-session collaborator's edit (#765), already checked against what collaborators may do
+   * (shared/live/capabilities.ts), in the opening `opening`: through the same pipeline as the editor's own edits, in
+   * turn with them, as a History step of its own that names the guest. Never code, whatever Settings allow. Refused, as
+   * local edits are, while the AI is making changes or the project is read-only; and refused whole if, by the time it
+   * would be saved, the guest's access has changed or it would change where a contact form sends its messages. A copy
+   * editor's edit is held, as it would be saved, to what a copy editor may change (engine/copy-editor.ts).
+   */
+  async applyGuest(opening: string, guest: LiveGuestEdit, batch: LiveEditBatch): Promise<LiveApplyResult> {
+    const session = this.context.session;
+    const refuse = (code: RpcError['code'], message: string, recoverable: boolean): LiveApplyResult => ({ ok: false, error: { code, message, recoverable } });
+    const gone = () => this.context.session !== session || this.peers.lifecycle.workspaceKey !== opening || !!this.peers.lifecycle.closing;
+    if (!session || gone()) return refuse('UNAVAILABLE', 'The host’s project is not open.', true);
+    if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
+    if (this.context.aiBusy()) return refuse('BUSY', 'The host’s AI is making changes. Try again once it has finished.', true);
+    // Whatever a guest is told, in the engine's words or the host's, names nothing of this computer.
+    const shared = (error: RpcError): LiveApplyResult => ({ ok: false, error: { ...error, message: scrubHostPaths(error.message, [session.dir, homedir()]).slice(0, MAX_MESSAGE_LENGTH) } });
+    let refusal: RpcError | null = null;
+    // The project as the batch would leave it is the same however often the guard asks: checked once.
+    let checked: { next: ProjectState; problem: { message: string; operationIndex?: number } | null } | null = null;
+    const problem = (next: ProjectState) => {
+      const message = guestEditProblem(session.state, next);
+      if (message) return { message };
+      return guest.role === 'copy-editor' ? copyEditorBatchProblem(session.state, next, batch.operations) : null;
+    };
+    const guard = (next: ProjectState | null) => {
+      refusal =
+        guest.check() ??
+        (gone() ? { code: 'UNAVAILABLE', message: 'The host’s project is not open.', recoverable: true } : null) ??
+        (this.context.aiBusy() ? { code: 'BUSY', message: 'The host’s AI is making changes. Try again once it has finished.', recoverable: true } : null);
+      if (!refusal && next) {
+        if (checked?.next !== next) checked = { next, problem: problem(next) };
+        if (checked.problem) refusal = { code: 'PERMISSION_DENIED', message: checked.problem.message, recoverable: false, ...(checked.problem.operationIndex !== undefined ? { operationIndex: checked.problem.operationIndex } : {}) };
+      }
+      return refusal ? { code: 'CANCELLED' as const, message: refusal.message, recoverable: refusal.recoverable } : null;
+    };
+    const label = `${normalizeDisplayName(batch.label, LIVE_BATCH_LABEL_MAX) ?? 'Edit'} (${guest.displayName})`;
+    const r = await session.apply(
+      { operations: batch.operations, ...(batch.expectedRevision !== undefined ? { expectedRevision: batch.expectedRevision } : {}) },
+      { label, source: 'user', guestName: guest.displayName, ...(guest.grantId ? { guestGrant: guest.grantId } : {}), codeAllowed: false, guard }
+    );
+    if (refusal) return shared(refusal);
+    if (r.ok) return { ok: true, revision: r.revision, results: (r.results ?? []).map(sharedIds) };
+    if (session.readOnly) return refuse('READ_ONLY', 'The host’s project is open read-only, so it can’t be changed now.', false);
+    // A save of the host's that did not finish is the host's to retry, in their Project health (#3840): never the guest's.
+    if (session.saveUnfinished) return refuse('CONFLICT', 'The host’s last save did not finish, so nothing more is saved until the host finishes it.', false);
+    const error = r.error ?? { code: 'INTERNAL', message: 'The host could not make that edit.', recoverable: false };
+    const code = (RPC_ERROR_CODES as readonly string[]).includes(error.code) ? (error.code as RpcError['code']) : 'INTERNAL';
+    // The engine's words, never its details.
+    return shared({ code, message: error.message, recoverable: error.recoverable });
+  }
+}

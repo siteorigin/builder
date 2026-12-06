@@ -11,6 +11,7 @@ import type { ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { ProjectFeedReader, type ProjectChange } from '@shared/project-feed';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -57,7 +58,7 @@ async function openProject() {
     editor.changes.push(change);
     if (!editor.reader.read(change)) editor.unread++;
   };
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   // The opening's own write, the project's starting version (#1156), is in before the test's first change.
   await c.startingVersion;
   return { dir, c, session, editor };
@@ -194,7 +195,7 @@ describe('the editor’s copy of the open project', { timeout: 60_000 }, () => {
     c.aiRunId = () => null;
     c.broadcast();
     // As the preview reporting it is starting, which the editor is sent with the project (onStatus).
-    (c as unknown as { status(s: object): void }).status({ state: 'starting' });
+    partOf<{ status(s: object): void }>(c, 'lifecycle').status({ state: 'starting' });
     c.broadcast();
     const sent = editor.changes.slice(from);
     expect(sent.length).toBeGreaterThanOrEqual(3);

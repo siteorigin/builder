@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -46,7 +47,7 @@ async function opened() {
   const dir = join(temp('project'), 'site');
   await (await ProjectSession.create(dir, createStarterState('showcase', 'Harbour', false))).close();
   const session = await ProjectSession.open(dir, 'this-window');
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   return { c, session, opening: c.snapshot()!.workspaceKey };
 }
 

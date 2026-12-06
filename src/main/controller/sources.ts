@@ -1,0 +1,368 @@
+/**
+ * The project's external sources (#680, #1859), moved out of the Controller (#3716): their syncs and the status each
+ * leaves, the assistant's source tools, testing and saving their settings, and a collection's record files and CSV.
+ */
+import { app, dialog } from 'electron';
+import { basename, join } from 'node:path';
+import type { CollectionCsvResult, RecordFileResult, SourceReply, SourceSettingsDraft, SourceSyncStatus } from '@shared/api';
+import type { EditOperation } from '@shared/ops';
+import type { ProjectState, SourceDoc } from '@shared/types';
+import { exportedSourcesProblem } from '../export';
+import { ProjectSession } from '../project/session';
+import { written } from '../project/save-error';
+import { importPackageImage } from '../project/assets';
+import { sourceSpoolRoot, sourceStores, sourceSyncRunner } from '../sources/process';
+import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from '../sources/sync';
+import { keptSyncResult, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from '../sources/sync-status';
+import { createAgentSources } from '../sources/agent';
+import { sourceFingerprint } from '@shared/sources';
+import type { SourceToolHost } from '@agent/source-tools';
+import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
+import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable, type RecordFormat } from '@shared/record-table';
+import { readTextFile } from '../text-file';
+import { csvText } from '@shared/csv';
+import { atomicWrite } from '../project/fsutil';
+import { exportBaseName } from '@shared/project-name';
+import { perf } from '../perf';
+import type { ControllerContext, Coordinators } from './context';
+import { isInside } from './shared';
+import type { LandingRun } from './support';
+
+/** The project's external sources and their syncs. */
+export class SourceCoordinator {
+  /** What this sees of the Controller: read when needed, never a copy. */
+  private readonly context: ControllerContext;
+  /** The other coordinators the Controller made with this one. */
+  private readonly peers: Coordinators;
+
+  constructor(context: ControllerContext, peers: Coordinators) {
+    this.context = context;
+    this.peers = peers;
+  }
+
+  /** How the open project's sources' syncs last went (#1859), as its `.siteorigin/source-sync.json` keeps them. */
+  sourceSyncStatus: Record<string, SourceSyncStatus> = {};
+
+  /**
+   * What an AI run's own syncs and source changes did to its sources' sync status (#1964), in the order they did it,
+   * kept until the run ends: all of it when its History step was kept, as Sync now and Save keep theirs. Otherwise the
+   * run was rolled back, or changed nothing: what changed the project (`landed`) is let go, so a sync whose entries a
+   * Stop took back never says it brought them in, and so is any sync that found the project up to date after one did;
+   * a failure, and an up-to-date sync before anything landed, still say how the source is.
+   */
+  private stagedRunStatus: Array<{ runId: string; session: ProjectSession; landed: boolean; failed: boolean; keep: () => Promise<void> }> = [];
+
+  /** Keep what the run that just ended staged (stagedRunStatus), in the order it was staged, decided once for each run. */
+  async settleRunStatuses() {
+    const staged = this.stagedRunStatus.splice(0);
+    const kept = new Map<string, boolean>();
+    for (const item of staged) if (!kept.has(item.runId)) kept.set(item.runId, item.session.historyInfo().entries.some((e) => e.runId === item.runId && e.applied));
+    const changed = new Set<string>();
+    const keep: Array<() => Promise<void>> = [];
+    for (const item of staged) {
+      if (kept.get(item.runId)) keep.push(item.keep);
+      else if (item.landed) changed.add(item.runId);
+      else if (item.failed || !changed.has(item.runId)) keep.push(item.keep);
+    }
+    for (const k of keep) await k().catch(() => undefined);
+  }
+
+  /**
+   * Keep how a sync of source `sourceId` ended (#1859), in the project's local state and the next snapshot, while the
+   * source is still the one it synced (`binding`: its settings as the sync began, never a replacement saved meanwhile).
+   * A sync that landed is kept even when the project began closing since, while this app still holds the folder; a
+   * failure only while the sync is still wanted (`current`), as the closing or a stop may be what ended it. A status
+   * that cannot be written is still shown in this opening.
+   */
+  private async keepSyncStatus(s: ProjectSession, sourceId: string, binding: SourceDoc | undefined, r: SourceSyncResult, current: () => boolean): Promise<void> {
+    if (!binding || !keptSyncResult(r) || (!r.ok && !current()) || s.readOnly || s.state.sources?.[sourceId] !== binding) return;
+    const statuses = this.context.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
+    if (!statuses) return;
+    const next = withSyncResult(statuses, new Set(Object.keys(s.state.sources ?? {})), sourceId, r, new Date().toISOString());
+    if (this.context.session === s) this.sourceSyncStatus = next;
+    await this.writeSyncStatus(s, next);
+    if (this.context.session === s && !this.peers.lifecycle.closing) this.peers.snapshots.sendSnapshot();
+  }
+
+  /** The statuses of a project that has closed since its sync began: those it had, kept until the next opening. */
+  private closedSyncStatus(s: ProjectSession): Record<string, SourceSyncStatus> | null {
+    return this.syncStatusOf?.session.deref() === s ? this.syncStatusOf.statuses : null;
+  }
+
+  /**
+   * The project and statuses the editor last showed, so a sync that ends as its project closes still has them. The
+   * project is held weakly: once closed, only its own syncs still running keep it (#1039).
+   */
+  syncStatusOf: { session: WeakRef<ProjectSession>; statuses: Record<string, SourceSyncStatus> } | null = null;
+
+  /** Statuses are written one at a time, in the order they were made, so the file always ends as the last one left it. */
+  private syncStatusWrites: Promise<unknown> = Promise.resolve();
+
+  /** Write `statuses` as project `s`'s, after any write before it, while this app still owns the project. */
+  private writeSyncStatus(s: ProjectSession, statuses: Record<string, SourceSyncStatus>): Promise<void> {
+    if (this.context.session === s) this.syncStatusOf = { session: new WeakRef(s), statuses };
+    // An opening whose file could not be read writes none over it: it may hold other sources' statuses.
+    if (this.syncStatusUnread.has(s)) return Promise.resolve();
+    const write = this.syncStatusWrites.then(() => s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), statuses)).catch(() => false));
+    this.syncStatusWrites = write;
+    return write.then(() => undefined);
+  }
+
+  /** Openings whose sync status file was there but could not be read. */
+  syncStatusUnread = new WeakSet<ProjectSession>();
+
+  /**
+   * Source `sourceId`'s status once its settings are saved (`was`: as they were before, null for a new connection):
+   * new or changed settings start with no syncs, whatever the source synced under that ID or those settings before; the
+   * same settings saved again keep their last success, and drop a failure, as the save tested them first. Made in the
+   * same turn as the save, so no sync of the new settings can end before it.
+   */
+  private syncStatusAfterSave(s: ProjectSession, sourceId: string, was: SourceDoc | null): Promise<void> {
+    // Also for a project that began closing as the save landed, while this app still holds its folder.
+    const statuses = this.context.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
+    if (!statuses || !Object.hasOwn(statuses, sourceId)) return Promise.resolve();
+    const saved = s.state.sources?.[sourceId];
+    const { [sourceId]: status, ...rest } = statuses;
+    const same = !!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved);
+    const next = same && status.lastSuccessAt ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt, ...(status.lastCounts ? { lastCounts: status.lastCounts } : {}) } } : rest;
+    if (this.context.session === s) this.sourceSyncStatus = next;
+    const written = this.writeSyncStatus(s, next);
+    if (this.context.session === s && !this.peers.lifecycle.closing) this.peers.snapshots.sendSnapshot();
+    return written;
+  }
+
+  /**
+   * Read the spreadsheet (.csv) or JSON file of records at `file` (`format` says which: by its name without) to import
+   * into collection `collectionId` of the project open as `opening`, as a table, writing nothing (#1917). The editor
+   * maps its columns, reviews the import and commits it as one change.
+   */
+  async readRecordFile(opening: string, collectionId: string, file: string, format?: RecordFormat): Promise<RecordFileResult> {
+    const s = this.context.session;
+    const closed = { ok: false as const, message: 'The project was closed before the file could be read.' };
+    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // A collection the file can't go into says so before anything is read.
+    const target = recordImportTargetProblem(s.state, collectionId);
+    if (target) return { ok: false, message: target };
+    if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+    const name = basename(file);
+    const read = await readTextFile(file, MAX_RECORD_FILE_BYTES);
+    if (!read.ok) {
+      if (read.problem === 'unreadable') return { ok: false, message: `${name} can’t be read: ${read.why}.` };
+      if (read.problem === 'large') return { ok: false, message: `${name} is larger than ${MAX_RECORD_FILE_BYTES / 1024 / 1024} MB, the most a collection imports at a time. Split it into smaller files.` };
+      return { ok: false, message: `${name} isn’t saved as UTF-8 text. In the spreadsheet, save it as “CSV UTF-8”, then import again.` };
+    }
+    const text = read.text;
+    if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+    try {
+      return { ok: true, table: readRecordTable(name, text, format) };
+    } catch (e) {
+      return { ok: false, message: e instanceof RecordFileError ? e.message : `${name} can’t be read: ${(e as Error).message}` };
+    }
+  }
+
+  /**
+   * Save collection `collectionId` of the project open as `opening` as a spreadsheet (.csv) outside the project (the
+   * chooser, unless `dest` is given): a row for each entry, with its slug, title, excerpt and every field a file can
+   * fill, which imports back as it is (#1917).
+   */
+  async exportCollectionCsv(opening: string, collectionId: string, dest?: string): Promise<CollectionCsvResult> {
+    const s = this.context.session;
+    const closed = { ok: false, message: 'The project was closed before the collection was exported.' };
+    const gone = { ok: false, message: 'That collection is no longer in the project.' };
+    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+    if (!Object.hasOwn(s.state.collections, collectionId)) return gone;
+    let file = dest;
+    if (!file) {
+      const name = s.state.collections[collectionId].settings.name;
+      const r = await dialog.showSaveDialog(this.context.getWindow()!, {
+        title: `Export ${name} as a spreadsheet`,
+        defaultPath: join(app.getPath('documents'), `${exportBaseName(name, collectionId)}.csv`),
+        filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }],
+        buttonLabel: 'Export',
+        properties: ['showOverwriteConfirmation', 'createDirectory']
+      });
+      if (r.canceled || !r.filePath) return { ok: false };
+      file = r.filePath;
+    }
+    if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+    // A file written into the project would be one of its own, outside its history.
+    if (isInside(s.dir, file)) return { ok: false, message: 'Choose a location outside the project folder.' };
+    // The collection as it is once the chooser closed.
+    const sheet = collectionSheet(s.state, collectionId);
+    if (!sheet.length) return gone;
+    try {
+      await atomicWrite(file, csvText(sheet));
+    } catch (e) {
+      return { ok: false, message: `The collection was not exported: ${(e as Error).message}` };
+    }
+    return { ok: true, path: file, entries: sheet.length - 1 };
+  }
+
+  /** The source syncs in progress: each is ended when its project closes. */
+  sourceSyncs = new Set<AbortController>();
+
+  /**
+   * Sync external source `sourceId` of the open project into its collection (#676): its records are read in the sync
+   * worker, signed in with the secrets the source names, and land as one change against the revision the sync began
+   * from, or nothing does.
+   */
+  async syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
+    const s = this.context.session;
+    const closed = { ok: false as const, message: 'The project was closed before the source was synced.' };
+    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // The editor's Sync now waits for the assistant; an AI run's sync (#1964) is that run's, while it still holds the project.
+    if (run ? run.signal.aborted || this.context.aiRunId() !== run.id : this.context.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before syncing a source.' };
+    const abort = new AbortController();
+    this.sourceSyncs.add(abort);
+    const stop = () => abort.abort();
+    if (run) run.signal.addEventListener('abort', stop, { once: true });
+    const current = () => !abort.signal.aborted && this.context.session === s && opening === this.peers.lifecycle.workspaceKey && !this.peers.lifecycle.closing && (!run || this.context.aiRunId() === run.id);
+    const timing = perf.span('source.sync');
+    let result: SourceSyncResult = closed;
+    try {
+      return (result = await this.peers.assets.serialImport(async () => {
+        if (!current()) return closed;
+        // The source as this sync reads it: its status is kept only while that is still the source.
+        const binding = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
+        const at = s.revision;
+        const r = await syncSource(
+          {
+            session: s,
+            runner: sourceSyncRunner,
+            ...sourceStores(s),
+            current,
+            signal: abort.signal,
+            importImage: (img, known, createdAt) => importPackageImage(s.dir, img, known, this.peers.assets.writeFence(s), createdAt),
+            spoolRoot: sourceSpoolRoot(),
+            ...(run ? { runId: run.id } : {})
+          },
+          sourceId
+        );
+        // A run's sync is kept with the run, in order with its other changes to its sources (settleRunStatuses); the
+        // editor's is kept now, before the next import's turn, so two syncs one after another are kept in the order they ended.
+        if (run) {
+          // The source as it is when the run ends, if its settings are still those this sync read (a save of the same
+          // settings since makes a new copy of them).
+          const read = binding ? sourceFingerprint(binding) : null;
+          const still = () => {
+            const now = s.state.sources?.[sourceId];
+            return now && read !== null && sourceFingerprint(now) === read ? now : binding;
+          };
+          this.stagedRunStatus.push({ runId: run.id, session: s, landed: r.ok && r.revision !== at, failed: !r.ok, keep: () => this.keepSyncStatus(s, sourceId, still(), r, () => this.context.session === s && !this.peers.lifecycle.closing) });
+        }
+        else await this.keepSyncStatus(s, sourceId, binding, r, current);
+        return r;
+      }));
+    } finally {
+      run?.signal.removeEventListener('abort', stop);
+      this.sourceSyncs.delete(abort);
+      timing({ ok: result.ok, images: result.ok ? result.images : 0 });
+    }
+  }
+
+  /**
+   * Why the project's external sources' settings cannot go into a copy of it, or null: the folder holds them otherwise
+   * than the project does, or they hold one of the user's saved secrets. Secrets that cannot be read stop a copy of a
+   * project that has sources, since nothing then says they are not there.
+   */
+  async sourcesCopyProblem(s: ProjectSession): Promise<string | null> {
+    const has = Object.keys(s.state.sources ?? {}).length > 0;
+    let values: string[] = [];
+    try {
+      values = await sourceStores(s).secrets.values(s.state.manifest.projectId);
+    } catch (e) {
+      if (has) return `${(e as Error).message} The project's external sources cannot be checked for them.`;
+    }
+    return exportedSourcesProblem(s.dir, s.state, values);
+  }
+
+  /**
+   * The open project with source settings `draft` saved in it, as `source.upsert` saves them, or why they cannot be:
+   * the engine's own reasons, a converter that may not run (each problem by its line), or one of the user's saved
+   * secrets written into them.
+   */
+  private sourceDraft(s: ProjectSession, draft: SourceSettingsDraft): Promise<{ state: ProjectState; source: SourceDoc } | { message: string }> {
+    return sourceDraftState(s.state, draft, sourceStores(s).secrets);
+  }
+
+  /**
+   * Test source settings `draft` against what the source has now (#678): every record read and put in shape in the
+   * sync worker, and checked as a sync would write it, with nothing written. The first few come back, as the source
+   * sent them and as entries.
+   */
+  async testSource(draft: SourceSettingsDraft, opening: string): Promise<SourceSampleResult> {
+    const s = this.context.session;
+    const closed = { ok: false as const, message: 'The project was closed before the source was tested.' };
+    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+    // Ended with the project from the start, so no source is asked anything once it has closed.
+    const abort = new AbortController();
+    this.sourceSyncs.add(abort);
+    try {
+      const made = await this.sourceDraft(s, draft);
+      if ('message' in made) return { ok: false, message: made.message };
+      if (abort.signal.aborted || this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
+      const r = await sampleSource({ runner: sourceSyncRunner, secrets: sourceStores(s).secrets, signal: abort.signal }, made.state, made.source);
+      if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey) return { ok: false, message: 'The project was closed before the source was tested.' };
+      return r;
+    } finally {
+      this.sourceSyncs.delete(abort);
+    }
+  }
+
+  /**
+   * Save source settings `draft`, once a Test of them now passes: a source is never saved that its next sync would
+   * refuse, so a bad converter or mapping never claims its collection. Saved against the project as it was tested.
+   */
+  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[]; reply?: SourceReply }> {
+    const s = this.context.session;
+    if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return { ok: false, message: 'The project was closed before the source was saved.' };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing a source.' };
+    // Saved over the source's settings as the dialog was opened on them, never over a later change (its converter.mjs
+    // edited outside the app, say).
+    const now = Object.hasOwn(s.state.sources ?? {}, draft.sourceId) ? s.state.sources![draft.sourceId] : null;
+    if (sourceFingerprint(now) !== (base ?? sourceFingerprint(null))) return { ok: false, message: 'The source’s settings changed since they were opened here. Close this and open them again.' };
+    const revision = s.revision;
+    const tested = await this.testSource(draft, opening);
+    if (!tested.ok) return tested;
+    if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return { ok: false, message: 'The project was closed before the source was saved.' };
+    if (this.context.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing a source.' };
+    const r = await s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation], expectedRevision: revision }, { label: `Save “${draft.name.trim()}”`, source: 'user' });
+    if (!r.ok) return { ok: false, message: r.error?.code === 'STALE_REVISION' ? 'The project changed while the source was being tested. Save it again.' : (r.error?.message ?? 'The source could not be saved.') };
+    const kept = this.syncStatusAfterSave(s, draft.sourceId, now);
+    // Tested and saved here: these settings may sign in with the user's secrets.
+    const saved = s.state.sources?.[draft.sourceId];
+    if (saved) await sourceStores(s).approvals.approve(s.state.manifest.projectId, saved).catch(() => undefined);
+    await kept;
+    return { ok: true, revision: r.revision };
+  }
+
+  /** The assistant's side of the open project's external sources (#680), each run's ended with its signal and the project. */
+  private agentSourceHost = createAgentSources({
+    project: () => (this.context.session && !this.peers.lifecycle.closing ? this.context.session : null),
+    runner: sourceSyncRunner,
+    stores: sourceStores,
+    track: (abort) => {
+      this.sourceSyncs.add(abort);
+      return () => this.sourceSyncs.delete(abort);
+    },
+    // As Save does, with the run (settleRunStatuses): settings it changed say nothing of how earlier ones synced.
+    landed: (project, sourceId, was, runId) => {
+      const s = this.context.session;
+      if (s !== project) return;
+      // The same settings saved again change nothing a rollback could take back.
+      const same = !!was && sourceFingerprint(was) === sourceFingerprint(s.state.sources?.[sourceId] ?? null);
+      if (runId) this.stagedRunStatus.push({ runId, session: s, landed: !same, failed: false, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
+      else void this.syncStatusAfterSave(s, sourceId, was);
+    },
+    // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.
+    sync: (project, sourceId, runId, signal) => (this.context.session === project && this.peers.lifecycle.workspaceKey ? this.syncSource(sourceId, this.peers.lifecycle.workspaceKey, { id: runId, signal }) : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' }))
+  });
+
+  /** The source tools' host for one run (#680), ended with `signal`; a sync it makes lands as a change of run `runId` (#1964). */
+  agentSources(signal: AbortSignal, runId?: string): SourceToolHost {
+    return this.agentSourceHost(signal, runId);
+  }
+}

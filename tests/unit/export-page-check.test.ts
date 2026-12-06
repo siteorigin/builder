@@ -11,6 +11,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssetRecord, ProjectState } from '@shared/types';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -119,7 +120,7 @@ async function siteWithLoop(check: (url: string, signal: AbortSignal) => Promise
   await (await ProjectSession.create(dir, state)).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

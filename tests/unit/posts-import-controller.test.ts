@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostImportPreview } from '@shared/api';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({
   userData: '',
@@ -133,7 +134,7 @@ async function open(starter: Parameters<typeof createStarterState>[0] = 'blank')
   await (await ProjectSession.create(dir, createStarterState(starter, 'Riverside Bakery', false))).close();
   const c = new Controller(() => null);
   c.send = () => undefined;
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());

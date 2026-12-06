@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', revealed: [] as string[] }));
 vi.mock('electron', () => ({
@@ -52,8 +53,8 @@ async function opened() {
   const session = await ProjectSession.open(dir, 'this-window');
   closing.push(() => session.close());
   const c = controller();
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
-  return { c, session, dir, key: (c as unknown as Attaching).workspaceKey };
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  return { c, session, dir, key: partOf<Attaching>(c, 'lifecycle').workspaceKey };
 }
 
 const rename = (name: string) => ({ operations: [{ type: 'site.update', name }] });
@@ -72,7 +73,7 @@ describe('new project requests (#1856)', () => {
     expect(sent).toEqual([]);
     expect(readdirSync(parentDir)).toEqual([]);
     // Without sample images is without them: the request is made as the e2e scripts send it.
-    const made = vi.spyOn(c as unknown as { createProject(o: unknown): Promise<unknown> }, 'createProject').mockResolvedValue({ ok: true });
+    const made = vi.spyOn(partOf<{ createProject(o: unknown): Promise<unknown> }>(c, 'lifecycle'), 'createProject').mockResolvedValue({ ok: true });
     const { sampleImages: _none, ...noSamples } = good;
     expect(await c.create(noSamples as never)).toEqual({ ok: true });
     expect(await c.create(good as never)).toEqual({ ok: true });

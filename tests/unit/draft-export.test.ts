@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BASELINE_SECURITY_HEADERS } from '@generator/host-redirects';
 import { icoImages } from './ico';
 import { editorView } from './editor-feed';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '', dialogs: 0, pick: null as null | (() => Promise<string>), builds: 0 }));
 vi.mock('electron', () => ({
@@ -53,6 +54,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
 vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
 
 const { Controller } = await import('../../src/main/controller');
+const { ExternalChanges } = await import('../../src/main/controller/external-changes');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 const { editedGeneratedFile, isGeneratedReadme } = await import('../../src/main/export');
@@ -88,7 +90,7 @@ async function open(dir: string) {
   const c = new Controller(() => null);
   c.send = () => undefined;
   // The preview runtime is not under test here.
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
@@ -353,7 +355,7 @@ describe('exporting a project with a draft', () => {
 
   it('#2194: refuses to send a brief or to-do list changed outside the app and not loaded yet', async () => {
     // The change stays unloaded: nothing watches the folder here.
-    vi.spyOn(Controller.prototype as unknown as { watchExternalChanges: () => void }, 'watchExternalChanges').mockImplementation(() => undefined);
+    vi.spyOn(ExternalChanges.prototype as unknown as { watchExternalChanges: () => void }, 'watchExternalChanges').mockImplementation(() => undefined);
     const dir = temp('project');
     await (await ProjectSession.create(dir, cleanSite())).close();
     const c = await open(dir);

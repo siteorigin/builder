@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { partOf } from './controller-parts';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd(), getPath: () => tmpdir(), getVersion: () => '0.0.0' },
@@ -404,8 +405,9 @@ describe('restarting a slow start (#3264)', () => {
     // Every state the window hears from here, as a status or in a snapshot.
     sent.length = 0;
     const snapshots: string[] = [];
-    const snapshot = c.snapshot.bind(c);
-    vi.spyOn(c, 'snapshot').mockImplementation(() => {
+    const feed = partOf<Pick<typeof c, 'snapshot'>>(c, 'snapshots');
+    const snapshot = feed.snapshot.bind(feed);
+    vi.spyOn(feed, 'snapshot').mockImplementation(() => {
       const snap = snapshot();
       if (snap) snapshots.push(snap.runtime.state);
       return snap;

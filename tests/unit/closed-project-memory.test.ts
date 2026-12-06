@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { collected } from './collect-garbage';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -58,7 +59,7 @@ async function makeProject(): Promise<string> {
 /** Open `dir` in `c` for editing, with no preview. */
 async function attach(c: InstanceType<typeof Controller>, dir: string): Promise<Session> {
   const session = await ProjectSession.open(dir, 'this-window');
-  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  await partOf<Attaching>(c, 'lifecycle').attach(session, {}, { state: 'error', message: 'No preview in this test.' });
   return session;
 }
 

@@ -14,6 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import { HOST_AVAILABLE, startGitHost, stockGit, type GitHost } from './https-git-server';
+import { partOf } from './controller-parts';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -128,7 +129,7 @@ async function open(dir: string, ca: string) {
   const c = new Controller(() => null);
   const sent: unknown[] = [];
   c.send = (...args: unknown[]) => void sent.push(args);
-  c.startRuntime = async () => undefined;
+  partOf(c, 'lifecycle').startRuntime = async () => undefined;
   controllers.push(c);
   const git = inProcessGit(ca);
   c.repository = (root) => git.repository(root);
