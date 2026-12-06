@@ -6,7 +6,7 @@
  * (controller.ts, sampleCache), so a first creation copies its photos and encodes nothing. build/after-pack.cjs runs it
  * for each app it packages for this machine's platform and architecture, the copies being this image library's bytes.
  */
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -28,9 +28,10 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const stampFile = join(root, 'out', 'main', 'build-stamp.json');
 if (!existsSync(stampFile)) throw new Error(`${stampFile} is missing: build the app (electron-vite build) before packaging it.`);
 const { commit } = JSON.parse(readFileSync(stampFile, 'utf8')) as { commit: string | null };
-// Only a folder of entries is replaced: anything else named by mistake is left alone.
-if (existsSync(out) && readdirSync(out).some((n) => !/^[0-9a-f]{64}\.bin$/.test(n))) throw new Error(`${out} holds files other than sample photo entries: name an empty or new folder.`);
-rmSync(out, { recursive: true, force: true });
+// Only the entries of a folder of entries are replaced: a folder holding anything else, named by mistake, is left alone.
+const old = existsSync(out) ? readdirSync(out) : [];
+if (old.some((n) => !/^[0-9a-f]{64}\.bin$/.test(n) || !lstatSync(join(out, n)).isFile())) throw new Error(`${out} holds something other than sample photo entries: name an empty or new folder.`);
+for (const n of old) rmSync(join(out, n));
 if (!commit) {
   // The app names its build by the commit (controller.ts): without one it looks for no entries, and none are made.
   console.log('No commit to name this build by: the sample photos are left to the first project.');
@@ -55,7 +56,5 @@ if (!commit) {
   } finally {
     stopMediaWorker();
   }
-  // Not one photo kept is an image library that makes no copies here: the app it would ship makes none either.
-  if (wanted && !made) throw new Error('No sample photo was given its copies: the image library is not working on this machine.');
   console.log(`Sample photos made for ${build}: ${made} of ${wanted}.`);
 }

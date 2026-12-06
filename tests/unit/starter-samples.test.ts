@@ -316,6 +316,9 @@ describe('the sample pictures an app is packaged with (#3833)', () => {
       expect(files(project)).toEqual(reference.files);
       expect(made.map((s) => stable(s.record))).toEqual(reference.records.map(stable));
       expect(made.map((s) => Object.keys(s.record))).toEqual(reference.records.map((r) => Object.keys(r)));
+      // Added one after another in catalogue order, as a cold import stamps them.
+      const at = made.map((s) => Date.parse(s.record.createdAt!));
+      expect(at.every((t, i) => i === 0 || t > at[i - 1])).toBe(true);
       // The app's own cache is neither needed nor written.
       expect(entries()).toEqual([]);
     }
@@ -326,6 +329,10 @@ describe('the sample pictures an app is packaged with (#3833)', () => {
     await importSamples(temp('other-build'), SAMPLES, withBundled(bundledSampleBuild('1.0.0', 'fedcba9876')));
     expect(worker.requests).toBeGreaterThan(0);
     expect(entries()).toHaveLength(1);
+    // The app's own cache still serves the next project after a miss on the packaged entries.
+    worker.requests = 0;
+    await importSamples(temp('other-build-2'), SAMPLES, withBundled(bundledSampleBuild('1.0.0', 'fedcba9876')));
+    expect(worker.requests).toBe(0);
 
     // A photo the packaged entries do not have (a theme installed later, or a photo changed): every photo is imported.
     rmSync(cacheDir, { recursive: true, force: true });
@@ -347,6 +354,7 @@ describe('the sample pictures an app is packaged with (#3833)', () => {
     const { made, skipped } = await seedSamples(some, BUILD, SAMPLES);
     worker.failWidth = 0;
     expect(skipped.length).toBeGreaterThan(0);
+    expect(made).toBeGreaterThan(0);
     expect(made + skipped.length).toBe(SAMPLES.length);
     expect(readdirSync(some).filter((n) => n.endsWith('.bin'))).toHaveLength(made);
     // A creation given a photo without an entry encodes, and keeps its set in the app's cache as before.
