@@ -6,7 +6,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { BUNDLED_PACK_IDS, PACK_MANIFEST, type PackManifest } from '@catalogue/pack';
+import { BUNDLED_PACKS, BUNDLED_PACK_IDS, PACK_MANIFEST, type PackManifest } from '@catalogue/pack';
 import type { ThemePack } from '@catalogue/pack';
 import { defaultTheme, findTheme } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
@@ -108,7 +108,7 @@ describe('the committed theme releases', () => {
     try {
       const catalogue = await loadInstalledPacks(packRoots(resources, tmp()));
       expect(catalogue.refused).toEqual([]);
-      expect(catalogue.packs.map((p) => p.id)).toEqual(['foundation']);
+      expect(catalogue.packs.map((p) => p.id)).toEqual(BUNDLED_PACKS.filter((p) => !p.devOnly).map((p) => p.id));
       const err = await ProjectSession.open(project, 'test').catch((e) => e);
       expect(err).toBeInstanceOf(ThemeUnavailableError);
       expect((err as Error).message).toMatch(/uses the theme "foundation-alt" 0\.1\.0, which is not installed/);
@@ -122,10 +122,7 @@ describe('the committed theme releases', () => {
     const lock = readLock(ROOT);
     try {
       const loaded = await loadBundledPacks(root);
-      expect(loaded.map((p) => [p.id, p.digest])).toEqual([
-        ['foundation', lock.packs.foundation.digest],
-        ['foundation-alt', lock.packs['foundation-alt'].digest]
-      ]);
+      expect(loaded.map((p) => [p.id, p.digest])).toEqual(BUNDLED_PACK_IDS.map((id) => [id, lock.packs[id].digest]));
       // They are what every lookup now reads, with their files read from this copy.
       expect(findTheme('foundation')).toBe(loaded[0]);
       expect(findTheme('foundation-alt')).toBe(loaded[1]);

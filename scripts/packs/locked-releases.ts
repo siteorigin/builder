@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { BUNDLED_PACKS, PACK_MANIFEST, type AuthoredPack, type ThemePack } from '@catalogue/pack';
+import { BUNDLED_PACKS, PACK_ID_RE, PACK_MANIFEST, type AuthoredPack, type ThemePack } from '@catalogue/pack';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { packManifestProblems } from '../../src/main/codecheck';
 
@@ -152,9 +152,16 @@ export async function refreshReleases(
 ): Promise<StagedRelease[]> {
   const ids = themes.map((t) => t.id);
   const expected = releases.map((r) => r.id);
+  // Checked before anything is written: an ID names the folder a release is staged in and replaces.
+  for (const list of [ids, expected]) {
+    const bad = list.filter((id, i) => typeof id !== 'string' || !PACK_ID_RE.test(id) || list.indexOf(id) !== i);
+    if (bad.length) throw new Error(`The bundled theme IDs ${bad.map((id) => JSON.stringify(id)).join(', ')} are not valid pack IDs, or are listed twice.`);
+  }
   if ([...ids].sort().join() !== [...expected].sort().join())
     throw new Error(`builder-themes bundles ${ids.join(', ') || 'nothing'}; this repository locks ${expected.join(', ')}. Declare each bundled theme in BUNDLED_PACKS (src/catalogue/pack.ts), and build from a builder-themes commit whose BUNDLED_THEMES lists exactly those.`);
   const staged: Array<StagedRelease & { dir: string }> = [];
+  // Staging left by an earlier run that stopped (whose process ID this one now has) is not this run's.
+  for (const folder of RELEASE_FOLDERS) rmSync(join(root, folder, STAGING), { recursive: true, force: true });
   try {
     for (const r of releases) {
       const authored = themes.find((t) => t.id === r.id)!;
@@ -172,6 +179,8 @@ export async function refreshReleases(
       releases.map((r) => r.id)
     );
     if (together.refused.length) throw new Error(`The bundled releases do not load together: ${together.refused.map((f) => `${f.packId ?? f.dir}: ${f.reason}`).join(' ')}`);
+    const loadedIds = together.packs.map((p) => p.pack.id);
+    if (loadedIds.join() !== expected.join()) throw new Error(`The bundled releases load together as ${loadedIds.join(', ') || 'nothing'}, not as ${expected.join(', ')}.`);
   } catch (e) {
     for (const folder of RELEASE_FOLDERS) rmSync(join(root, folder, STAGING), { recursive: true, force: true });
     throw e;

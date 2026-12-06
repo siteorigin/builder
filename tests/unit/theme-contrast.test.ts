@@ -381,7 +381,8 @@ describe('what ships', () => {
     expect(themes.map((t) => t.id)).toEqual(expect.arrayContaining(['foundation', 'foundation-alt']));
     for (const theme of themes) {
       const results = evaluatePairs(theme.tokens, theme.contrastPairs!);
-      expect(results.map((r) => r.pair.id)).toEqual(expect.arrayContaining(['button', 'button-hover', 'dark-text', 'dark-accent', 'text-background', 'muted-surface-alt']));
+      // Foundation's pairs; another bundled theme declares its own.
+      if (['foundation', 'foundation-alt'].includes(theme.id)) expect(results.map((r) => r.pair.id)).toEqual(expect.arrayContaining(['button', 'button-hover', 'dark-text', 'dark-accent', 'text-background', 'muted-surface-alt']));
       expect(results.filter((r) => r.status !== 'pass').map((r) => r.pair.id), theme.id).toEqual([]);
     }
     for (const starter of startersFor()) {

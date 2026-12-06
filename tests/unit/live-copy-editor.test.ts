@@ -26,7 +26,7 @@ const { managed } = FOUNDATION_AUTHOR;
 
 /** The theme releases the app ships, and the development fixture: one folder each under resources/. */
 /** Foundation and its development fixture: the packs whose sections' copy the app vouches for (src/engine/shipped-copy.ts). */
-const BUNDLED = ['foundation', 'foundation-alt'];
+const FOUNDATION_PACKS = ['foundation', 'foundation-alt'];
 
 const asset = (id: string, kind: AssetRecord['kind']): AssetRecord => ({ id, name: id, file: `${id}.bin`, mime: kind === 'image' ? 'image/png' : 'font/woff2', bytes: 1, hash: id, kind, createdAt: '2026-01-01T00:00:00.000Z' });
 
@@ -290,7 +290,7 @@ describe('what a copy editor may change', () => {
     ['hero.split', ['eyebrow', 'heading', 'lead', 'image', 'primaryLabel', 'secondaryLabel']],
     ['hero.centered', ['eyebrow', 'heading', 'lead', 'primaryLabel', 'secondaryLabel']]
   ] as const;
-  const heroCases = BUNDLED.flatMap((theme) => HEROES.map(([componentId, marked]) => ({ theme, componentId, marked })));
+  const heroCases = FOUNDATION_PACKS.flatMap((theme) => HEROES.map(([componentId, marked]) => ({ theme, componentId, marked })));
   const heroLookup = (theme: string, componentId: string) => {
     const def = catalogueComponent(theme, componentId);
     expect(def, `${theme} ${componentId}`).toBeDefined();
@@ -298,7 +298,7 @@ describe('what a copy editor may change', () => {
   };
 
   it('registers Foundation and its development fixture, each with both heroes', () => {
-    expect(listThemes().map((t) => t.id)).toEqual(expect.arrayContaining(BUNDLED));
+    expect(listThemes().map((t) => t.id)).toEqual(expect.arrayContaining(FOUNDATION_PACKS));
     for (const { theme, componentId } of heroCases) expect(catalogueComponent(theme, componentId), `${theme} ${componentId}`).toBeDefined();
   });
 

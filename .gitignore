@@ -93,5 +93,7 @@ dist/
 # Theme pack releases. The bundled ones (BUNDLED_PACKS in src/catalogue/pack.ts) are built from
 # siteorigin/builder-themes and committed (resources/packs.lock.json pins them); `npm run build:packs` removes a
 # release of any other pack, and its staging folders are never committed.
+!/resources/packs/*/
+!/resources/packs-dev/*/
 /resources/packs/.*
 /resources/packs-dev/.*

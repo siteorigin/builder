@@ -85,6 +85,8 @@ const COMMIT = 'a'.repeat(40);
 
 describe('a third bundled pack', () => {
   it('refreshes into its folder beside the others, pinned by the lock, and loads in the declared order', async () => {
+    // The fixture is a pack the app does not declare.
+    expect(BUNDLED_PACK_IDS).not.toContain(THIRD);
     const root = tmp();
     // builder-themes lists its bundled themes in an order of its own: the Builder's declaration orders them.
     const themes = [authored('foundation-alt'), authored(THIRD), authored('foundation')];
@@ -107,11 +109,17 @@ describe('a third bundled pack', () => {
     expect(refused).toEqual([]);
     expect(packs.map((p) => [p.pack.id, !!p.pack.devOnly])).toEqual(DECLARED.map((p) => [p.id, p.devOnly]));
     expect(packs.find((p) => !p.pack.devOnly)?.pack.id).toBe('foundation');
+    // The order is the list's: declared first, the third would load first.
+    const reordered = await loadPacks(bundledPackRoots(root), [THIRD, 'foundation', 'foundation-alt']);
+    expect(reordered.packs.map((p) => p.pack.id)).toEqual([THIRD, 'foundation', 'foundation-alt']);
 
     // The sweep keeps every declared release, and takes out an undeclared one and a copy in the wrong folder.
     mkdirSync(join(root, 'resources', 'packs', 'stray'));
     mkdirSync(join(root, 'resources', 'packs-dev', THIRD));
+    mkdirSync(join(root, 'resources', 'packs', '.staging-1'));
     expect(removeUnshipped(root, RELEASES)).toEqual(['resources/packs/stray', `resources/packs-dev/${THIRD}`]);
+    // A build's staging folder is not a release: another run may be using it.
+    expect(existsSync(join(root, 'resources', 'packs', '.staging-1'))).toBe(true);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
     expect(removeUnshipped(root, RELEASES)).toEqual([]);
   });
@@ -124,11 +132,26 @@ describe('a third bundled pack', () => {
     await expect(missing).rejects.toThrow(/builder-themes bundles foundation, foundation-alt; this repository locks foundation, aurora, foundation-alt\. Declare each bundled theme in BUNDLED_PACKS/);
     const fixture = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), { ...authored(THIRD), devOnly: true }, authored('foundation-alt')], stage, RELEASES);
     await expect(fixture).rejects.toThrow(/builder-themes' aurora must not be a development fixture/);
-    // A release that fails after another has staged leaves the committed ones and the lock as they were.
+    const foundationManifest = join(root, 'resources', 'packs', 'foundation', PACK_MANIFEST);
+    const manifestBefore = readFileSync(foundationManifest, 'utf8');
+    // A release that fails after another has staged a changed release leaves the committed ones and the lock as they were.
     let calls = 0;
-    const failing = (theme: AuthoredPack, dir: string) => (++calls === 2 ? Promise.reject(new Error('drawing failed')) : stage(theme, dir));
+    const failing = (theme: AuthoredPack, dir: string) => (++calls === 2 ? Promise.reject(new Error('drawing failed')) : stage({ ...theme, description: 'Changed.' }, dir));
     await expect(refreshReleases(root, 'b'.repeat(40), IDS.map(authored), failing, RELEASES)).rejects.toThrow('drawing failed');
+    expect(readFileSync(foundationManifest, 'utf8')).toBe(manifestBefore);
     expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
+    // Releases that load alone but not together (here a second copy of Foundation, as a fixture) replace nothing either.
+    const doubled = async (theme: AuthoredPack, dir: string) => {
+      const s = await stage({ ...theme, description: 'Changed.' }, dir);
+      if (theme.id === THIRD) cpSync(join(root, 'resources', 'packs', STAGING, 'foundation'), join(root, 'resources', 'packs-dev', STAGING, 'foundation'), { recursive: true });
+      return s;
+    };
+    await expect(refreshReleases(root, 'b'.repeat(40), IDS.map(authored), doubled, RELEASES)).rejects.toThrow(/do not load together/);
+    expect(readFileSync(foundationManifest, 'utf8')).toBe(manifestBefore);
+    expect(readFileSync(join(root, LOCK_FILE), 'utf8')).toBe(lockBefore);
+    // An ID that is no pack ID is refused before anything is staged under it.
+    const escaping = refreshReleases(root, 'b'.repeat(40), [authored('foundation'), { ...authored(THIRD), id: '../aurora' }, authored('foundation-alt')], stage, lockedReleases([{ id: 'foundation', devOnly: false }, { id: '../aurora', devOnly: false }, { id: 'foundation-alt', devOnly: true }]));
+    await expect(escaping).rejects.toThrow(/"\.\.\/aurora" are not valid pack IDs/);
     for (const folder of ['packs', 'packs-dev']) expect(existsSync(join(root, 'resources', folder, STAGING))).toBe(false);
     expect(await committedReleaseProblems(root, RELEASES)).toEqual([]);
   });
