@@ -69,7 +69,7 @@ describe('the application menu (#810)', () => {
       const a = actions();
       const file = menu(p, 'File', false, a)!;
       const ids = file.map((i) => i.id).filter(Boolean);
-      expect(ids.indexOf('duplicate-project'), p).toBe(ids.indexOf('export') + 1);
+      expect(ids.indexOf('duplicate-project'), p).toBe(ids.indexOf('import-wordpress') + 1);
       const item = file.find((i) => i.id === 'duplicate-project');
       expect(item, p).toMatchObject({ label: 'Duplicate Project…', enabled: true });
       click(item);
