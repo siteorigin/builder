@@ -29,7 +29,7 @@ describe("New project dialog polish (#3760)", () => {
       /id="new-project-name"[\s\S]{0,80}maxLength=\{MAX_COPY_NAME\}/,
     );
     expect(tsx).toMatch(
-      /if \(!name\.trim\(\) && !running\) \{\s*setProblem\(\{ about: 'other', text: EMPTY_NAME \}\);\s*nameRef\.current\?\.focus\(\);/,
+      /if \(!name\.trim\(\) && !running\) \{[^}]*?if \(!problem\) setProblem\(\{ about: 'other', text: EMPTY_NAME \}\);\s*nameRef\.current\?\.focus\(\);/,
     );
   });
   it("aligns radios to the first title line and sizes the switch to its label", () => {

@@ -919,7 +919,7 @@ export function NewProjectModal({ onClose, redesign }: { onClose: () => void; re
 function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?: boolean }) {
   const openName = useStore((s) => s.snapshot?.state.site.name ?? '');
   const openTheme = useStore((s) => s.snapshot?.state.site.themeId);
-  const [name, setName] = useState(() => (redesign ? openName : ''));
+  const [name, setName] = useState(() => (redesign ? openName.slice(0, MAX_COPY_NAME) : ''));
   const [parent, setParent] = useState('');
   // Development fixtures are offered only when the app is not packaged; until that is known, none is.
   const [dev, setDev] = useState(false);
@@ -1107,7 +1107,8 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
     if (attempt.current) return;
     // Enter on an empty name says what is missing and puts the cursor there, rather than doing nothing.
     if (!name.trim() && !running) {
-      setProblem({ about: 'other', text: EMPTY_NAME });
+      // A problem already on show (a taken folder, a folder that can't be written) stays the one shown.
+      if (!problem) setProblem({ about: 'other', text: EMPTY_NAME });
       nameRef.current?.focus();
       return;
     }
@@ -1290,12 +1291,12 @@ function NewProjectForm({ onClose, redesign }: { onClose: () => void; redesign?:
               autoFocus
               placeholder="For example, Harbor Lane Studio"
               value={name}
-              aria-invalid={onName ? true : undefined}
+              aria-invalid={onName || shown?.text === EMPTY_NAME ? true : undefined}
               aria-describedby={shown && (shown.about === 'name' || shown.about === 'other') ? 'new-project-error' : undefined}
               onChange={(e) => {
                 setName(e.target.value);
                 // A clash with a folder of that name follows the destination; a problem with the chosen folder stays.
-                if (problem?.about === 'canceled' || problem?.text === EMPTY_NAME) setProblem(null);
+                if (problem?.about === 'canceled' || (problem?.text === EMPTY_NAME && e.target.value.trim())) setProblem(null);
               }}
               // Only a fresh press: Enter held through a cancel that hands focus back here must not start again.
               onKeyDown={(e) => e.key === 'Enter' && !e.repeat && !isImeComposing(e) && void create()}
