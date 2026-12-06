@@ -6,7 +6,7 @@ import { constants as fsConstants, existsSync, promises as fs, statSync } from '
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, SourceDoc } from '@shared/types';
@@ -82,7 +82,9 @@ import { downloadRemoteImage, remoteImageAddressProblem } from './remote-image';
 import { redirectRecords } from '@shared/redirects';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
-import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
+import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable, type RecordFormat } from '@shared/record-table';
+import { identifyImport, type ImportKind } from './import-kind';
+import { importOffer } from '@engine/content-import';
 import { readTextFile } from './text-file';
 import { csvText } from '@shared/csv';
 import { offeredDownloads, postImportPreview } from './posts-import/preview';
@@ -96,7 +98,7 @@ import { heicDecoder, type PhotoDecoder } from './project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './project/asset-files';
 import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged } from './project/fsutil';
 import { PUBLISHED_FILE } from '@shared/published';
-import { POSTS_COLLECTION_ID } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
 import { fontCoverage, fontInfo } from './project/media';
 import { FONT_FAMILY_RE, isValidFontAsset, projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from './font-library';
@@ -6173,18 +6175,90 @@ export class Controller {
   }
 
   /**
-   * Choose a WordPress export or a folder of Markdown posts (the chooser, unless `path` is given), read it in the
-   * import reader, and plan the import into collection `collectionId` (null: Posts, made when the project has none),
-   * writing nothing. The review replaces any earlier one.
+   * Import (#3695): the file or folder at `source` (dropped on Import, or chosen in its chooser for one) is told apart by
+   * what it holds, never its name, and read by its own import for `target`, writing nothing. A WordPress export or a
+   * folder of Markdown posts is reviewed for import into `target.collectionId` (null: Posts, made by the import when the
+   * project has none); a spreadsheet or JSON file of records is read as a table for that collection to map, when it is
+   * one of records; anything else says what it looks like. A review of posts replaces any earlier one.
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path?: string, requestId?: string): Promise<PostImportReviewResult> {
+  async reviewContentImport(opening: string, target: ContentImportTarget, source: ContentImportSource, requestId?: string): Promise<ContentImportResult> {
+    const s = this.session;
+    const closed = { ok: false as const, message: 'The project was closed before the file could be read.' };
+    if (!s || opening !== this.workspaceKey || this.closing) return closed;
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // Where it goes, as the project is now: Posts, when none is named, is the project's Posts once it has one, whatever
+    // that holds.
+    const into = () => {
+      const id = target.collectionId ?? (!target.pages ? POSTS_COLLECTION_ID : null);
+      return id !== null && Object.hasOwn(s.state.collections, id) ? s.state.collections[id] : undefined;
+    };
+    // A collection that can take nothing (gone, synced, or of articles without pages or text) says so before a chooser opens.
+    const offer = importOffer(s.state, target);
+    if (offer.refused) return { ok: false, message: offer.note ?? 'That collection is no longer in the project.' };
+    // Its place in line among reviews, taken before anything is waited for: one asked for later replaces it, and it
+    // never replaces a review asked for after it, whichever is read first.
+    const generation = ++this.postReviews;
+    // A read for an earlier review is no one's now: its reader goes at once, not when it finishes (#3691).
+    this.postRead?.abort.abort();
+    /** Why it can't go on, once something has been waited for: the project closed or switched, or became read-only. */
+    const gone = (): ContentImportResult | null => (this.session !== s || opening !== this.workspaceKey || this.closing ? closed : s.readOnly ? { ok: false, message: s.readOnly.reason } : null);
+    let path: string;
+    if ('path' in source) path = source.path;
+    else {
+      // Unfiltered: what is chosen is told apart by what it holds. One chooser can't take both files and folders on
+      // Windows and Linux, so Import asks for one or the other on every platform.
+      const where = target.pages ? 'the site' : (into()?.settings.name ?? 'Posts');
+      const r = await dialog.showOpenDialog(this.getWindow()!, { title: `Import into ${where}`, buttonLabel: 'Read', properties: [source.choose === 'folder' ? 'openDirectory' : 'openFile'] });
+      if (r.canceled || !r.filePaths[0]) return gone() ?? { ok: false };
+      path = r.filePaths[0];
+    }
+    const left = gone();
+    if (left) return left;
+    let kind: ImportKind;
+    try {
+      kind = await identifyImport(path);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return gone() ?? { ok: false, message: `“${basename(path)}” can’t be read: ${code === 'ENOENT' ? 'it is no longer there' : code === 'EACCES' || code === 'EPERM' ? 'this app isn’t allowed to open it' : (e as Error).message.replace(/\.$/, '')}.` };
+    }
+    const after = gone();
+    if (after) return after;
+    // Overtaken by a later Import while it was chosen or looked at: that one's review stands.
+    if (generation !== this.postReviews) return { ok: false };
+    const c = into();
+    const records = !target.pages && !!c && collectionKind(c.settings) === 'structured';
+    if (kind.kind === 'other') return { ok: false, message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : 'Import takes a WordPress export or a folder of Markdown posts here.')}` };
+    if (kind.kind === 'records') {
+      const what = `“${basename(path)}” looks like ${kind.format === 'json' ? 'a JSON file' : 'a spreadsheet'} of records.`;
+      if (!records || !c) return { ok: false, message: `${what} Records are imported into a collection of records: choose Import… in its options in Content.` };
+      const r = await this.readRecordFile(opening, c.settings.id, path, kind.format);
+      return gone() ?? (r.ok ? { ok: true, kind: 'records', collectionId: c.settings.id, table: r.table } : r);
+    }
+    // From Pages, a WordPress export's pages become the site's, and its posts (or a Markdown folder's) go into Posts.
+    // With `requestId`, its read's progress comes as `posts:readProgress` events, and stopPostRead cancels it (#3691).
+    const r = await this.reviewPostImport(kind.kind, opening, target.pages ? null : target.collectionId, path, requestId);
+    // Read while the project closed or became read-only: a review that could never be imported is let go of.
+    const lost = gone();
+    if (lost) {
+      if (r.ok) this.cancelPostImport(r.preview.id);
+      return lost;
+    }
+    return r.ok ? { ok: true, kind: 'posts', preview: r.preview } : r;
+  }
+
+  /**
+   * Read the WordPress export or folder of Markdown posts at `path` in the import reader, and plan the import into
+   * collection `collectionId` (null: Posts, made when the project has none), writing nothing. The review replaces any
+   * earlier one. `requestId` names the read's progress events and its cancel (#3691).
+   */
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string): Promise<PostImportReviewResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // A collection posts can't go into says so before a chooser opens. An import into Posts brings a WordPress export's
-    // pages too (#1847), which need nothing of Posts: one of pages alone still comes in, and the review says why the
-    // posts of any other can't.
+    // A collection posts can't go into says so before anything is read. An import into Posts brings a WordPress
+    // export's pages too (#1847), which need nothing of Posts: one of pages alone still comes in, and the review says
+    // why the posts of any other can't.
     const target = postImportTargetProblem(s.state, collectionId);
     const pagesMayCome = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
     if (target && !pagesMayCome) return { ok: false, message: target };
@@ -6192,19 +6266,7 @@ export class Controller {
     const generation = ++this.postReviews;
     // A read for an earlier review is no one's now: its reader goes at once, not when it finishes.
     this.postRead?.abort.abort();
-    let file = path;
-    if (!file) {
-      // The chooser names the collection the posts go into, when it is there already.
-      const into = collectionId !== null && Object.hasOwn(s.state.collections, collectionId) ? ` into ${s.state.collections[collectionId].settings.name}` : '';
-      const r =
-        kind === 'wordpress'
-          ? await dialog.showOpenDialog(this.getWindow()!, { title: collectionId === null || collectionId === POSTS_COLLECTION_ID ? 'Import posts and pages from WordPress' : `Import posts${into} from WordPress`, buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
-          : await dialog.showOpenDialog(this.getWindow()!, { title: `Import a folder of Markdown posts${into}`, buttonLabel: 'Read', properties: ['openDirectory'] });
-      if (r.canceled || !r.filePaths[0]) return { ok: false };
-      file = r.filePaths[0];
-    }
-    if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
-    return this.planReview(s, opening, { kind, file, collectionId }, undefined, () => generation === this.postReviews, undefined, false, [], requestId);
+    return this.planReview(s, opening, { kind, file: path, collectionId }, undefined, () => generation === this.postReviews, undefined, false, [], requestId);
   }
 
   /**
@@ -6216,7 +6278,7 @@ export class Controller {
   async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = []): Promise<PostImportReviewResult> {
     const s = this.session;
     const pending = this.postImport;
-    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
+    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
     if (!s || pending.session !== s || opening !== pending.opening || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the posts could be read.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     // One read again at a time: the first decides what the review becomes.
@@ -6274,7 +6336,7 @@ export class Controller {
     const current = () => wanted() && !signal.aborted;
     const name = basename(file);
     const report = (progress: PostReadProgress | null) => {
-      if (requestId && this.postRead === reading && !signal.aborted) this.send('posts:readProgress', { requestId, name, progress } satisfies PostReadProgressEvent);
+      if (requestId && this.postRead === reading && !signal.aborted) this.send('posts:readProgress', { requestId, name, kind, progress } satisfies PostReadProgressEvent);
     };
     const review = perf.span('posts.review', { kind });
     // The site this review keeps (#3699): its review's, or one this first read keeps, which is this call's to remove
@@ -6299,7 +6361,7 @@ export class Controller {
           ownSite = { dir: made.dir, file: made.file, bytes: 0, sha256: '' };
           keeping = { keep: made.file };
         } catch {
-          return { ok: false, message: 'The posts could not be read: there was no room on this computer to keep what was read. Check that there is space on the disk, then choose Import posts again.' };
+          return { ok: false, message: 'The posts could not be read: there was no room on this computer to keep what was read. Check that there is space on the disk, then choose Import… again.' };
         }
         if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
         if (!current()) return { ok: false };
@@ -6339,7 +6401,7 @@ export class Controller {
       if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
       // Another review began meanwhile: this one is no one's, so it is not planned.
       if (!current()) return { ok: false };
-      if (s.revision !== revision) return { ok: false, message: 'The project changed while the posts were being read. Choose Import posts again.' };
+      if (s.revision !== revision) return { ok: false, message: 'The project changed while the posts were being read. Choose Import… again.' };
       // The pictures the author asked to download (#2131), only those still missing from the posts read now, then what
       // came of every download so far. Nothing asks the web otherwise.
       let downloads = again?.from.downloads ?? null;
@@ -6369,7 +6431,7 @@ export class Controller {
           }
           if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
           if (!current()) return { ok: false };
-          if (s.revision !== revision) return { ok: false, message: 'The project changed while the pictures were being downloaded. Choose Import posts again.' };
+          if (s.revision !== revision) return { ok: false, message: 'The project changed while the pictures were being downloaded. Choose Import… again.' };
         }
       }
       applyDownloads(source.media, downloads);
@@ -6385,13 +6447,13 @@ export class Controller {
           await (this.reviewsSwept ??= sweepPlans(root));
           stored = await this.trackReview(storePlan(plan, root));
         } catch {
-          return { ok: false, message: 'The posts were read, but their review could not be kept on this computer. Check that there is space on the disk, then choose Import posts again.' };
+          return { ok: false, message: 'The posts were read, but their review could not be kept on this computer. Check that there is space on the disk, then choose Import… again.' };
         }
         // Still this project's latest review, and checked against the very revision it was made for.
         const gone = this.session !== s || opening !== this.workspaceKey || this.closing;
         if (gone || !current() || s.revision !== revision) {
           this.dropReview(stored);
-          return gone ? closed : !current() ? { ok: false } : { ok: false, message: 'The project changed while the posts were being read. Choose Import posts again.' };
+          return gone ? closed : !current() ? { ok: false } : { ok: false, message: 'The project changed while the posts were being read. Choose Import… again.' };
         }
       }
       // What the review shows, then the engine's check, which spends the plan's posts: only its problems are read after.
@@ -6455,7 +6517,7 @@ export class Controller {
 
   private async commitPostImportNow(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
     const pending = this.postImport;
-    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
+    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
     if (pending.refreshing) return { ok: false, message: 'The review is being updated with the choices made. Import once it shows.' };
     // Taken, once: its plan on disk and its downloaded pictures go whatever comes of it. The site it kept is not
     // needed to import it, so it goes now.
@@ -6473,7 +6535,7 @@ export class Controller {
   private async commitPending(pending: NonNullable<Controller['postImport']>, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
     const s = this.session;
     const closed = { ok: false, message: 'The project was closed before the posts could be imported.' };
-    const stale = { ok: false, message: 'The project changed while the import was being reviewed, so nothing was imported. Choose Import posts again to see what it would do now.' };
+    const stale = { ok: false, message: 'The project changed while the import was being reviewed, so nothing was imported. Choose Import… again to see what it would do now.' };
     const busy = { ok: false, message: 'The AI is making changes. Stop it before importing posts.' };
     const open = () => !!s && this.session === s && s === pending.session && opening === pending.opening && opening === this.workspaceKey && !this.closing;
     if (!s || !open()) return closed;
@@ -6486,7 +6548,7 @@ export class Controller {
     try {
       plan = selectPlan(await loadPlan<PostImportPlan>(pending.stored), existing);
     } catch {
-      return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import posts again.' };
+      return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import… again.' };
     }
     // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
     const newPages = plan.pages.filter((p) => !p.existing).length;
@@ -6686,29 +6748,18 @@ export class Controller {
   }
 
   /**
-   * Choose a spreadsheet (.csv) or JSON file of records to import into collection `collectionId` of the project open as
-   * `opening` (the chooser, unless `path` is given) and read it as a table, writing nothing (#1917). The editor maps its
-   * columns, reviews the import and commits it as one change.
+   * Read the spreadsheet (.csv) or JSON file of records at `file` (`format` says which: by its name without) to import
+   * into collection `collectionId` of the project open as `opening`, as a table, writing nothing (#1917). The editor
+   * maps its columns, reviews the import and commits it as one change.
    */
-  async readRecordFile(opening: string, collectionId: string, path?: string): Promise<RecordFileResult> {
+  async readRecordFile(opening: string, collectionId: string, file: string, format?: RecordFormat): Promise<RecordFileResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the file could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // A collection the file can't go into says so before a chooser opens.
+    // A collection the file can't go into says so before anything is read.
     const target = recordImportTargetProblem(s.state, collectionId);
     if (target) return { ok: false, message: target };
-    let file = path;
-    if (!file) {
-      const r = await dialog.showOpenDialog(this.getWindow()!, {
-        title: `Import into ${s.state.collections[collectionId].settings.name} from a file`,
-        buttonLabel: 'Read',
-        properties: ['openFile'],
-        filters: [{ name: 'Spreadsheet (CSV) or JSON', extensions: ['csv', 'tsv', 'json'] }]
-      });
-      if (r.canceled || !r.filePaths[0]) return { ok: false };
-      file = r.filePaths[0];
-    }
     if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
     const name = basename(file);
     const read = await readTextFile(file, MAX_RECORD_FILE_BYTES);
@@ -6720,7 +6771,7 @@ export class Controller {
     const text = read.text;
     if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
     try {
-      return { ok: true, table: readRecordTable(name, text) };
+      return { ok: true, table: readRecordTable(name, text, format) };
     } catch (e) {
       return { ok: false, message: e instanceof RecordFileError ? e.message : `${name} can’t be read: ${(e as Error).message}` };
     }

@@ -16,27 +16,6 @@ const SAMPLE_CHARS = 60;
 
 const counted = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-/** Each review's own number, so a file read after another is a review of its own (its columns suggested afresh). */
-let reviews = 0;
-
-/**
- * Choose a spreadsheet (.csv) or JSON file of records for collection `collectionId` of the project open as `opening`,
- * read it, and show what importing it would do (RecordImportDialog). A file that can't be read says why. Nothing changes
- * until the author imports from the review.
- */
-export async function reviewRecordFile(collectionId: string, opening: string): Promise<void> {
-  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
-  const r = await api.project.readRecordFile(opening, collectionId).catch((e: Error) => ({ ok: false as const, message: e.message }));
-  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
-  if (!r.ok) {
-    if (r.message) toast(r.message, 'error');
-    return;
-  }
-  // Another dialog opened while the file was being read keeps what the author was doing in it.
-  if (getState().modal) return void toast('The file was read, but another dialog is open. Choose Import again once it is closed.', 'info');
-  setState({ modal: { kind: 'record-import', id: ++reviews, opening, collectionId, table: r.table } });
-}
-
 /** Save collection `collectionId` of the project open as `opening` as a spreadsheet, and say where it went. */
 export async function exportCollectionCsv(collectionId: string, opening: string): Promise<void> {
   if (getState().snapshot?.workspaceKey !== opening) return;

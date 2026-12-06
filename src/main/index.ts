@@ -1261,11 +1261,19 @@ function registerIpc() {
     if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };
     return controller.insertSavedComponent(id, digest, at, opening, revision as number);
   });
-  handle('project:reviewPostImport', (kind: unknown, opening: unknown, collectionId: unknown, requestId: unknown) =>
-    // Null makes Posts when the project has none; anything else names a collection, which must be there. The request's
-    // ID names its progress events and its cancel (#3691).
-    controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''), undefined, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined)
-  );
+  // Import (#3695): a file or folder dropped on it (its path on this computer) or chosen in its chooser for one. A null
+  // collection makes Posts when the project has none; anything else names a collection, which must be there. The
+  // request's ID names its read's progress events and its cancel (#3691).
+  handle('project:reviewContentImport', (opening: unknown, target: unknown, source: unknown, requestId: unknown) => {
+    const t = target && typeof target === 'object' ? (target as { collectionId?: unknown; pages?: unknown }) : null;
+    const from = source && typeof source === 'object' ? (source as { path?: unknown; choose?: unknown }) : null;
+    const path = typeof from?.path === 'string' && isAbsolute(from.path) && !from.path.includes('\0') ? from.path : null;
+    const choose = from?.choose === 'file' || from?.choose === 'folder' ? from.choose : null;
+    // One source, never both; the site's pages are no collection's.
+    const into = !t || (t.collectionId !== null && typeof t.collectionId !== 'string') || (t.pages === true && t.collectionId !== null) ? null : t;
+    if (!into || (!!from && Object.hasOwn(from, 'path') && Object.hasOwn(from, 'choose')) || (!path && !choose)) return { ok: false, message: 'That can’t be imported from here. Drop a file or folder from this computer, or choose one.' };
+    return controller.reviewContentImport(String(opening ?? ''), { collectionId: into.collectionId as string | null, ...(into.pages === true ? { pages: true } : {}) }, path ? { path } : { choose: choose! }, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined);
+  });
   handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
     // way of importing whose offer it takes, and nothing else (#2131).
@@ -1287,10 +1295,7 @@ function registerIpc() {
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
   handle('project:stopPostRead', (requestId: unknown) => controller.stopPostRead(String(requestId ?? '')));
-  // Records from a spreadsheet or JSON file, and a collection out to a spreadsheet (#1917): the editor plans and commits the import.
-  handle('project:readRecordFile', (opening: unknown, collectionId: unknown) =>
-    typeof opening === 'string' && typeof collectionId === 'string' ? controller.readRecordFile(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
-  );
+  // A collection out to a spreadsheet (#1917); its records come in through Import.
   handle('project:exportCollectionCsv', (opening: unknown, collectionId: unknown) =>
     typeof opening === 'string' && typeof collectionId === 'string' ? controller.exportCollectionCsv(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
   );

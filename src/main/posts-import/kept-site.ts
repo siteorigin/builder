@@ -24,7 +24,7 @@ export interface KeptSite {
 /** How much is put together before it is written, and read at a time. */
 const BLOCK_BYTES = 1024 * 1024;
 
-const changed = () => new Error('What the review read changed on this computer. Choose Import posts again.');
+const changed = () => new Error('What the review read changed on this computer. Choose Import… again.');
 
 /**
  * Write what a review keeps of `site` to `file`, which must not exist yet. Nothing is left behind when it can't be.

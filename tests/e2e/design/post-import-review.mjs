@@ -1,13 +1,13 @@
-// Design capture harness for the posts import review: choosing a WordPress export or a folder of Markdown posts from
-// Content's Import menu, the review of what will come in (posts, pages, pictures, terms, problems), the offer to replace
+// Design capture harness for the posts import review: choosing a WordPress export or a folder of Markdown posts in
+// Content's Import dialog (#3695), the review of what will come in (posts, pages, pictures, terms, problems), the offer to replace
 // untouched starter pages, the import in progress, and the finished, partly finished and failed states. Drives the
 // real built app in light and dark and writes one PNG per state and theme. Opt-in only, never part of
 // `npm run test:e2e`:
 //
 //   npm run build && DESIGN_CAPTURE=1 [DESIGN_CAPTURE_DIR=/abs/out] node tests/e2e/design/post-import-review.mjs
 //
-// The exports go through the app's own seams: real files answered to the Import menu's chooser, read by
-// project.reviewPostImport. The slow and failing states hold or refuse the main process's own handlers for one call.
+// The exports go through the app's own seams: real files answered to the Import dialog's choosers, read by
+// project.reviewContentImport. The slow and failing states hold or refuse the main process's own handlers for one call.
 // Each capture is verified after it settles; a state that did not render throws instead of writing a
 // plausible-looking wrong image. Files are named `{state}--{theme}.png`, cropped to the dialog unless they say otherwise.
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -170,19 +170,25 @@ const openTab = async (label) => {
 };
 await openTab('Content');
 const panel = win.locator('.posts-panel');
-const menu = win.getByRole('menu');
-async function openImportMenu() {
+const importDialog = win.getByRole('dialog', { name: 'Import', exact: true });
+/** Import, from the head's Import… while there is no collection yet, or the collection's options once there is. */
+async function openImport() {
   const headBtn = panel.getByTestId('posts-import');
   if (await headBtn.isVisible().catch(() => false)) await headBtn.click();
-  else await panel.getByRole('button', { name: / options$/ }).first().click();
-  await menu.first().waitFor({ timeout: 10000 });
+  else {
+    await panel.getByRole('button', { name: / options$/ }).first().click();
+    await win.getByRole('menuitem', { name: /^Import…/ }).click();
+  }
+  await importDialog.waitFor({ timeout: 10000 });
   await pause(250);
 }
-async function reviewPosts(itemName, answer, { wait = true } = {}) {
+/** Import, then its chooser for what `answer` gives (a file, or a folder), and the review that takes its place. */
+async function reviewPosts(answer, { wait = true } = {}) {
   await answerChoosers(app, [answer]);
-  await openImportMenu();
-  await win.getByRole('menuitem', { name: itemName }).click();
+  await openImport();
+  await importDialog.getByRole('button', { name: answer.selection === 'folder' ? 'Choose a folder…' : 'Choose a file…' }).click();
   if (wait) {
+    await importDialog.waitFor({ state: 'detached', timeout: 60000 });
     await modal.waitFor({ timeout: 60000 });
     await pause(400);
   }
@@ -193,22 +199,21 @@ const dismissToasts = async () => {
   await pause(300);
 };
 
-// ---- Choosing the source ----
-await openImportMenu();
-const menuBox = await menu.first().boundingBox();
-const panelBox = await panel.boundingBox();
-const box = { x: Math.max(0, panelBox.x - 8), y: Math.max(0, Math.min(panelBox.y, menuBox.y) - 8) };
-await shot('source-menu', menu.first(), { clip: { ...box, width: Math.min(1440 - box.x, Math.max(menuBox.x + menuBox.width, panelBox.x + panelBox.width) - box.x + 16), height: Math.min(900 - box.y, menuBox.y + menuBox.height - box.y + 16) } });
+// ---- Choosing the source: Import, before anything is chosen ----
+await openImport();
+await shot('source-dialog', importDialog);
 await win.keyboard.press('Escape');
+await importDialog.waitFor({ state: 'detached' });
 await pause(200);
 
-// ---- Reading the export: the panel says so until the review opens ----
-await wrapHandler('project:reviewPostImport', 'hold');
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [bigXml] }, { wait: false });
-await panel.getByText('Reading…').first().waitFor({ timeout: 10000 });
+// ---- Reading the export: Import says so until the review takes its place ----
+await wrapHandler('project:reviewContentImport', 'hold');
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [bigXml] }, { wait: false });
+await importDialog.getByText('Reading…').waitFor({ timeout: 10000 });
 await pause(300);
-await shot('reading', panel.getByText('Reading…').first(), { clip: { x: Math.max(0, panelBox.x - 8), y: Math.max(0, panelBox.y - 8), width: Math.min(560, panelBox.width + 16), height: 260 } });
+await shot('reading', importDialog);
 await release();
+await importDialog.waitFor({ state: 'detached', timeout: 60000 });
 await modal.waitFor({ timeout: 60000 });
 await pause(500);
 
@@ -259,7 +264,7 @@ await dismissToasts();
 
 // ---- The same export again: everything is already here ----
 await openTab('Content');
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [bigXml] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [bigXml] });
 await shot('review-again', '[data-testid="post-import-existing-count"]');
 const update = modal.getByTestId('post-import-update');
 if (await update.count()) {
@@ -273,7 +278,7 @@ await win.evaluate(() => window.builder.project.undo());
 await pause(1000);
 
 // ---- The small WordPress export: posts to check, missing pictures, a picture to download ----
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await shot('review-wordpress', '[data-testid="post-import-row"]');
 const missing = modal.locator('.post-import-missing > summary');
 if (await missing.count()) {
@@ -283,14 +288,14 @@ if (await missing.count()) {
 await closeModal();
 
 // ---- Markdown ----
-await reviewPosts(/folder of Markdown posts/i, { dialog: 'open', selection: 'folder', paths: [md] });
+await reviewPosts({ dialog: 'open', selection: 'folder', paths: [md] });
 await shot('review-markdown', '[data-testid="post-import-row"]');
 await closeModal();
 
 // ---- Blocked: a page already holds /blog/, where a new Posts collection would go ----
 const blocker = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Blog', route: '/blog/' }] }, { label: 'Add Blog page' }));
 if (!blocker.ok) throw new Error(`could not add the blocking page: ${blocker.error?.message}`);
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await shot('review-blocked', '[data-testid="post-import-problems"]');
 await closeModal();
 await win.evaluate(() => window.builder.project.undo());
@@ -299,19 +304,20 @@ await pause(800);
 // ---- Narrow window ----
 await win.setViewportSize({ width: 640, height: 760 });
 await pause(300);
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [bigXml] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [bigXml] });
 await shot('review-narrow', '[data-testid="post-import-row"]', { window: true });
 await closeModal();
 await win.setViewportSize({ width: 1440, height: 900 });
 await pause(300);
 
-// ---- Failed: a file that is not an export, and an import the project refuses to save ----
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [notXml] }, { wait: false });
-await win.locator('.toast').first().waitFor({ timeout: 30000 });
+// ---- Failed: a file that is not an export, named in Import, and an import the project refuses to save ----
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [notXml] }, { wait: false });
+await importDialog.getByTestId('import-message').waitFor({ timeout: 30000 });
 await pause(400);
-await shot('read-failed', win.locator('.toast').last(), { window: true });
-await dismissToasts();
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
+await shot('read-failed', importDialog);
+await win.keyboard.press('Escape');
+await importDialog.waitFor({ state: 'detached' });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wp, 'export.xml')] });
 await wrapHandler('project:commitPostImport', 'fail', { ok: false, message: 'The posts could not be imported: the project could not be saved. Check that there is space on the disk, then try again.' });
 await modal.getByTestId('post-import-confirm').click();
 await win.locator('.toast').first().waitFor({ timeout: 30000 });
@@ -323,7 +329,7 @@ await dismissToasts();
 const wpBroken = join(WORK, 'wordpress-broken');
 cpSync(wp, wpBroken, { recursive: true });
 writeFileSync(join(wpBroken, 'uploads/2019/04/tart.png'), 'not really a png');
-await reviewPosts(/WordPress export/, { dialog: 'open', paths: [join(wpBroken, 'export.xml')] });
+await reviewPosts({ dialog: 'open', selection: 'file', paths: [join(wpBroken, 'export.xml')] });
 await modal.getByTestId('post-import-confirm').click();
 await modal.getByRole('heading', { name: /^Imported/ }).waitFor({ timeout: 60000 });
 await pause(600);
