@@ -8,7 +8,7 @@ import type { ComponentDefinition, InstanceNode, ListItem, OwnerRef, ProjectStat
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { clearFormDestinations, startFreshSite } from '@engine/fresh-site';
+import { clearFormDestinations, formDestinationProp, startFreshSite } from '@engine/fresh-site';
 import { makeInstance } from '@engine/install';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 
@@ -111,6 +111,16 @@ describe('a new site from a project (#2133)', () => {
     expect(Object.keys(s.pages)).toEqual(Object.keys(original.pages));
     expect(Object.keys(s.components)).toEqual(Object.keys(original.components));
     expect(s.tokens).toEqual(original.tokens);
+  });
+
+  it('knows a design property that hands its value on to a form destination as one (#3838: never kept for a crash)', () => {
+    const { state, band } = clientSite();
+    const form = Object.values(state.components).find((d) => d.id === FORM || d.componentId === 'contact.form')!;
+    expect(formDestinationProp(state.components, band, 'recipient')).toBe(true);
+    expect(formDestinationProp(state.components, form.id, 'endpoint')).toBe(true);
+    expect(formDestinationProp(state.components, form.id, 'accessKey')).toBe(true);
+    expect(formDestinationProp(state.components, form.id, 'formName')).toBe(false);
+    expect(formDestinationProp(state.components, band, 'title')).toBe(false);
   });
 
   it('keeps a contact detail the author made their own, and needs a name', () => {

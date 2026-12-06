@@ -5,15 +5,17 @@ import { type CatalogueKind } from '@shared/storefront/routes';
 import { type PendingEdit, getState, setState } from '../../store';
 import { isImeComposing } from '../../lib/ime';
 import type { ListPlace, TypedText } from '../../lib/reveal';
-import { FieldHome, missingNote, RequiredMark } from '../../components/ui';
+import { FieldHome, missingNote, NoDraftCopies, RequiredMark } from '../../components/ui';
+import { unkeptProp } from '@shared/draft-copies';
 import type { TableEdit } from '@engine/table';
+import { formDestinationProp } from '@engine/fresh-site';
 import { TableEditor } from '../TableEditor';
 import { type FieldAction, type LinkPairs, type ListFill, type ListItemNote, type ListOp, type ListOrder, type ListReveal, type ReadValue } from './shared';
 import { ComputedList } from './computed-list';
 import { ListEditor } from './list-editor';
 import { ScalarField } from './scalar-field';
 
-export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, template, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt, tooLong }: {
+function PropFieldBody({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, itemField, linkPairs, error, action, place, everywhere, template, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt, tooLong }: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -91,7 +93,12 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
         <ListEditor name={name} schema={schema} items={Array.isArray(value) ? (value as ListItem[]) : []} onList={onList} itemAlive={itemAlive} state={state} openItem={openItem} annotate={annotate} hiddenFields={hiddenFields} itemField={itemField} linkPairs={linkPairs} place={place} read={read} everywhere={everywhere} pickImages={pickImages ?? undefined} pickOnly={pickOnly} fill={fill} order={order} refused={refused} error={refused?.({}) ?? missingNote(schema, value)} />
       </FieldHome>
     );
-  if (schema.type === 'table') return <TableEditor name={name} schema={schema} value={value} pages={state.pages} onTable={onTable} refused={refused?.({})} openRow={openItem} copyOnly={copyOnly} />;
+  if (schema.type === 'table')
+    return (
+      <FieldHome part={`prop:${name}`} alive={alive}>
+        <TableEditor name={name} schema={schema} value={value} pages={state.pages} onTable={onTable} refused={refused?.({})} openRow={openItem} copyOnly={copyOnly} />
+      </FieldHome>
+    );
   if (schema.type === 'object')
     return (
       <FieldHome part={`prop:${name}`} alive={alive}>
@@ -101,18 +108,26 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   const field = (onLive?: (text: string) => void, onRevert?: () => void) => (
     <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} template={template} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} onRevert={onRevert} tooLong={tooLong} />
   );
+  const shown = typedAt && schema.type === 'string' ? <TypedOnPage at={typedAt} prop={name}>{field}</TypedOnPage> : field();
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
-      {typedAt && schema.type === 'string' ? (
-        <TypedOnPage at={typedAt} prop={name}>
-          {field}
-        </TypedOnPage>
-      ) : (
-        field()
-      )}
+      {shown}
     </FieldHome>
   );
 }
+
+/**
+ * A property's editor. A credential's text is never kept outside its field for a crash (lib/draft-copies.ts): a
+ * property named as one, or (`secret`) one the design hands on to a form's destination (see credentialProp).
+ */
+export function PropField({ secret, ...props }: Parameters<typeof PropFieldBody>[0] & { secret?: boolean }) {
+  const body = <PropFieldBody {...props} />;
+  return secret || unkeptProp(props.name) ? <NoDraftCopies>{body}</NoDraftCopies> : body;
+}
+
+/** Whether a design's property holds a credential: by its name, or because the design hands it on to a form's
+ *  destination or Turnstile key, however deep (engine/fresh-site). */
+export const credentialProp = (components: ProjectState['components'], defId: string, prop: string): boolean => unkeptProp(prop) || formDestinationProp(components, defId, prop);
 
 /**
  * Shows on the page what is typed into a code placement's text field before it is saved (see lib/reveal). Typing ends

@@ -68,28 +68,31 @@ export function DesignContentSection({ state, def, node }: { state: ProjectState
 
   /** The editor of one field: its property's default, or the value fixed in the design. */
   function editor(f: Exclude<DesignContent, { source: 'item' }>) {
-    if (f.source === 'default') return <DefaultField key={f.field} state={state} def={def} prop={f.prop} schema={f.schema} label={f.field === 'label' ? `${kind} text` : undefined} content={f.field} onChange={set(f, `Edit ${f.schema.label} default in the ${def.name} design`)} />;
+    if (f.source === 'default') return <DefaultField key={f.field} state={state} def={def} prop={f.prop} part={f.part} schema={f.schema} label={f.field === 'label' ? `${kind} text` : undefined} content={f.field} onChange={set(f, `Edit ${f.schema.label} default in the ${def.name} design`)} />;
     const hint = sources.size > 1 ? 'Same in every placement.' : undefined;
     switch (f.field) {
       case 'text':
         return (
           <div key={f.field} data-field="text">
+            {/* The node's place in its design: what is typed here is kept for a crash (#3838). */}
+            <FieldHome root={`component:${def.id}:${node.id}`} alive={nodeAlive({ kind: 'component', id: def.id }, node.id)}>
             {node.kind === 'text' && node.rich ? (
               <Field label="Text" hint={hint} controlId={`${def.id}-${node.id}-text`}>
                 <RichTextField id={`${def.id}-${node.id}-text`} describedBy={hint ? `${def.id}-${node.id}-text-note` : undefined} value={richTextToMarkdown(toRichText(f.value), state.pages)} onCommit={(v, edit) => void applyWith(edit, [designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} pages={state.pages} />
               </Field>
             ) : (
               <Field label="Text" hint={hint}>
-                <DraftInput prose multiline rows={2} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
+                <DraftInput prose multiline rows={2} recover={`component:${def.id}:${node.id}|text`} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
               </Field>
             )}
+            </FieldHome>
           </div>
         );
       case 'label':
         return (
           <div key={f.field} data-field="label">
             <Field label={`${kind} text`} hint={hint}>
-              <DraftInput prose wrap className="input input-wrap" value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
+              <DraftInput prose wrap className="input input-wrap" recover={`component:${def.id}:${node.id}|label`} value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
             </Field>
           </div>
         );

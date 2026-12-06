@@ -22,7 +22,7 @@ import { api, applyOps, applyWith, claimRefusals, commitIfUnchanged, commitOps, 
 import { focusWritingShown } from '../lib/focus-writing';
 import { holdingWriterPlace } from '../lib/writer-place';
 import { Tooltip, untruncated } from '../components/Tooltip';
-import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow, useMenu, type MenuItem } from '../components/ui';
+import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, NoDraftCopies, Section, Spinner, SwitchRow, useMenu, type MenuItem } from '../components/ui';
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { canSetPublishPostsLive, liveBinding, publishPostsLive, PUBLISH_POSTS_LIVE_CUE, updateLiveAfterPublish } from '../lib/publish-posts-live';
 import { copyEditableField } from '@shared/live/copy-editor';
@@ -240,7 +240,17 @@ function ContentCrumbs({ collection, entryTitle, noun }: { collection?: Collecti
   );
 }
 
+/** The post writer saves its text as the author pauses (AutosaveFields), and keeps no copies of it for a crash (#3838:
+ *  its own issue): none of its fields, its search settings and rich text included, keeps one. */
 export function PostWriter({ hidden }: { hidden: boolean }) {
+  return (
+    <NoDraftCopies>
+      <PostWriterBody hidden={hidden} />
+    </NoDraftCopies>
+  );
+}
+
+function PostWriterBody({ hidden }: { hidden: boolean }) {
   const snap = useStore((s) => s.snapshot);
   const state = snap?.state;
   const workspaceKey = snap?.workspaceKey;

@@ -89,7 +89,7 @@ export function NestedInputs({ state, def, node, placedDef }: { state: ProjectSt
           render={({ key, schema, label }) => {
             const raw = node.props[key];
             const forwarded = forwardedBinding(raw);
-            if (forwarded) return <ForwardedDefault key={key} state={state} def={def} binding={forwarded} />;
+            if (forwarded) return <ForwardedDefault key={key} state={state} def={def} binding={forwarded} input={key} />;
             if (isBinding(raw))
               return (
                 <p key={key} className="muted insp-note">

@@ -26,7 +26,7 @@ import { openSection, FieldHome, Field, InfoTip, DraftInput } from '../../compon
 import { contentMode } from '../../lib/content-mode';
 import { isGridChild } from '../../lib/grid-child';
 import { countsLinks } from '@shared/link-count';
-import { type ListItemNote, type ListFill, groupFields, CountsLinks, FieldGroups, FEED_QUERY_PICKS, FeedQueryField, type FeedQueryPick, PropField } from '../PropEditors';
+import { type ListItemNote, type ListFill, groupFields, CountsLinks, FieldGroups, FEED_QUERY_PICKS, FeedQueryField, type FeedQueryPick, PropField, credentialProp } from '../PropEditors';
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { appearSummary, EntranceField } from '../EntranceControls';
@@ -570,6 +570,7 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
                 <PropField
                   key={key}
                   name={key}
+                  secret={credentialProp(state.components, def.id, key)}
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
                   tooLong={key === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, key, text) : undefined}
@@ -803,11 +804,11 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
       )}
       <Section title="Advanced" id="advanced" defaultOpen={false} level={LEVEL} scope={[node.anchor && `#${node.anchor}`, entrance && appearSummary(state, owner, node)].filter(Boolean).join(' · ') || undefined}>
         <Field label="Layer name">
-          <DraftInput value={node.name ?? ''} placeholder={def.name} onCommit={(v) => void applyOps([{ type: 'node.rename', owner, nodeId: node.id, name: v }], editLabel(state, 'Rename', here, v.trim() ? `to ${v.trim()}` : undefined))} />
+          <DraftInput recover={`${owner.kind}:${owner.id}:${node.id}|name`} value={node.name ?? ''} placeholder={def.name} onCommit={(v) => void applyOps([{ type: 'node.rename', owner, nodeId: node.id, name: v }], editLabel(state, 'Rename', here, v.trim() ? `to ${v.trim()}` : undefined))} />
         </Field>
         {(anchorCapable(state, def) || !!node.anchor) && (
           <Field label="Anchor ID" info={`Lets links jump straight to this ${shell && noun === 'section' ? 'part of every page that shows it' : noun}, as #${node.anchor || 'pricing'}. Choose it in a link’s Section.`}>
-            <DraftInput value={node.anchor ?? ''} placeholder="e.g. pricing" onCommit={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'anchor', value: v.trim() }], forLabel(state, v.trim() ? 'Set anchor' : 'Clear anchor', here))} />
+            <DraftInput recover={`${owner.kind}:${owner.id}:${node.id}|anchor`} value={node.anchor ?? ''} placeholder="e.g. pricing" onCommit={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'anchor', value: v.trim() }], forLabel(state, v.trim() ? 'Set anchor' : 'Clear anchor', here))} />
           </Field>
         )}
         {/* One left from before the component changed shows, so it can be cleared. */}
