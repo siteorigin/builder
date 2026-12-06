@@ -126,8 +126,21 @@ describe('Cloudflare Workers', () => {
     }
   });
 
-  it('has no address with its workers.dev route off and no serving domain, or no subdomain in the account', async () => {
-    expect(await setup([], false).read()).toBeNull();
+  it('answers with the workers.dev address a new Worker will be served at before its first publish, while its route is off (#4007)', async () => {
+    const { cf, read } = setup([], false);
+    expect(await read()).toBe('https://bookshop.bookshop-team.workers.dev/');
+    expect(cf.requests.every((r) => r.method === 'GET')).toBe(true);
+    // Not changed by reading it.
+    expect(cf.workers.get(ACCOUNT)!.get('bookshop')!.route.enabled).toBe(false);
+  });
+
+  it('has no address with its workers.dev route off and a custom domain that does not answer, or no subdomain in the account', async () => {
+    const off = setup([], false);
+    off.cf.workerDomains.set(ACCOUNT, [domain('books.example')]);
+    expect(await off.read()).toBeNull();
+    const none = setup([], false);
+    none.cf.workerSubdomains.delete(ACCOUNT);
+    expect(await none.read()).toBeNull();
     const { cf, read } = setup();
     cf.workerSubdomains.delete(ACCOUNT);
     expect(await read()).toBeNull();

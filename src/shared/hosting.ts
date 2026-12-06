@@ -328,6 +328,8 @@ export interface HostingAccount {
    * Workers permission there): listed so the author is told which permission to add. Left out when it may use every kind.
    */
   denied?: HostingTargetKind[];
+  /** The account's workers.dev subdomain where it has one (Cloudflare), so a new Worker's address can be shown. */
+  workersSubdomain?: string;
 }
 
 /** A site (Vercel calls it a project; Cloudflare has Pages projects and Workers) at a provider, in one of its accounts. */
