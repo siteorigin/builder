@@ -29,8 +29,9 @@ function cpusFor(arch) {
 
 /**
  * npm's arguments for installing the starter's tools for `platform` and `cpu`, with `cache` as its cache. Development
- * dependencies are included whatever the build's environment says (the starter's tools are all development ones), and
- * on Linux the C library is named, since npm can't tell it on a build machine of another platform.
+ * dependencies, optional ones (the native bindings) and peers are included whatever the build's environment says (the
+ * starter's tools are all development ones), and on Linux the C library is named, since npm can't tell it on a build
+ * machine of another platform.
  */
 function installArgs({ platform, cpu, cache }) {
   return [
@@ -38,6 +39,8 @@ function installArgs({ platform, cpu, cache }) {
     '--ignore-scripts',
     '--no-bin-links',
     '--include=dev',
+    '--include=optional',
+    '--include=peer',
     '--no-audit',
     '--no-fund',
     '--loglevel=error',

@@ -52,7 +52,7 @@ describe('installArgs', () => {
   it('installs from the lock for the target, with no scripts, no command links and its own cache', () => {
     const args = installArgs({ platform: 'darwin', cpu: 'arm64', cache: '/c' });
     expect(args[0]).toBe('ci');
-    expect(args).toEqual(expect.arrayContaining(['--ignore-scripts', '--no-bin-links', '--include=dev', '--cache=/c', '--os=darwin', '--cpu=arm64']));
+    expect(args).toEqual(expect.arrayContaining(['--ignore-scripts', '--no-bin-links', '--include=dev', '--include=optional', '--include=peer', '--cache=/c', '--os=darwin', '--cpu=arm64']));
     expect(flag(args, 'libc')).toBeUndefined();
   });
 
