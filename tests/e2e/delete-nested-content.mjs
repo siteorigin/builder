@@ -1,8 +1,8 @@
-// Deleting a parent that holds a component placement (#662), against the real app: a Split of the project's own
-// with two slots, in a Section between two paragraphs, holds a heading and a configured Card placement in one slot and
-// a Stack in the other. The Delete key asks first: Cancel changes nothing, Delete all takes the Split with everything
-// in it, and Remove wrapper & keep content (from the Layers menu) puts what it held in its place, selected. Each
-// answer is one change, said in a notice whose Undo takes it back in one step. An empty Section still goes at once.
+// Deleting a parent that holds a component placement, against the real app: a Split of the project's own with two
+// slots, in a Section between two paragraphs, holds a heading and a configured Card placement in one slot and a Stack
+// in the other. The Delete key takes the Split with everything in it at once, asking nothing; Ungroup, from the Layers
+// menu, keeps what was placed in it where it was, selected. Each is one change, said in a notice whose Undo takes it
+// back in one step. A page's Section holding a Card goes at once the same way, and offers no Ungroup.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { createProject, eventually, launch, scratch, step } from './harness.mjs';
@@ -25,13 +25,12 @@ const apply = (operations, label) =>
 const menu = win.getByRole('menu');
 const row = (id) => win.locator(`.layers-tree [data-node="${id}"]`);
 const selected = () => win.locator('.layers-tree [role="treeitem"][aria-selected="true"]').evaluateAll((rows) => rows.map((r) => r.dataset.node));
-const question = win.getByRole('dialog', { name: 'Delete “Split”?' });
 /** The notice saying exactly `text`. */
 const toastFor = (text) => win.locator('.toast').filter({ has: win.getByText(text, { exact: true }) });
 /** Every value with its keys in order, so two reads of the same project compare equal however it lists them. */
 const canonical = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
 
-step('a Split holding a heading, a configured Card and a Stack, in a Section between two paragraphs, and an empty Section');
+step('a Split holding a heading, a configured Card and a Stack, in a Section between two paragraphs, an empty Section, and a Section holding a Card');
 const pageId = (await snapshot()).site.homePageId;
 const owner = { kind: 'page', id: pageId };
 const [made, card] = await apply(
@@ -63,7 +62,9 @@ await apply(
     { type: 'node.setStyle', owner, nodeId: 'n_card', scope: 'base', property: 'background', value: '#e8f0ff' },
     { type: 'node.insert', newNodeId: 'n_stack', owner, parentId: 'n_split', slot: 'right', primitive: 'stack' },
     { type: 'node.insert', newNodeId: 'n_para', owner, parentId: 'n_stack', primitive: 'paragraph', text: 'Inside the stack' },
-    { type: 'node.insert', newNodeId: 'n_empty', owner, componentId: 'layout.section' }
+    { type: 'node.insert', newNodeId: 'n_empty', owner, componentId: 'layout.section' },
+    { type: 'node.insert', newNodeId: 'n_cardsection', owner, componentId: 'layout.section' },
+    { type: 'node.insert', newNodeId: 'n_alone', owner, parentId: 'n_cardsection', slot: 'content', definitionId: card.definitionId }
   ],
   'Fill the page'
 );
@@ -90,57 +91,33 @@ const restored = async (applied, label, what) => {
   assert.deepEqual(await newest(), { label, applied: false }, 'it can be redone');
 };
 
-step('the Delete key asks first, with Cancel holding the focus, and Enter on it changes nothing');
+step('the Delete key takes the Split and everything in it at once, asking nothing; the library keeps its components; one Undo puts it all back');
 await pickSplit();
 let applied = await history();
 await win.keyboard.press('Delete');
-await question.waitFor();
-await question.getByText('It holds 3 items. Delete them with it, or keep them where they are?').waitFor();
-await question.getByText('Delete all removes it and everything inside it, including a placed component with its own content.').waitFor();
-await question.getByText('Remove wrapper & keep content puts those 3 items in its place.').waitFor();
-await question.getByText('Reusable component definitions stay in the library.').waitFor();
-for (const name of ['Cancel', 'Delete all', 'Remove wrapper & keep content']) await question.getByRole('button', { name, exact: true }).waitFor();
-const cancel = question.getByRole('button', { name: 'Cancel', exact: true });
-await eventually(async () => assert.ok(await cancel.evaluate((b) => b === document.activeElement), 'the safe choice has the focus'));
-await win.screenshot({ path: join(SHOTS, 'delete-nested-question.png') });
-await win.keyboard.press('Enter');
-await question.waitFor({ state: 'detached' });
-assert.equal(await page(), before, 'nothing changed');
-assert.deepEqual(await history(), applied, 'no change was made');
-assert.equal(await win.locator('.toast', { hasText: 'Split' }).count(), 0, 'nothing to announce');
-assert.deepEqual(await selected(), ['n_split'], 'the Split is still selected');
-// Escape is a dismissal: it stays, as Cancel does.
-await win.keyboard.press('Delete');
-await question.waitFor();
-await win.keyboard.press('Escape');
-await question.waitFor({ state: 'detached' });
-assert.equal(await page(), before, 'Escape changed nothing');
-assert.deepEqual(await history(), applied, 'and made no change');
-
-step('Delete all takes the Split and everything in it as one change; the library keeps its components; one Undo puts it all back');
-await pickSplit();
-await win.keyboard.press('Delete');
-await question.getByRole('button', { name: 'Delete all', exact: true }).click();
 await eventually(async () => assert.deepEqual(await content(), ['n_before', 'n_after'], 'the Split is gone from between the paragraphs'));
+assert.equal(await win.getByRole('dialog').count(), 0, 'nothing was asked');
 // Held under the pointer, so it stays while the rest is checked.
-await toastFor('Deleted Split and 3 nested items').hover();
+await toastFor('Deleted Split and its contents').hover();
 const afterAll = (await snapshot()).pages[pageId].nodes;
 for (const id of ['n_split', 'n_heading', 'n_card', 'n_stack', 'n_para']) assert.equal(afterAll[id], undefined, `${id} went with it`);
 assert.equal(await library(), libraryBefore, 'the Split and Card components stay in the library as they were');
 await eventually(async () => assert.deepEqual(await history(), [...applied, 'Delete Split on Home'], 'one change'));
 await eventually(async () => assert.deepEqual(await selected(), [], 'nothing that went is still selected'));
-await toastFor('Deleted Split and 3 nested items').getByRole('button', { name: 'Undo' }).click();
+await win.screenshot({ path: join(SHOTS, 'delete-nested-deleted.png') });
+await toastFor('Deleted Split and its contents').getByRole('button', { name: 'Undo' }).click();
 await restored(applied, 'Delete Split on Home', 'one Undo restores the page exactly');
 await frame.getByText('Inside the stack', { exact: true }).waitFor();
 
-step('Remove wrapper & keep content, from the Layers menu, puts what the Split held in its place, selected, as one change');
+step('Ungroup, from the Layers menu, puts what was placed in the Split in its place, selected, as one change');
 await pickSplit();
 applied = await history();
 await row('n_split').click({ button: 'right' });
-await menu.getByRole('menuitem', { name: /^Delete/ }).click();
-await question.getByRole('button', { name: 'Remove wrapper & keep content', exact: true }).click();
+const ungroup = menu.getByRole('menuitem', { name: /^Ungroup/ });
+await ungroup.getByText('Keeps what was placed in it', { exact: true }).waitFor();
+await ungroup.click();
 await eventually(async () => assert.deepEqual(await content(), ['n_before', 'n_heading', 'n_card', 'n_stack', 'n_after'], 'its content takes its place, in order'));
-await toastFor('Removed Split and kept 3 items').hover();
+await toastFor('Ungrouped Split and kept what was placed in it.').hover();
 const kept = (await snapshot()).pages[pageId].nodes;
 assert.equal(kept.n_split, undefined, 'the Split itself is gone');
 const original = JSON.parse(before).nodes;
@@ -148,14 +125,29 @@ const original = JSON.parse(before).nodes;
 for (const id of ['n_heading', 'n_card', 'n_stack', 'n_para']) assert.deepEqual(kept[id], original[id], `${id} is kept as it was`);
 assert.match(JSON.stringify(kept.n_card), /#e8f0ff/, 'the Card’s own style is among what it keeps');
 assert.equal(await library(), libraryBefore, 'the library is as it was');
-await eventually(async () => assert.deepEqual(await history(), [...applied, 'Remove Split on Home, keeping its content'], 'one change'));
-await eventually(async () => assert.deepEqual(await selected(), ['n_heading'], 'the first of what took its place is selected'));
+await eventually(async () => assert.deepEqual(await history(), [...applied, 'Ungroup Split on Home'], 'one change'));
+await eventually(async () => assert.deepEqual(await selected(), ['n_heading', 'n_card', 'n_stack'], 'what took its place is selected'));
 await frame.getByText('Inside the stack', { exact: true }).waitFor();
-await win.screenshot({ path: join(SHOTS, 'delete-nested-kept.png') });
-await toastFor('Removed Split and kept 3 items').getByRole('button', { name: 'Undo' }).click();
-await restored(applied, 'Remove Split on Home, keeping its content', 'one Undo puts the Split back with its slots as they were');
+await win.screenshot({ path: join(SHOTS, 'delete-nested-ungrouped.png') });
+await toastFor('Ungrouped Split and kept what was placed in it.').getByRole('button', { name: 'Undo' }).click();
+await restored(applied, 'Ungroup Split on Home', 'one Undo puts the Split back with its slots as they were');
 
-step('an empty Section is deleted at once, with no question');
+step('a page’s Section holding a Card offers no Ungroup, and its menu’s Delete takes it with the Card at once');
+await row('n_cardsection').click();
+await eventually(async () => assert.deepEqual(await selected(), ['n_cardsection']));
+applied = await history();
+await row('n_cardsection').click({ button: 'right' });
+await menu.getByRole('menuitem', { name: /^Delete/ }).waitFor();
+assert.equal(await menu.getByRole('menuitem', { name: /^Ungroup/ }).count(), 0, 'no Ungroup for a section of the page');
+await menu.getByRole('menuitem', { name: /^Delete/ }).click();
+await eventually(async () => assert.ok(!(await snapshot()).pages[pageId].rootIds.includes('n_cardsection'), 'the Section is gone'));
+assert.equal(await win.getByRole('dialog').count(), 0, 'nothing was asked');
+assert.equal((await snapshot()).pages[pageId].nodes.n_alone, undefined, 'the Card went with it');
+await eventually(async () => assert.deepEqual(await history(), [...applied, 'Delete Section on Home'], 'one change'));
+await toastFor('Deleted Section and its contents').getByRole('button', { name: 'Undo' }).click();
+await eventually(async () => assert.ok((await snapshot()).pages[pageId].rootIds.includes('n_cardsection'), 'one Undo puts it back'));
+
+step('an empty Section is deleted at once, said as itself alone');
 await row('n_empty').click();
 await eventually(async () => assert.deepEqual(await selected(), ['n_empty']));
 applied = await history();

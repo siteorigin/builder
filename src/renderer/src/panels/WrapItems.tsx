@@ -18,7 +18,8 @@ export function wrapItems(plan: LayersPlan | null, act: { wrap: (kind: WrapKind)
     ...(offers.wrap
       ? (['stack', 'row', 'grid'] as const).map((k): MenuItem => ({ label: `Wrap${what} in ${WRAP_NAMES[k]}`, icon: ICONS[k], ...(k === 'stack' ? { shortcut: '⌘G' } : {}), onSelect: () => act.wrap(k) }))
       : []),
-    ...(offers.ungroup ? [{ label: count ? `Ungroup${what}` : 'Ungroup', icon: <Ungroup />, shortcut: '⇧⌘G', onSelect: act.ungroup }] : [])
+    // A placement keeps only what was placed in it: its own design goes, which the menu says before it is chosen.
+    ...(offers.ungroup ? [{ label: count ? `Ungroup${what}` : 'Ungroup', icon: <Ungroup />, shortcut: '⇧⌘G', ...(offers.placement ? { description: 'Keeps what was placed in it' } : {}), onSelect: act.ungroup }] : [])
   ];
 }
 

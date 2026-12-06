@@ -1,6 +1,6 @@
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import { attachedCopyFor } from './chatCopiedComponent';
-import type { ElementRef, GraphNode, OwnerRef, ProjectState, PropSchema, RichText } from '@shared/types';
+import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState, PropSchema, RichText } from '@shared/types';
 import { newId } from '@shared/ids';
 import { richTextToMarkdown, sameRichText, toRichText } from '@shared/richtext';
 import { propBindingSchema } from '@shared/bindings';
@@ -13,7 +13,7 @@ import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@pipeline/apply';
 import { missingSectionLinks } from '@generator/checks';
-import { canvasTarget, api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
+import { canvasTarget, api, applyOps, claimRefusals, commitOps, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
 import { prepareSamples } from './theme-content';
 import { findTheme } from '@catalogue/index';
 import { focusWritingShown } from './focus-writing';
@@ -47,8 +47,7 @@ import { entryAt } from './entry-source';
 import { duplicateOps, groupOf, layerRef, liveSet, moveIntoOps, moveStepOps, moveToPageOps, removeOps, type Group, type LayerSet } from './layer-set';
 import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
 import { listEditLabel } from './list-editor';
-import { heldContent, removalKey, type HeldContent } from './delete-content';
-import { dropRefusal, savingProblems } from './insert-drop';
+import { heldItems, keptByUngroup, removalKey } from './delete-content';
 import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
@@ -98,46 +97,8 @@ function holds(state: ProjectState, target: ElementRef, ref: ElementRef | null):
   return false;
 }
 
-/** "1 item", "3 items". */
-const itemCount = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
-
-/** Why what `t` holds can't be kept when it goes, found on a copy of the project as saving it would, or null when it can. */
-function keepRefusal(st: ProjectState, t: ElementRef): string | null {
-  const unsaid = 'The project can’t check that here.';
-  try {
-    const why = dropRefusal(st, [{ type: 'node.removeKeepContent', owner: t.owner, nodeId: t.nodeId }], () => savingProblems(st));
-    return why === null ? null : why || unsaid;
-  } catch {
-    return unsaid;
-  }
-}
-
-
-/**
- * Ask what deleting `t` does with what it holds (#662): 'all' deletes it with everything inside it, 'keep' removes only
- * it and leaves what it held in its place, null does neither. When what it holds can't be kept without it, the
- * question says why and offers only deleting it all.
- */
-async function askDelete(st: ProjectState, t: ElementRef, label: string, held: HeldContent): Promise<'all' | 'keep' | null> {
-  const n = held.items.length;
-  const why = keepRefusal(st, t);
-  const p = held.placements;
-  const placed = p ? `, including ${p === 1 ? 'a placed component with its own content' : `${p} placed components with their own content`}` : '';
-  const details: ConfirmDetail[] = [
-    { kind: 'lose', text: `Delete all removes it and everything inside it${placed}.` },
-    why ? { kind: 'note', text: `What it holds can’t be kept: ${why}` } : { kind: 'keep', text: `Remove wrapper & keep content puts ${n === 1 ? 'that item' : `those ${n} items`} in its place.` },
-    { kind: 'note', text: 'Reusable component definitions stay in the library.' },
-    { kind: 'undo', text: why ? 'One Undo puts it all back.' : 'Either way, one Undo puts it all back.' }
-  ];
-  const ask = { title: `Delete “${label}”?`, icon: 'delete' as const, details };
-  if (why) return (await confirmDialog({ ...ask, body: `It holds ${itemCount(n)}, which ${n === 1 ? 'goes' : 'go'} with it.`, confirmLabel: 'Delete all', tone: 'caution' })) ? 'all' : null;
-  // Keeping is the main choice and Delete all the one that loses work; Cancel, the safe one, takes the first focus.
-  const ok = await confirmDialog({ ...ask, body: n === 1 ? 'It holds 1 item. Delete that with it, or keep it where it is?' : `It holds ${n} items. Delete them with it, or keep them where they are?`, confirmLabel: 'Remove wrapper & keep content', cancelLabel: 'Delete all', stayLabel: 'Cancel' });
-  return ok === null ? null : ok ? 'keep' : 'all';
-}
-
-/** A deletion being asked about or saved, by opening and target: Delete pressed again for it meanwhile (a held key)
- *  asks nothing twice, while another layer picked meanwhile is deleted as asked. */
+/** A deletion on its way, by opening and target: Delete pressed again for it meanwhile (a held key) sends nothing
+ *  twice, while another layer picked meanwhile is deleted as asked. */
 const deleting = new Set<string>();
 
 /**
@@ -200,9 +161,9 @@ export async function deletePart(ref: ElementRef | null = getState().selection, 
 }
 
 /**
- * Delete the selection: a part of a placed section by deletePart. One holding a component placement or slot content
- * (heldContent) asks first whether to take what it holds with it or keep that in its place (#662); anything else goes
- * at once. Either way, one change and one Undo, said with an Undo beside it.
+ * Delete the selection: a part of a placed section by deletePart, anything else with everything it holds, at once and
+ * without asking, as one change one Undo takes back, said with an Undo beside it. Keeping what it holds is Ungroup's
+ * (ungroupLayers), never a question Delete asks.
  */
 export async function deleteSelection() {
   const s = getState();
@@ -220,19 +181,15 @@ export async function deleteSelection() {
   const here = (key: string | undefined) => key === opening && getState().snapshot?.workspaceKey === opening;
   // A reply that arrives after its project closed has nothing left here to select or announce.
   const landed = (r: Awaited<ReturnType<typeof commitOps>>): r is NonNullable<typeof r> => !!r?.ok && here(r.workspaceKey);
-  /** Lets go of a selection that went with the change: in `st`, `t` or inside it (`within`), or `t` alone. */
-  const letGo = (st: ProjectState, within: boolean) => {
-    const sel = getState().selection;
-    const gone = within ? holds(st, t, sel) : !!sel && sel.owner.kind === t.owner.kind && sel.owner.id === t.owner.id && (sel.instancePath[0] ?? sel.nodeId) === t.nodeId;
-    if (gone) setState({ selection: null });
+  /** Lets go of a selection that went with the change: `t`, or anything inside it, in `st`. */
+  const letGo = (st: ProjectState) => {
+    if (holds(st, t, getState().selection)) setState({ selection: null });
   };
-  const follow = focusInLayers();
-  const watch = followChange(opening);
   deleting.add(key);
-  /** What the author saw of it: an unasked deletion planned again goes ahead only while that is unchanged. */
+  /** What the author saw of it: a deletion planned again goes ahead only while that is unchanged. */
   let seen: string | null = null;
-  // An unasked deletion is followed from its first send until it lands or is given up, its plans again included, so
-  // saving and leaving wait for all of it. A question is not: nothing is on its way while one is open.
+  // Followed from its first send until it lands or is given up, its plans again included, so saving and leaving wait
+  // for all of it.
   const tracked: { done: ((o: ApplyOutcome) => void) | null } = { done: null };
   const settle = (o: ApplyOutcome = { ok: true }) => {
     tracked.done?.(o);
@@ -250,57 +207,31 @@ export async function deleteSelection() {
       // Gone already (the AI, an Undo, another window's change): nothing left to delete.
       if (!tree || !Object.hasOwn(tree.nodes, t.nodeId)) return;
       const label = refLabel(st, t);
-      // A project taking no edits now (open read-only, or the AI at work) says so when the deletion is sent, unasked.
-      const held = !snap.readOnly && !snap.aiBusy ? heldContent(tree, t.nodeId) : null;
-      if (!held) {
-        const now = removalKey(st, t.owner, tree, t.nodeId);
-        // Changed since the author chose it (swapped for another component, given new content): theirs to look at again.
-        if (seen !== null && now !== seen) return giveUp(`${label} changed before it could be deleted. Check it, then delete it again.`);
-        seen = now;
-        if (!tracked.done) trackApply(new Promise<ApplyOutcome>((done) => (tracked.done = done)));
-        // Sent for the project as this window has it: one that has moved on meanwhile (an Undo, a save still on its way)
-        // is planned again on the project's own copy, quietly, and may now hold something to ask about.
-        const r = await commitOps([remove], editLabel(st, 'Delete', t), undefined, snap.revision, { replanStale: true });
-        if (r && !r.ok) {
-          const again = tries < 2 ? await api.project.snapshot().catch(() => null) : null;
-          if (!here(opening)) return;
-          if (!again || !here(again.workspaceKey)) return giveUp(`${label} was not deleted: the project changed while it was. Delete it again.`);
-          snap = again;
-          continue;
-        }
-        if (!landed(r)) return;
-        // What went with it goes, also picked again meanwhile; what the author selected elsewhere (another page) stays.
-        letGo(st, true);
-        return toast(`Deleted ${label}`, 'info', undoAction(r));
+      // Said with its name, and that what it held went too, so the notice never reads as the layer alone.
+      const said = `Deleted ${label}${heldItems(tree, t.nodeId).length ? ' and its contents' : ''}`;
+      const now = removalKey(st, t.owner, tree, t.nodeId);
+      // Changed since the author chose it (swapped for another component, given new content): theirs to look at again.
+      if (seen !== null && now !== seen) return giveUp(`${label} changed before it could be deleted. Check it, then delete it again.`);
+      seen = now;
+      if (!tracked.done) trackApply(new Promise<ApplyOutcome>((done) => (tracked.done = done)));
+      // Sent for the project as this window has it: one that has moved on meanwhile (an Undo, a save still on its way)
+      // is planned again on the project's own copy, quietly.
+      const r = await commitOps([remove], editLabel(st, 'Delete', t), undefined, snap.revision, { replanStale: true });
+      if (r && !r.ok) {
+        const again = tries < 2 ? await api.project.snapshot().catch(() => null) : null;
+        if (!here(opening)) return;
+        if (!again || !here(again.workspaceKey)) return giveUp(`${label} was not deleted: the project changed while it was. Delete it again.`);
+        snap = again;
+        continue;
       }
-      settle();
-      const choice = await askDelete(st, t, label, held);
-      // Closed, or another project opened, while the question was open: nothing of it is here to delete.
-      if (!choice || !here(opening)) return;
-      const n = held.items.length;
-      // Only the project the question described: one changed since (the AI, a file saved elsewhere) is refused, to ask again.
-      if (choice === 'all') {
-        const r = await commitOps([remove], editLabel(st, 'Delete', t), undefined, snap.revision);
-        if (!landed(r)) return;
-        letGo(st, true);
-        return toast(`Deleted ${label} and ${n} nested ${n === 1 ? 'item' : 'items'}`, 'info', undoAction(r));
-      }
-      const r = await commitOps([{ type: 'node.removeKeepContent', owner: t.owner, nodeId: t.nodeId }], `${editLabel(st, 'Remove', t)}, keeping its content`, undefined, snap.revision);
       if (!landed(r)) return;
-      // What took its place first is selected, unless the author has moved on meanwhile. One alone: several picked
-      // together would delete at once, without asking about any placement among them.
-      const id = r.results?.[0]?.nodeId;
-      if (typeof id === 'string' && watch.still()) {
-        setState({ selection: layerRef(t.owner, id), layerSet: null });
-        if (follow) focusSelectedRow();
-        // What it held stays: only a selection of the wrapper itself went with it.
-      } else letGo(st, false);
-      return toast(`Removed ${label} and kept ${itemCount(n)}`, 'info', undoAction(r));
+      // What went with it goes, also picked again meanwhile; what the author selected elsewhere (another page) stays.
+      letGo(st);
+      return toast(said, 'info', undoAction(r));
     }
   } finally {
     settle();
     deleting.delete(key);
-    watch.stop();
   }
 }
 
@@ -522,10 +453,13 @@ export async function deleteLayers(plan = planLayers()) {
   const why = lockedGroup(plan.snap.state, plan.group);
   if (why) return toast(why, 'error');
   const name = groupName(plan.snap.state, plan.group);
+  const tree = treeFor(plan.snap.state, plan.group.owner);
+  // What they held went too, said so the notice never reads as the layers alone.
+  const held = !!tree && plan.group.ids.some((id) => heldItems(tree, id).length);
   const r = await commitOps(removeOps(plan.group), groupLabel(plan.snap.state, 'Delete', plan.group), undefined, plan.snap.revision);
   if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
   if (stillOn(plan)) setState({ selection: null });
-  toast(`Deleted ${name}`, 'info', undoAction(r));
+  toast(`Deleted ${name}${held ? ' and their contents' : ''}`, 'info', undoAction(r));
 }
 
 /** Move the layers into another container or slot (or the top level), at `to.index`, keeping their order. */
@@ -558,18 +492,52 @@ export const planOne = (ref: ElementRef | null, s: EditorPlace = getState()): La
 
 /**
  * Which of Wrap and Ungroup a menu offers for `plan`'s layers: Wrap for anything but a page's (or layout's) sections and
- * a component's root, Ungroup for containers holding something, there too. What the project refuses beyond that (layers
- * picked apart, a container that links) is said when chosen.
+ * a component's root, Ungroup for containers holding something, there too, and for a placement whose slots hold
+ * something (keptByUngroup). What the project refuses beyond that (layers picked apart, a container that links, what a
+ * placement holds that can't go where it is) is said when chosen.
  */
-export function wrapOffers(plan: LayersPlan | null): { wrap: boolean; ungroup: boolean } {
+export function wrapOffers(plan: LayersPlan | null): { wrap: boolean; ungroup: boolean; placement?: boolean } {
   const none = { wrap: false, ungroup: false };
   if (!plan || plan.snap.readOnly) return none;
   const g = plan.group;
   const st = plan.snap.state;
   if (lockedGroup(st, g)) return none;
   const wrap = g.parentId !== null || g.owner.kind === 'component';
-  // Only containers that can go (plain ones, not a component's root): one that links, say, is never offered.
-  return { wrap, ungroup: g.parentId !== null && !ungroupRefusal(st, g.owner, g.ids) };
+  const tree = treeFor(st, g.owner);
+  const kept = g.ids.length === 1 && tree ? keptByUngroup(st, tree, g.ids[0]) : null;
+  // Only containers that can go (plain ones, not a component's root): one that links, say, is never offered. A page's
+  // sections never: what one holds would only go into a new Section. Either only when what it holds can take its place
+  // (the slot holding it may take one item, or a component only).
+  if (g.parentId === null || !tree) return { wrap, ungroup: false };
+  if (kept) return { wrap, ungroup: kept.length > 0 && lands(st, tree, g.ids[0], { type: 'node.removeKeepContent', owner: g.owner, nodeId: g.ids[0] }), placement: true };
+  return { wrap, ungroup: !ungroupRefusal(st, g.owner, g.ids) && lands(st, tree, g.ids[0], { type: 'node.unwrap', owner: g.owner, nodeIds: g.ids }) };
+}
+
+/** What `lands` found, per project state and change: menus are built on every render, the project changes far less. */
+const landings = new WeakMap<ProjectState, Map<string, boolean>>();
+
+/**
+ * Whether `op`, taking `id` away for what it holds, lands where `id` is. Only a slot measures what lands in it (its
+ * contract: how many items, which kinds), so only there is it tried, on a copy of the project, once per project state;
+ * anywhere else the checks before it decide (ungroupRefusal, keptByUngroup), and the project says the rest when chosen.
+ */
+function lands(st: ProjectState, tree: NodeTree, id: string, op: EditOperation): boolean {
+  const at = findParent(tree, id);
+  if (!at || (at.slot === undefined && tree.nodes[at.parentId ?? '']?.kind !== 'slot')) return true;
+  const key = JSON.stringify(op);
+  let seen = landings.get(st);
+  if (!seen) landings.set(st, (seen = new Map()));
+  let ok = seen.get(key);
+  if (ok === undefined) {
+    try {
+      applyOperations(st, [op]);
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    seen.set(key, ok);
+  }
+  return ok;
 }
 
 /** Why there is nothing to wrap or ungroup with the selection, when a shortcut asks: the component's own root says so. */
@@ -627,8 +595,9 @@ export async function wrapLayers(kind: WrapKind, plan = planLayers(), follow = f
 }
 
 /**
- * Ungroup the containers selected together (or the selected one): what each holds takes its place, in order, as one
- * change. What they held is selected, together when there are several. Said with an Undo beside it.
+ * Ungroup the containers selected together (or the selected one), or a placement holding content in its slots: what
+ * each holds takes its place, in order, as one change, and a placement's own design goes with it (keptByUngroup). What
+ * they held is selected, together when there are several. Said with an Undo beside it.
  */
 export async function ungroupLayers(plan = planLayers(), follow = focusInLayers()): Promise<boolean> {
   if (!plan) return (nothingPlanned('ungrouped'), false);
@@ -636,8 +605,22 @@ export async function ungroupLayers(plan = planLayers(), follow = focusInLayers(
   const st = plan.snap.state;
   const why = lockedGroup(st, g);
   if (why) return (toast(why, 'error'), false);
-  const op: EditOperation = { type: 'node.unwrap', owner: g.owner, nodeIds: g.ids };
   const name = groupName(st, g);
+  const tree = treeFor(st, g.owner);
+  const kept = !plan.several && tree ? keptByUngroup(st, tree, g.ids[0]) : null;
+  // A page's or layout's sections are never ungrouped, placements among them: the project says so (node.unwrap), as it
+  // would for containers there. Inside a section, a placement keeps what its own slots hold, one at a time.
+  const inside = g.parentId !== null && !!tree;
+  if (inside) {
+    const keeps = (id: string) => (keptByUngroup(st, tree, id)?.length ?? 0) > 0;
+    if (plan.several && g.ids.some(keeps)) return (toast('Components are ungrouped one at a time. Select one on its own, then ungroup it.', 'error'), false);
+    if (kept && !kept.length) return (toast(`${name} holds nothing of its own, so there is nothing to ungroup. Delete it instead.`, 'error'), false);
+    // One with no slots of its own, or empty ones, holds nothing to keep; one managed by its design can be detached into
+    // elements instead, as the project says.
+    const bare = g.ids.find((id) => tree.nodes[id]?.kind === 'instance' && !keeps(id) && !detachable(st, layerRef(g.owner, id)));
+    if (bare) return (toast(`${nodeLabel(st, g.owner, bare)} holds nothing of its own, so there is nothing to ungroup.`, 'error'), false);
+  }
+  const op: EditOperation = kept && inside ? { type: 'node.removeKeepContent', owner: g.owner, nodeId: g.ids[0] } : { type: 'node.unwrap', owner: g.owner, nodeIds: g.ids };
   const watch = followChange(plan.snap.workspaceKey);
   const r = await commitOps([op], `Ungroup ${name} ${placeWords(st, g.owner)}`, undefined, plan.snap.revision).finally(watch.stop);
   if (!r?.ok || getState().snapshot?.workspaceKey !== r.workspaceKey) return false;
@@ -646,7 +629,8 @@ export async function ungroupLayers(plan = planLayers(), follow = focusInLayers(
     setState({ selection: layerRef(g.owner, ids[0]), layerSet: ids.length > 1 ? { owner: g.owner, ids, anchor: ids[0] } : null });
     if (follow) focusSelectedRow();
   }
-  toast(`Ungrouped ${name}.`, 'info', undoAction(r));
+  // A placement's own design goes with it: what was placed in it is what stays.
+  toast(op.type === 'node.removeKeepContent' ? `Ungrouped ${name} and kept what was placed in it.` : `Ungrouped ${name}.`, 'info', undoAction(r));
   return true;
 }
 
