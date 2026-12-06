@@ -53,7 +53,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 
 const { resolvePackageFiles } = await import('../../src/main/runtime/manager');
-const { STARTER_PACKAGES, declaredVersion, listPackages, packageFailure, packageRequest, placeOf } = await import('../../src/main/runtime/packages');
+const { STARTER_PACKAGES, WEBSITE_TOOL_PACKAGES, declaredVersion, listPackages, packageFailure, packageRequest, placeOf } = await import('../../src/main/runtime/packages');
 
 const starter = join(__dirname, '../../templates/sveltekit-brochure/files');
 const STARTER_PKG = readFileSync(join(starter, 'package.json'), 'utf8');
@@ -117,6 +117,21 @@ describe('what a change to the packages asks of npm (#1480)', () => {
     expect([...STARTER_PACKAGES].sort()).toEqual(Object.keys(JSON.parse(STARTER_PKG).devDependencies).sort());
   });
 
+  it('makes a new project with only what its preview and a static or Node.js build need, and keeps a host’s tools once added (#3823)', async () => {
+    const hostTools = ['@sveltejs/adapter-cloudflare', '@sveltejs/adapter-netlify', '@sveltejs/adapter-vercel', 'wrangler'];
+    expect([...STARTER_PACKAGES].sort()).toEqual(['@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'rolldown', 'svelte', 'vite']);
+    expect([...WEBSITE_TOOL_PACKAGES].sort()).toEqual([...STARTER_PACKAGES, ...hostTools].sort());
+    // Added for Cloudflare: listed among the website's tools, and refused by name like the starter's.
+    const pkg = JSON.parse(STARTER_PKG);
+    const added = JSON.stringify({ ...pkg, devDependencies: { ...pkg.devDependencies, '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0', '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.0' } });
+    const list = await listPackages(join(root, 'none'), added);
+    expect(list.filter((p) => p.tool).map((p) => p.name)).toEqual(['@sveltejs/adapter-cloudflare', '@sveltejs/adapter-netlify', '@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/adapter-vercel', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'rolldown', 'svelte', 'vite', 'wrangler']);
+    for (const name of hostTools) {
+      expect(packageRequest({ remove: name }, added)).toMatchObject({ ok: false, message: expect.stringMatching(/first time the site is published to its host/) });
+      expect(packageRequest({ add: name }, STARTER_PKG)).toMatchObject({ ok: false, message: expect.stringMatching(/one of the website’s own tools/) });
+    }
+  });
+
   it('makes a new project without Vitest, which its first test brings as one of its own packages (#3821)', () => {
     const pkg = JSON.parse(STARTER_PKG) as { scripts: Record<string, string>; devDependencies: Record<string, string> };
     expect(pkg.scripts.test).toBeUndefined();
@@ -157,20 +172,16 @@ describe('the Packages list (#1480)', () => {
       { name: 'zod', wanted: '4.1.0', section: 'dependencies', installed: null, tool: false }
     ]);
     expect(list.slice(4).map((p) => [p.name, p.tool, p.installed])).toEqual([
-      ['@sveltejs/adapter-cloudflare', true, null],
-      ['@sveltejs/adapter-netlify', true, null],
       ['@sveltejs/adapter-node', true, null],
       ['@sveltejs/adapter-static', true, null],
-      ['@sveltejs/adapter-vercel', true, null],
       ['@sveltejs/kit', true, null],
       ['@sveltejs/vite-plugin-svelte', true, null],
       ['rolldown', true, null],
       ['svelte', true, '5.59.1'],
-      ['vite', true, null],
-      ['wrangler', true, null]
+      ['vite', true, null]
     ]);
     expect(await listPackages(dir, 'not json')).toEqual([]);
-    expect(await listPackages(dir, pkgWith({ dependencies: { '../../etc': '1' } }))).toHaveLength(11);
+    expect(await listPackages(dir, pkgWith({ dependencies: { '../../etc': '1' } }))).toHaveLength(STARTER_PACKAGES.size);
     expect(declaredVersion(pkg, 'leaflet')).toBe('1.9.4');
     expect(declaredVersion(pkg, 'lodash')).toBeNull();
   });

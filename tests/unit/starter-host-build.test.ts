@@ -1,8 +1,9 @@
 /**
  * A website built as a server, built for each host with that host's own SvelteKit adapter (#2523,
  * shared/deploy-target.ts): the starter's vite.config.js reads SITEORIGIN_ADAPTER for one build. One fixture site,
- * installed from the starter's own lock as a new project is, is built for Vercel, Netlify and Cloudflare, then for
- * Node.js again without the variable. Each output must hold the prerendered page as a static file and the endpoint,
+ * installed from the starter's own lock as a new project is, with every host's build tools then added at the versions
+ * SiteOrigin Builder adds them at (#3820, #3823), is built for Vercel, Netlify and Cloudflare, then for Node.js again
+ * without the variable. Each output must hold the prerendered page as a static file and the endpoint,
  * the server hook and the old address's redirect as server code; the Vercel and Netlify functions are called in Node,
  * and the Cloudflare one is checked as a Worker with static assets (it runs only in workerd).
  *
@@ -15,7 +16,7 @@
  * Last, the storefront such a site has (#3219) is built whole, for each host and as a static website.
  */
 import { spawn } from 'node:child_process';
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -31,11 +32,13 @@ import { generateProject } from '@generator/index';
 import { marketCookieName } from '@generator/shopify-cart';
 import { SERVER_HEADERS_FILE } from '@generator/host-redirects';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
+import { HOST_TOOL_PINS } from '@shared/starter-packages';
 import { WEB_SERVER_STARTUP_FILE } from '@shared/web-server-app';
 import type { ProjectState } from '@shared/types';
 import type { ShopifyConnection } from '@shared/shopify/connection';
 import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
 import { serverArtifact } from '../../src/main/hosting/publish';
+import { hostToolSpecs, hostToolsOf, seededHostToolsLock } from '../../src/main/runtime/host-tools';
 import { entryConfig, loadNetlifyBootstrap, netlifyPayload } from '../../src/main/hosting/netlify-build';
 import { readZipEntries } from '../../src/main/unzip';
 import { askSocket, freePort, hostEnv, listeningPort, loaderSocket, PASSENGER_LOADER, startNode, whenReady } from './fixtures/passenger-loader';
@@ -204,9 +207,12 @@ async function npmBuild(extra: Record<string, string>) {
   return run([npmCli, 'run', 'build', '--silent'], site, buildEnv(extra), BUILD_MS);
 }
 
-/** What `wrangler deploy` would upload from the project as the build left it, short of uploading it (no account needed). */
-async function dryDeploy() {
-  const dry = await run([join(site, 'node_modules/wrangler/bin/wrangler.js'), 'deploy', '--dry-run', '--outdir', join(site, '.wrangler-dry')], site, projectEnv({ WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: join(site, '.wrangler-logs'), CI: '1' }), PROBE_MS);
+/**
+ * What `wrangler deploy` would upload from the project as the build left it, short of uploading it (no account needed),
+ * with the Wrangler in `wranglerDir`: the project's own, or one from outside it.
+ */
+async function dryDeploy(wranglerDir = join(site, 'node_modules/wrangler')) {
+  const dry = await run([join(wranglerDir, 'bin/wrangler.js'), 'deploy', '--dry-run', '--outdir', join(site, '.wrangler-dry')], site, projectEnv({ WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: join(site, '.wrangler-logs'), CI: '1' }), PROBE_MS);
   expect(dry.code, dry.out).toBe(0);
   expect(dry.out).toContain('--dry-run: exiting now.');
   return dry.out;
@@ -242,10 +248,24 @@ beforeAll(async () => {
   put('src/routes/api/hello/+server.js', `import { json } from '@sveltejs/kit';\nexport const prerender = false;\nexport const trailingSlash = 'ignore';\nexport function GET({ url }) {\n\treturn json({ '${ENDPOINT}': url.searchParams.get('name') });\n}\n`);
   put('src/hooks.server.js', `export async function handle({ event, resolve }) {\n\tconst response = await resolve(event);\n\tresponse.headers.set('${HOOK}', 'on');\n\treturn response;\n}\n`);
   put('static/robots.txt', 'User-agent: *\n');
-  // As a new project's tools are set up: the starter's lock, without install scripts.
-  const { code, out } = await run([npmCli, 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], site, projectEnv(), 540_000);
+  // As a new project's tools are set up: the starter's lock, without install scripts. It has no host's tools (#3823).
+  const { code, out } = await run([npmCli, 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], site, projectEnv(), 420_000);
   expect(code, out).toBe(0);
-}, 600_000);
+  for (const name of Object.keys(HOST_TOOL_PINS)) expect(existsSync(join(site, 'node_modules', name)), name).toBe(false);
+  // Then every host's build tools, as SiteOrigin Builder adds them before the site's first build for that host (#3820):
+  // npm starts from the project's lock seeded with the reference's packages.
+  const reference = readFileSync(join(STARTER, '../host-tools/package-lock.json'), 'utf8');
+  writeFileSync(join(site, 'package-lock.json'), seededHostToolsLock(readFileSync(join(site, 'package-lock.json'), 'utf8'), reference));
+  const specs = Object.entries(HOST_TOOL_PINS).map(([name, version]) => `${name}@${version}`);
+  const added = await run([npmCli, 'install', '--save-dev', '--save-exact', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error', ...specs], site, projectEnv(), 420_000);
+  expect(added.code, added.out).toBe(0);
+  const lock = JSON.parse(readFileSync(join(site, 'package-lock.json'), 'utf8')) as { packages: Record<string, { version?: string; dependencies?: Record<string, string> }> };
+  for (const [name, version] of Object.entries(HOST_TOOL_PINS)) expect(lock.packages[`node_modules/${name}`]?.version, name).toBe(version);
+  // Cloudflare's Vite plugin uses the project's own Wrangler, never a second copy with its own workerd.
+  expect(lock.packages['node_modules/@cloudflare/vite-plugin']?.dependencies?.wrangler).toBe(HOST_TOOL_PINS.wrangler);
+  const copies = Object.keys(lock.packages).filter((p) => /node_modules\/(wrangler|workerd|miniflare)$/.test(p));
+  expect(copies.sort()).toEqual(['node_modules/miniflare', 'node_modules/workerd', 'node_modules/wrangler']);
+}, 900_000);
 
 afterAll(async () => {
   await Promise.all(running);
@@ -545,6 +565,32 @@ describe('a Node.js server for a web server, started as Passenger starts it (#33
   }, CASE_MS);
 });
 
+describe('a host’s build tools, added to a new project before its first build for that host (#3820, #3823)', () => {
+  // As SiteOrigin Builder works them out: from the starter's lock seeded with the reference's packages, npm adds that
+  // host's tools with exactly the packages they were tested with, and nothing of another host's.
+  it.each(['vercel', 'netlify', 'cloudflare'] as const)('adds %s’s with the reference’s packages and no other host’s', async (host) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'so-host-tools-lock-')));
+    try {
+      const reference = readFileSync(join(STARTER, '../host-tools/package-lock.json'), 'utf8');
+      cpSync(join(STARTER, 'package.json'), join(dir, 'package.json'));
+      writeFileSync(join(dir, 'package-lock.json'), seededHostToolsLock(readFileSync(join(STARTER, 'package-lock.json'), 'utf8'), reference));
+      const { code, out } = await run([npmCli, 'install', '--package-lock-only', '--save-dev', '--save-exact', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error', '--', ...hostToolSpecs(hostToolsOf(host))], dir, projectEnv(), BUILD_MS);
+      expect(code, out).toBe(0);
+      const ref = JSON.parse(reference).packages as Record<string, unknown>;
+      const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8')).packages as Record<string, unknown>;
+      for (const [path, entry] of Object.entries(lock)) if (path) expect(entry, path).toEqual(ref[path]);
+      const starter = JSON.parse(readFileSync(join(STARTER, 'package.json'), 'utf8')).devDependencies;
+      expect((lock[''] as { devDependencies: Record<string, string> }).devDependencies).toEqual({ ...starter, ...Object.fromEntries(hostToolsOf(host).map((n) => [n, HOST_TOOL_PINS[n]])) });
+      for (const other of Object.keys(HOST_TOOL_PINS).filter((n) => !hostToolsOf(host).includes(n))) expect(lock[`node_modules/${other}`], other).toBeUndefined();
+      // Everything the starter has stays exactly as it was.
+      const starterLock = JSON.parse(readFileSync(join(STARTER, 'package-lock.json'), 'utf8')).packages as Record<string, unknown>;
+      for (const [path, entry] of Object.entries(starterLock)) if (path) expect(lock[path], path).toEqual(entry);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, BUILD_MS + 30_000);
+});
+
 describe('a server, as each host builds it from the repository', () => {
   it.each([
     ['vercel', '.vercel/output/functions', '.vercel/output/static'],
@@ -574,9 +620,22 @@ describe('a server, as each host builds it from the repository', () => {
 describe('a static website, as each host builds it from the repository', () => {
   const paths = (path: string) => put('src/lib/siteorigin/paths.json', generated('static', path).get('src/lib/siteorigin/paths.json')!);
   const read = (rel: string) => readFileSync(join(site, rel), 'utf8');
+  /**
+   * The project's tools with every host's, kept out of it meanwhile with its package files: a static website is built
+   * from a new project's tools alone, the starter's lock installed afresh (#3823).
+   */
+  let aside = '';
+  let files: Record<'package.json' | 'package-lock.json', string> | null = null;
 
   beforeAll(async () => {
     await Promise.all(running);
+    aside = mkdtempSync(join(tmpdir(), 'so-host-tools-'));
+    files = { 'package.json': readFileSync(join(site, 'package.json'), 'utf8'), 'package-lock.json': readFileSync(join(site, 'package-lock.json'), 'utf8') };
+    renameSync(join(site, 'node_modules'), join(aside, 'node_modules'));
+    for (const f of ['package.json', 'package-lock.json']) cpSync(join(STARTER, f), join(site, f));
+    const lean = await run([npmCli, 'ci', '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], site, projectEnv(), 420_000);
+    expect(lean.code, lean.out).toBe(0);
+    for (const name of [...Object.keys(HOST_TOOL_PINS), '@cloudflare/vite-plugin', 'miniflare', 'workerd']) expect(existsSync(join(site, 'node_modules', name)), name).toBe(false);
     // A static website has no endpoint, and its old address no module that redirects on a server.
     for (const dir of ['src/routes/api', 'src/routes/old']) rmSync(join(site, dir), { recursive: true, force: true });
     // Nor the headers at the project's top a site with a server has: its own are in static/.
@@ -586,6 +645,18 @@ describe('a static website, as each host builds it from the repository', () => {
     put('static/_headers', '/*\n  X-Harbour: on\n');
     put('static/_redirects', '/venue/older/ /venue/contact/ 301\n');
   });
+
+  afterAll(async () => {
+    await Promise.all(running);
+    if (!aside) return;
+    // Every host's tools back for the tests after these, whatever got as far as being set aside.
+    if (existsSync(join(aside, 'node_modules'))) {
+      rmSync(join(site, 'node_modules'), { recursive: true, force: true });
+      renameSync(join(aside, 'node_modules'), join(site, 'node_modules'));
+    }
+    if (files) for (const [f, text] of Object.entries(files)) writeFileSync(join(site, f), text);
+    rmSync(aside, { recursive: true, force: true });
+  }, 60_000);
 
   /** The website under /venue in `root`: its files at that sub-path, the host's rules and a not-found page at the top. */
   function expectMounted(root: string) {
@@ -642,7 +713,8 @@ describe('a static website, as each host builds it from the repository', () => {
     expect(existsSync(join(site, '.wrangler/deploy/config.json'))).toBe(host === 'workers');
     if (host !== 'workers') return;
     expect(JSON.parse(read('.wrangler/deploy/wrangler.json'))).toMatchObject({ name: 'siteorigin-site', previews: {}, assets: { directory: '../../build', not_found_handling: '404-page' } });
-    expect(await dryDeploy()).toContain(`from the assets directory ${join(site, 'build')}`);
+    // Workers Builds' `npx wrangler deploy` brings a Wrangler of its own when the project has none: this repository's.
+    expect(await dryDeploy(dirname(createRequire(import.meta.url).resolve('wrangler/package.json')))).toContain(`from the assets directory ${join(site, 'build')}`);
     // The name of the Worker the repository was imported as, which Workers Builds gives the build.
     const named = await npmBuild({ ...HOSTS.workers, WRANGLER_CI_OVERRIDE_NAME: 'harbour-lane' });
     expect(named.code, named.out).toBe(0);

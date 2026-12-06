@@ -12,6 +12,7 @@ import { applyOperations } from '@engine/apply';
 import { generatePathsJson, generateProject } from '@generator/index';
 import { generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { deployTarget, pickedDeployTarget, publishDeployTarget, runsOnNode, settledDeployTarget } from '@shared/deploy-target';
+import { HOST_TOOL_PINS, STARTER_PACKAGES } from '@shared/starter-packages';
 import { validateOperation } from '@shared/ops';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
@@ -166,15 +167,40 @@ describe('the deployment target', () => {
     expect(lock.packages[''].devDependencies['@sveltejs/adapter-node']).toBe('6.0.6');
     expect(lock.packages['node_modules/@sveltejs/adapter-node']).toMatchObject({ version: '6.0.6', dependencies: { '@sveltejs/adapter-server': '^0.2.0' } });
     expect(lock.packages['node_modules/@sveltejs/adapter-server']).toMatchObject({ version: '0.2.0' });
-    // Each host's adapter (#2523), pinned, and in the lock as package.json asks.
-    const hosts = { '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.0', '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0' };
-    for (const [name, version] of Object.entries(hosts)) {
-      expect(pkg.devDependencies[name]).toBe(version);
-      expect(lock.packages[''].devDependencies[name]).toBe(version);
-      expect(lock.packages[`node_modules/${name}`]).toMatchObject({ version });
+    // Each host's adapter (#2523) is pinned, and added before the site's first build for that host (#3820): a new
+    // project has none of them, nor anything only they bring (#3823).
+    expect(HOST_TOOL_PINS).toEqual({ '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.0', '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0' });
+    for (const name of Object.keys(HOST_TOOL_PINS)) {
+      expect(pkg.devDependencies[name], name).toBeUndefined();
+      expect(lock.packages[''].devDependencies[name], name).toBeUndefined();
+    }
+    expect(Object.keys(lock.packages).filter((p) => /node_modules\/(@sveltejs\/adapter-(vercel|netlify|cloudflare)|@cloudflare\/|wrangler|workerd|miniflare|@vercel\/|@netlify\/)/.test(p))).toEqual([]);
+    // What the preview and a static or Node.js build need, and nothing more.
+    expect(Object.keys(pkg.devDependencies).sort()).toEqual([...STARTER_PACKAGES].sort());
+    expect(Object.keys(lock.packages[''].devDependencies).sort()).toEqual([...STARTER_PACKAGES].sort());
+  });
+
+  it('resolves every host’s tools with the starter’s own in the reference lock their first build starts npm from (#3823)', () => {
+    const read = (f: string) => JSON.parse(readFileSync(join(process.cwd(), 'templates/sveltekit-brochure', f), 'utf8'));
+    const starter = read('files/package.json');
+    const starterLock = read('files/package-lock.json');
+    const pkg = read('host-tools/package.json');
+    const lock = read('host-tools/package-lock.json');
+    // The starter's tools at the starter's versions, and each host's at its pin, in both files.
+    const wanted = { ...starter.devDependencies, ...HOST_TOOL_PINS };
+    expect(pkg.devDependencies).toEqual(wanted);
+    expect(lock.packages[''].devDependencies).toEqual(wanted);
+    for (const [name, version] of Object.entries(HOST_TOOL_PINS)) expect(lock.packages[`node_modules/${name}`], name).toMatchObject({ version });
+    // The starter's packages are the reference's, wherever they sit: a refresh of one is a refresh of both.
+    for (const [path, entry] of Object.entries(starterLock.packages as Record<string, unknown>)) if (path) expect(lock.packages[path], path).toEqual(entry);
+    // Everything comes from the public registry, with the checksum npm verifies it against.
+    for (const [path, entry] of Object.entries(lock.packages as Record<string, { resolved?: string; integrity?: string }>)) {
+      if (!path) continue;
+      expect(entry.resolved, path).toMatch(/^https:\/\/registry\.npmjs\.org\//);
+      expect(entry.integrity, path).toBeTruthy();
     }
     // Cloudflare's Vite plugin uses the project's own Wrangler, never a second copy with its own workerd.
-    expect(lock.packages['node_modules/@cloudflare/vite-plugin'].dependencies.wrangler).toBe(hosts.wrangler);
+    expect(lock.packages['node_modules/@cloudflare/vite-plugin'].dependencies.wrangler).toBe(HOST_TOOL_PINS.wrangler);
     const copies = Object.keys(lock.packages).filter((p) => /node_modules\/(wrangler|workerd|miniflare)$/.test(p));
     expect(copies.sort()).toEqual(['node_modules/miniflare', 'node_modules/workerd', 'node_modules/wrangler']);
   });

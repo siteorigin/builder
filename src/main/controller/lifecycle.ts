@@ -42,7 +42,7 @@ import { bundledSampleBuild, importSamples, type SampleCache } from '../project/
 import { cloudFiles, downloadCloudOnly, removeConflictCopies } from '../runtime/cloud-files';
 import { DevServer, dependenciesReady, nativeCheckStuck, prepareDependencies, previewOutputReady, resolvePackageFiles, stageDependencies, starterTools, unmarkTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from '../runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from '../runtime/packages';
-import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from '../runtime/host-tools';
+import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools, seededHostToolsLock } from '../runtime/host-tools';
 import { declaredTestScript, VITEST, withVitestScript } from '../runtime/project-tests';
 import { NETWORK_CODES } from '../runtime/availability';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from '../runtime/stage';
@@ -215,6 +215,11 @@ function sampleCache(): SampleCache | null {
 /** The files every new project starts from. */
 function templateFiles(): string {
   return join(resourcesDir(), 'templates', 'sveltekit-brochure', 'files');
+}
+
+/** The starter's lock with every host's build tools resolved in it, which adding a host's tools starts npm from (#3823). */
+function hostToolsReferenceLock(): string {
+  return join(resourcesDir(), 'templates', 'sveltekit-brochure', 'host-tools', 'package-lock.json');
 }
 
 /**
@@ -3263,10 +3268,11 @@ export class ProjectLifecycle {
   /**
    * Give the project open as `s` the build tools a site with a server needs for `provider` (#3820), before a build for
    * that host: the packages it lacks in package.json are worked out by npm in a private folder at the versions the
-   * app's starter pins (as changePackageNow works one out, with the preview running on), written with the lock as every
-   * write into the project is, trusted as written, and the website tools set up for them; tools it declares but that
-   * are not set up (a download that failed last time) are set up again. A project that has them, every project made
-   * from today's starter, is left as it is: no npm, no write, no preview restart. `onSetup` is called once, as the
+   * app pins (HOST_TOOL_VERSIONS), from the project's lock seeded with the reference lock's packages (#3823; as
+   * changePackageNow works one out, with the preview running on), written with the lock as every write into the project
+   * is, trusted as written, and the website tools set up for them; tools it declares but that are not set up (a download
+   * that failed last time) are set up again. A new project has none of them (#3823). A project that has them is left as
+   * it is: no npm, no write, no preview restart. `onSetup` is called once, as the
    * work begins; `signal` calls it off; `declareOnly` (a Git push, built by the host from the package files alone)
    * adds what package.json lacks and leaves setting the tools up to the preview. Null when the build can go ahead,
    * else why not.
@@ -3328,6 +3334,7 @@ export class ProjectLifecycle {
     let files: PackageFiles | null = null;
     let npmrc: string | null = null;
     let specs: string[] = [];
+    let reference = '';
     if (missing.length) {
       // Registered before anything is waited for: a close or takeover from here on stops npm, as it stops an install.
       const abort = new AbortController();
@@ -3337,7 +3344,8 @@ export class ProjectLifecycle {
       else signal?.addEventListener('abort', stop, { once: true });
       try {
         try {
-          specs = hostToolSpecs(missing, await fs.readFile(join(templateFiles(), 'package.json'), 'utf8'));
+          specs = hostToolSpecs(missing);
+          reference = await fs.readFile(hostToolsReferenceLock(), 'utf8');
           // Read to see it unchanged when the files are written: npm settings that can't be read are never taken for none.
           npmrc = await readNpmrc(s.dir);
         } catch (e) {
@@ -3347,7 +3355,7 @@ export class ProjectLifecycle {
         if (halted) return halted;
         try {
           // Worked out from the public registry alone, whatever any npm settings say (but the network ones): the lock is trusted unreviewed.
-          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal, { publicRegistry: true });
+          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': seededHostToolsLock(before['package-lock.json'] ?? '', reference), '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal, { publicRegistry: true });
         } catch (e) {
           return stopped() ?? (abort.signal.aborted ? readOnlyReason() : hostToolsFailure(provider, e));
         }
