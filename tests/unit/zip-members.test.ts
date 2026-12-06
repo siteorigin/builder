@@ -543,6 +543,21 @@ describe('ZIP64', () => {
     }
   });
 
+  it('reads an empty archive whose comment holds an end record listing nothing from a directory that is not there', async () => {
+    const real = layout([]);
+    const decoy = Buffer.alloc(22);
+    decoy.writeUInt32LE(0x06054b50, 0);
+    decoy.writeUInt32LE(10, 12);
+    // It sits right after the real end record, where its 10-byte directory would have to end.
+    decoy.writeUInt32LE(real.size - 10, 16);
+    const archive = await open([], { comment: decoy });
+    try {
+      expect(archive.members).toEqual([]);
+    } finally {
+      await archive.close();
+    }
+  });
+
   it('passes over an end record and ZIP64 locator quoted in the comment', async () => {
     const quoted = layout([{ name: 'fake.txt', data: 'fake' }], { zip64End: true });
     const fakeTail = bytesOf(quoted).subarray(-98);

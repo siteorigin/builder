@@ -174,7 +174,7 @@ async function indexArchive(source: ZipSource, signal?: AbortSignal): ReturnType
   const candidates = await findDirectories(source);
   // One that lists nothing needs no reading, so only those that list something count against the few tried.
   const listing = candidates.filter((dir) => dir.count > 0).slice(0, 4);
-  const empty = candidates.find((dir) => dir.count === 0 && !dir.split);
+  const empty = candidates.find((dir) => dir.count === 0 && dir.size === 0 && !dir.split);
   let first: unknown = null;
   for (const dir of listing) {
     try {
