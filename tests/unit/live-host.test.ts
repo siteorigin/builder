@@ -4,13 +4,14 @@ import type { RunDelegation } from '../../src/agent/orchestrator';
 import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
-import type { GuestRole } from '../../src/shared/live/limits';
+import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import type { FrameOf, Participant, Presence } from '../../src/shared/live/messages';
 import type { LiveApplyResult, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { resolveRelayUrl, type ResolvedRelayUrl } from '../../src/shared/live/relay-url';
 import { editTarget, GRANT_CLOCK_MARGIN_MS, GUEST_SNAPSHOT_BURST, LiveHostManager, MAX_GUEST_EDITS_IN_FLIGHT, MAX_GUEST_NOTE_CALLS, MAX_SOCKET_BACKLOG_BYTES, type LiveGuestEdit, type LiveHostContext, type LiveHostNotes, type LiveHostTimings, type LiveNotesAnswer } from '../../src/main/live/host';
 import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, NOTE_KEPT, NOTES_CHANGED, type LiveNote, type NoteDraft } from '../../src/shared/live/notes';
 import type { LiveMethod } from '../../src/shared/live/roles';
+import { SnapshotAssembly } from '../../src/main/live/snapshot-chunks';
 import type { RpcError } from '../../src/shared/live/messages';
 
 /**
@@ -118,7 +119,7 @@ function tracked<T>(promise: Promise<T>) {
 }
 
 const sentOf = <T extends FrameOf<'host-to-relay'>['type']>(socket: FakeSocket, type: T) => socket.sent.find((f) => f.type === type) as Extract<FrameOf<'host-to-relay'>, { type: T }> | undefined;
-const ready = (roomId: string, now = Date.now(), extra: Partial<{ expiresAt: number; locked: boolean }> = {}): FrameOf<'relay-to-host'> => ({ type: 'room:ready', version: 2, roomId, startedAt: now, expiresAt: extra.expiresAt ?? now + 2 * 3600_000, locked: extra.locked ?? false, now });
+const ready = (roomId: string, now = Date.now(), extra: Partial<{ expiresAt: number; locked: boolean }> = {}): FrameOf<'relay-to-host'> => ({ type: 'room:ready', version: 3, roomId, startedAt: now, expiresAt: extra.expiresAt ?? now + 2 * 3600_000, locked: extra.locked ?? false, now });
 
 /** Answer the room:create the manager sends on its first socket, as the relay would. */
 async function opened(h: ReturnType<typeof host>, participants: Participant[] = [ANN]) {
@@ -141,7 +142,7 @@ async function opened(h: ReturnType<typeof host>, participants: Participant[] = 
 /** Prove the host on a reconnect socket, as the relay would, checking its signature against the room's key. */
 async function reclaimed(socket: FakeSocket, roomId: string, publicKey: string, extra: Partial<{ expiresAt: number; locked: boolean }> = {}) {
   socket.open();
-  expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: 2, roomId });
+  expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: 3, roomId });
   const nonce = newNonce();
   socket.receive({ type: 'host:challenge', roomId, nonce });
   const proof = await until(() => sentOf(socket, 'host:proof'), 'the proof');
@@ -734,10 +735,42 @@ describe('guests’ editor calls', () => {
     expect(await answerTo(socket, 'more')).toMatchObject({ ok: false, error: { code: 'BUSY', recoverable: true } });
   });
 
-  it('refuses a snapshot too large for one frame, and announces such a change by its revision', async () => {
+  it('answers with a snapshot too large for one frame in parts, and sends such a change in parts (#3888)', async () => {
     const h = editor({ timings: { eventsMs: 5 } });
     const { socket } = await letIn(h);
-    h.env.snapshot = { ...SNAPSHOT, revision: 9, state: { pad: 'x'.repeat(800 * 1024) } as never };
+    // About 1.4 MB of JSON, two bytes a character: three parts, with characters cut across their edges.
+    const big = { ...SNAPSHOT, revision: 9, state: { pad: 'é'.repeat(700 * 1024) } as never, diagnostics: [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.' }] };
+    h.env.snapshot = big;
+    const whole = (parts: unknown[]) => {
+      const assembly = SnapshotAssembly.start(parts[0])!;
+      const steps = parts.map((part) => assembly.add(part));
+      expect(steps.slice(0, -1).every((step) => step.ok && !step.done)).toBe(true);
+      return (steps.at(-1) as { value: unknown }).value;
+    };
+    const complete = <T extends { count: number }>(parts: T[]) => (parts.length && parts.length === parts[0].count ? parts : undefined);
+
+    call(socket, 'q1', 'project.snapshot');
+    const answers = await until(() => complete(socket.sent.flatMap((f) => (f.type === 'rpc:response' && f.requestId === 'q1' && f.ok ? [f.result as { count: number }] : []))), 'every part of the answer');
+    expect(answers).toHaveLength(3);
+    // Each part's frame fits; the parts make the snapshot, its findings and all.
+    for (const f of socket.sent) expect(Buffer.byteLength(JSON.stringify(f))).toBeLessThanOrEqual(MAX_FRAME_BYTES);
+    expect(whole(answers)).toMatchObject(big);
+
+    h.manager.editorChanged();
+    const events = await until(() => complete(socket.sent.flatMap((f) => (f.type === 'rpc:event' && f.event === 'project:changed' ? [f.payload as { count: number }] : []))), 'every part of the change');
+    expect(events.map((e) => (e as { kind: string }).kind)).toEqual(['chunk', 'chunk', 'chunk']);
+    expect(whole(events)).toEqual(big);
+
+    // A host with that much still going out has a guest ask again shortly, rather than queueing more behind it.
+    socket.bufferedAmount = 7 * 1024 * 1024;
+    call(socket, 'q2', 'project.snapshot');
+    expect(await answerTo(socket, 'q2')).toMatchObject({ ok: false, error: { code: 'BUSY', recoverable: true } });
+  });
+
+  it('refuses a snapshot too large even in parts, and announces such a change by its revision', async () => {
+    const h = editor({ timings: { eventsMs: 5 } });
+    const { socket } = await letIn(h);
+    h.env.snapshot = { ...SNAPSHOT, revision: 9, state: { pad: 'x'.repeat(MAX_SNAPSHOT_BYTES) } as never };
     call(socket, 'q1', 'project.snapshot');
     expect(await answerTo(socket, 'q1')).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
     h.manager.editorChanged();
@@ -745,10 +778,10 @@ describe('guests’ editor calls', () => {
     expect(event).toEqual({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'too-large', revision: 9 } });
   });
 
-  it('sends a snapshot without Project health’s findings when only they make it too large for one frame (#1797)', async () => {
+  it('sends a snapshot without Project health’s findings when only they make it too large even in parts (#1797)', async () => {
     const h = editor({ timings: { eventsMs: 5 } });
     const { socket } = await letIn(h);
-    const findings = [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'x'.repeat(800 * 1024) }];
+    const findings = [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'x'.repeat(MAX_SNAPSHOT_BYTES) }];
     h.env.snapshot = { ...SNAPSHOT, revision: 9, diagnostics: findings };
     call(socket, 'q1', 'project.snapshot');
     const answer = await answerTo(socket, 'q1');
@@ -763,7 +796,7 @@ describe('guests’ editor calls', () => {
     call(socket, 'q2', 'project.snapshot');
     expect(await answerTo(socket, 'q2')).toMatchObject({ ok: true, result: { revision: 10, diagnostics: small } });
     // A project too large without its findings is said to be.
-    h.env.snapshot = { ...SNAPSHOT, revision: 11, state: { pad: 'x'.repeat(800 * 1024) } as never, diagnostics: [] };
+    h.env.snapshot = { ...SNAPSHOT, revision: 11, state: { pad: 'x'.repeat(MAX_SNAPSHOT_BYTES) } as never, diagnostics: [] };
     call(socket, 'q3', 'project.snapshot');
     expect(await answerTo(socket, 'q3')).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
   });

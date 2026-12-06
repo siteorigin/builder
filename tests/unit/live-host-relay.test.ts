@@ -3,7 +3,10 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/api';
 import { parseInviteLink, resolveRelayUrl } from '../../src/shared/live/relay-url';
+import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES } from '../../src/shared/live/limits';
+import type { LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { LiveHostManager, type LiveHostTimings } from '../../src/main/live/host';
+import { SnapshotAssembly } from '../../src/main/live/snapshot-chunks';
 import { joinGuest, previewOrigin, randomAddress, redeemTicket, startRelay, wait, type Relay } from './relay-harness';
 
 /**
@@ -60,7 +63,7 @@ afterEach(async () => {
 });
 
 /** A host manager for an open project, with what it tells the editor collected and its sockets kept. */
-function host(opts: { relayUrl?: string; timings?: Partial<LiveHostTimings>; onSocket?: (socket: WebSocket) => void } = {}) {
+function host(opts: { relayUrl?: string; timings?: Partial<LiveHostTimings>; onSocket?: (socket: WebSocket) => void; snapshot?: () => LiveProjectSnapshot } = {}) {
   const env = { opening: { workspaceKey: '/sites/acme#1', projectName: 'Acme Bakery' } as { workspaceKey: string; projectName: string } | null, preview: { port: vitePort } as { port: number } | null };
   const states: LiveHostState[] = [];
   const requests: LiveJoinRequest[] = [];
@@ -71,6 +74,7 @@ function host(opts: { relayUrl?: string; timings?: Partial<LiveHostTimings>; onS
       opening: () => env.opening,
       preview: () => env.preview,
       relay: async () => resolveRelayUrl({ env: opts.relayUrl ?? relayOrigin }),
+      ...(opts.snapshot ? { guestSnapshot: opts.snapshot, applyGuest: async () => ({ ok: false as const, error: { code: 'READ_ONLY' as const, message: 'Not here.', recoverable: false } }) } : {}),
       emit: (channel, payload) => (channel === 'live:state' ? states.push(payload as LiveHostState) : requests.push(payload as LiveJoinRequest))
     },
     {
@@ -155,6 +159,57 @@ describe('starting a live session', () => {
   });
 });
 
+describe('a project too large for one frame (#3888)', () => {
+  it('reaches the guests let in through the relay in parts, each within a frame, and put back exactly', async () => {
+    // About 1.8 MB of JSON, two bytes a character: four parts.
+    const big: LiveProjectSnapshot = { revision: 7, state: { pad: 'é'.repeat(900 * 1024) } as never, readOnly: false, aiBusy: false, runtime: { state: 'ready' }, copyEditable: {} };
+    let shared = big;
+    // A fresh copy each time, as the editor makes one for every change.
+    const h = host({ snapshot: () => ({ ...shared }), timings: { eventsMs: 5 } });
+    const { state, run } = await started(h);
+    const ann = await admitted(h, run, state.roomId, 'Ann');
+    const bea = await admitted(h, run, state.roomId, 'Bea');
+    const whole = (parts: unknown[]) => {
+      const assembly = SnapshotAssembly.start(parts[0])!;
+      let last: ReturnType<SnapshotAssembly['add']> | undefined;
+      for (const part of parts) last = assembly.add(part);
+      return last?.ok && last.done ? last.value : last;
+    };
+
+    // Asked for: every part answers Ann's one request, and Bea is sent none of it.
+    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'q1', method: 'project.snapshot', args: [] });
+    const answers: Array<{ count: number }> = [];
+    do {
+      const reply = await ann.guest.next('rpc:response');
+      expect(reply).toMatchObject({ requestId: 'q1', method: 'project.snapshot', ok: true });
+      expect(Buffer.byteLength(JSON.stringify(reply))).toBeLessThanOrEqual(MAX_FRAME_BYTES);
+      answers.push((reply as { result: { count: number } }).result);
+    } while (answers.length < answers[0].count);
+    expect(answers).toHaveLength(4);
+    expect(whole(answers)).toMatchObject(big);
+    expect(bea.guest.has('rpc:response')).toBe(false);
+
+    // A change: to both of them, its parts in order.
+    ann.guest.discard('rpc:event');
+    bea.guest.discard('rpc:event');
+    shared = { ...big, revision: 8 };
+    h.manager.editorChanged();
+    for (const g of [ann, bea]) {
+      const parts: Array<{ count: number }> = [];
+      do {
+        const event = await g.guest.next('rpc:event');
+        if (event.event === 'project:changed') parts.push(event.payload as { count: number });
+      } while (!parts.length || parts.length < parts[0].count);
+      expect(whole(parts)).toEqual({ ...big, revision: 8 });
+    }
+
+    // Past the limit even in parts: said to be, in one frame.
+    shared = { ...big, revision: 9, state: { pad: 'x'.repeat(MAX_SNAPSHOT_BYTES) } as never };
+    ann.guest.send('guest-to-relay', { type: 'rpc:request', requestId: 'q2', method: 'project.snapshot', args: [] });
+    expect(await ann.guest.next('rpc:response')).toMatchObject({ requestId: 'q2', ok: false, error: { code: 'TOO_LARGE' } });
+  });
+});
+
 describe('the waiting room and guests', () => {
   it('admits, changes and removes guests, and locks and extends the room, through the relay', async () => {
     const h = host();
@@ -184,7 +239,7 @@ describe('the waiting room and guests', () => {
     expect(h.manager.setLocked(run, true)).toEqual({ ok: true });
     await until(() => active(h.manager)?.locked, 'the room locked');
     const carol = await relay.socket<'relay-to-guest', 'guest-to-relay'>(`/s/${state.roomId}/ws`);
-    carol.send('guest-to-relay', { type: 'guest:join', version: 2, displayName: 'Carol' });
+    carol.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Carol' });
     expect(await carol.next('guest:status')).toEqual({ type: 'guest:status', status: 'locked' });
     // Unlocked again, the next guest waits as usual.
     expect(h.manager.setLocked(run, false)).toEqual({ ok: true });
