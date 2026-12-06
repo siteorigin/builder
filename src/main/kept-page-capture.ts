@@ -17,8 +17,11 @@ const PARTITION = 'siteorigin-kept-page';
 const NAME = 'so-measure-kept-page';
 
 export interface KeptPageCamera {
-  /** Photograph the page at `route` of the preview at `server` as `frame` shows it. */
-  shoot(server: string, route: string, frame: KeptFrame, signal?: AbortSignal): Promise<KeptShot>;
+  /**
+   * Photograph the page at `route` of the preview at `server` as `frame` shows it, with `headers` on each of its requests
+   * (a new project's page served before its preview runs asks for its secret, main/starter-page).
+   */
+  shoot(server: string, route: string, frame: KeptFrame, signal?: AbortSignal, headers?: Record<string, string>): Promise<KeptShot>;
   /** Destroy the window of a picture under way. */
   dispose(): void;
 }
@@ -29,6 +32,8 @@ export function createKeptPageCamera(): KeptPageCamera {
   const held = new HiddenPageHolder();
   /** The preview the picture under way may reach: its address's host, over HTTP or its WebSocket. */
   let allowed: string | null = null;
+  /** The headers the picture under way's requests carry, besides a live session guest's. */
+  let extra: Record<string, string> = {};
   let blocked = false;
   let filtered = false;
   const session = () => {
@@ -49,12 +54,12 @@ export function createKeptPageCamera(): KeptPageCamera {
     });
     // Asked as a live session guest asks (runtime/policy): the project's own proxy rules send none of the page's
     // requests on to another server, so the picture is made of the project's files alone.
-    ses.webRequest.onBeforeSendHeaders((details, done) => done({ requestHeaders: { ...details.requestHeaders, [LIVE_GUEST_HEADER]: '1' } }));
+    ses.webRequest.onBeforeSendHeaders((details, done) => done({ requestHeaders: { ...details.requestHeaders, ...extra, [LIVE_GUEST_HEADER]: '1' } }));
     return ses;
   };
   let busy: Promise<unknown> = Promise.resolve();
 
-  const shoot = (server: string, route: string, frame: KeptFrame, signal?: AbortSignal): Promise<KeptShot> => {
+  const shoot = (server: string, route: string, frame: KeptFrame, signal?: AbortSignal, headers: Record<string, string> = {}): Promise<KeptShot> => {
     // One picture at a time: each has the preview it may reach to itself.
     const run = busy.then(async (): Promise<KeptShot> => {
       if (signal?.aborted) return { ok: false, why: 'The picture was called off.' };
@@ -64,6 +69,7 @@ export function createKeptPageCamera(): KeptPageCamera {
         url = new URL(route, base).href;
         if (new URL(url).origin !== base.origin || base.protocol !== 'http:') return { ok: false, why: 'The page is not on the preview.' };
         allowed = base.host;
+        extra = headers;
       } catch {
         return { ok: false, why: 'The page is not on the preview.' };
       }
@@ -83,7 +89,7 @@ export function createKeptPageCamera(): KeptPageCamera {
             holder: held,
             // Its page reaches nothing more while it goes: a request then (one its unloading starts) is refused, and
             // the window is not kept.
-            release: () => void (allowed = null),
+            release: () => void ((allowed = null), (extra = {})),
             // Only a window whose page was pictured whole and asked for nothing elsewhere, then or as it went.
             reuse: (shot) => shot.ok && !blocked
           }
@@ -94,6 +100,7 @@ export function createKeptPageCamera(): KeptPageCamera {
         return done.value;
       } finally {
         allowed = null;
+        extra = {};
       }
     });
     busy = run.catch(() => undefined);

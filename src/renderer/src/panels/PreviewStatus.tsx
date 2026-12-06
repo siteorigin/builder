@@ -286,8 +286,9 @@ function Waiting({ runtime, slow, outlined }: { runtime: Extract<RuntimeState, {
   const later = 'This is taking longer than usual.';
   // Setting up is installing the website tools, or, for a project open read-only, copying it to preview it unchanged.
   const copying = preparing && /^Copying/.test(runtime.message);
-  // Under the outline a start that has not run long shows nothing; its slow word is said by PreviewStatus.
-  if (outlined && !preparing && !slow) return null;
+  // Under the outline a start that has not run long shows nothing; its slow word is said by PreviewStatus. So does the
+  // setup of a new project's tools while its starter's page stands in (#3832): the status bar says it is under way.
+  if (outlined && !slow) return null;
   const attempt = runtime.state === 'starting' ? runtime.attempt : undefined;
   const steps = runtime.state === 'starting' && runtime.steps?.length ? runtime.steps : null;
   return (

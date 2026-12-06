@@ -222,6 +222,8 @@ export interface StarterPageServer {
   origin: string;
   /** The header and secret each of the page's requests carries. */
   headers: Record<string, string>;
+  /** The project's files the page was given from disk (its pictures and fonts), by project path. */
+  diskReads: ReadonlySet<string>;
   /** Stop serving the page. */
   close(): void;
 }
@@ -254,6 +256,7 @@ function fileInside(root: string, rel: string): string | null {
 export async function serveStarterPage(opts: StarterPageOptions): Promise<StarterPageServer> {
   const { files, dir, route } = opts;
   const secret = randomBytes(24).toString('hex');
+  const diskReads = new Set<string>();
   const rt = svelteRuntime();
   const imports = { ...svelteImports(rt), '$app/state': `${OWN}app/state.js`, '$app/paths': `${OWN}app/paths.js`, '$app/navigation': `${OWN}app/navigation.js`, '$app/environment': `${OWN}app/environment.js`, '$lib/': '/src/lib/' };
   const app = appModules(route, [...files.values(), bridgeSource]);
@@ -322,6 +325,7 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
       if (code !== null) return send(res, 200, TYPES['.js'], code);
       if (rel.startsWith(FONTS_DIR + '/')) {
         const file = fileInside(join(dir, ...FONTS_DIR.split('/')), rel.slice(FONTS_DIR.length + 1));
+        if (file) diskReads.add(rel);
         if (file) return send(res, 200, TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', await fs.readFile(file));
       }
       return send(res, 404, 'text/plain', 'Not found');
@@ -330,6 +334,7 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
     const generated = files.get(`static/${rel}`);
     if (generated !== undefined) return send(res, 200, TYPES[extname(rel).toLowerCase()] ?? 'application/octet-stream', generated);
     const file = fileInside(join(dir, 'static'), rel);
+    if (file) diskReads.add(`static/${rel}`);
     if (file) return send(res, 200, TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream', await fs.readFile(file));
     return send(res, 404, 'text/plain', 'Not found');
   };
@@ -353,6 +358,7 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
   return {
     origin: `http://127.0.0.1:${port}`,
     headers: { [STARTER_PAGE_HEADER]: secret },
+    diskReads,
     close() {
       server.close();
       server.closeAllConnections();

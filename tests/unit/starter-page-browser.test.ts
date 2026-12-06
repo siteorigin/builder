@@ -69,14 +69,14 @@ describe.skipIf(!browserInstalled)('a new project’s home page before its previ
     try {
       expect(shot.ok ? 'ok' : shot.why).toBe('ok');
       expect(errors).toEqual([]);
-      const seen = await page.evaluate(() => ({
+      const seen = (await page.evaluate(`({
         editing: document.documentElement.hasAttribute('data-so-editing'),
         scripts: document.documentElement.classList.contains('so-js'),
         header: document.querySelector('header')?.textContent ?? '',
         main: document.querySelector('main#main')?.children.length ?? 0,
         sheets: document.styleSheets.length,
         fonts: document.fonts.status
-      }));
+      })`)) as { editing: boolean; scripts: boolean; header: string; main: number; sheets: number; fonts: string };
       expect(seen.editing).toBe(true);
       expect(seen.scripts).toBe(true);
       expect(seen.header).toContain('Harbour Lane');
@@ -97,7 +97,7 @@ describe.skipIf(!browserInstalled)('a new project’s home page before its previ
       const { shot, page, close } = await open(server);
       try {
         expect(shot.ok).toBe(true);
-        return await page.evaluate(() => getComputedStyle(document.body).backgroundColor + ' ' + getComputedStyle(document.body).fontFamily);
+        return (await page.evaluate(`getComputedStyle(document.body).backgroundColor + ' ' + getComputedStyle(document.body).fontFamily`)) as string;
       } finally {
         await close();
       }

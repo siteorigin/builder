@@ -20,7 +20,7 @@ import { sourceHash } from '@engine/apply';
 import type { Diagnostic } from '@engine/validate';
 import { heldSummary } from '@shared/held';
 import { notePlaceLabel } from '@shared/noteHandoff';
-import { generateManagedComponent, generatePage, defFile } from '@generator/index';
+import { generateManagedComponent, generatePage, defFile, generateProject } from '@generator/index';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from './export-history';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { notAProject, NOT_A_PROJECT } from './near-project';
@@ -214,6 +214,7 @@ import { KeptPages } from './kept-pages';
 import type { KeptPageStore } from './kept-page-store';
 import type { KeptShot } from './kept-page-shot';
 import { takeInputs } from './kept-page-inputs';
+import { StarterStandIn, type StarterPicture, type StarterShoot } from './starter-pictures';
 import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 import type { ControllerContext, Coordinators } from './controller/context';
 import { READ_ONLY, TRUST_CHANGED, resourcesDir, starterNotice, CONFIG_FILES, readConfig, hashConfig, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type ConfigFiles } from './controller/shared';
@@ -906,6 +907,12 @@ export class Controller {
   private kept: KeptPages | null = null;
   /** The picture this opening may show of its first page, when the one kept from the last was still the page (#1766). */
   private keptPage: KeptPageInfo | null = null;
+  /** A new project's first page as its starter made it, standing in while its tools are set up and its preview starts (#3832). */
+  private starter: { session: ProjectSession; standIn: StarterStandIn } | null = null;
+  /** Takes the pictures a starter's page stands in with: the kept pages' hidden window (keepPages). */
+  private starterShoot: StarterShoot | null = null;
+  /** The frame the canvas last showed a settled page in, in any opening: a new project's page is pictured in it first. */
+  private lastCanvasFrame: KeptFrame | null = null;
   /** The revision `keptPage` is the page of: any change after it, before the page has shown, is not on the picture. */
   private keptRevision = -1;
   /** The opening being closed, while a picture of its page may still be finishing (closeNow). */
@@ -1266,7 +1273,8 @@ export class Controller {
       sourceSyncStatus: this.sourceSyncStatus,
       performance: this.performanceStatus(),
       saveFailure: s.saveFailure,
-      ...(this.keptPage ? { keptPage: this.keptPage } : {})
+      ...(this.keptPage ? { keptPage: this.keptPage } : {}),
+      ...(this.starter?.session === s && this.starter.standIn.active ? { starterPage: { pageId: this.starter.standIn.pageId, route: this.starter.standIn.route } } : {})
     };
     timing();
     return snap;
@@ -1878,9 +1886,13 @@ export class Controller {
       const handed = tools as StagedDependencies | null;
       this.createdTools = { session: staged, staged: handed, abort: toolsAbort, settled: handed ? (settingUp as (() => void) | null) : null };
       tools = null;
+      // A starter's page stands in on the canvas while the tools are set up and the preview starts (#3832); a Blank
+      // site's empty page, and a redesign carrying another site's content and pictures, show the outline as before.
+      if (opts.starter !== 'blank' && !redesignFrom) this.beginStarter(staged);
       const attaching = perf.span('controller.attach');
       await this.attachShown(staged, { ...firstSteps, ...fixtures }, null);
       attaching({ revision: staged.revision });
+      this.pictureStarterAhead(staged);
       trace('open', `attached as ${this.workspaceKey}, setting up its website tools and starting the preview`);
       // The preview starts, and the tools are set up, behind the open editor: what they meet is told in the preview,
       // with Try again, and never undoes the project, which the author may have edited by then.
@@ -2631,6 +2643,8 @@ export class Controller {
       // The page kept from the last opening is not the page once anything it is made from has changed (#1766): an
       // edit, or files alone (a restored version's pictures, a change made outside the app).
       if (this.keptPage && (session.revision !== this.keptRevision || ev.changedDocs.length || ev.changedFiles.length)) this.keptPage = null;
+      // A new project's page as its starter made it is not the page once the project changes, or a file it showed does.
+      if (this.starter?.session === session && (ev.changedDocs.length || ev.changedFiles.some((f: string) => this.starter!.standIn.reads(f)))) this.dropStarter();
       // An export's record of the addresses it delivered changes nothing the website downloads.
       if (!(ev.changedDocs.length === 1 && ev.changedDocs[0] === PUBLISHED_FILE && !ev.changedFiles.length)) this.changeEpochs.set(session, (this.changeEpochs.get(session) ?? 0) + 1);
       if (!session.readOnly && projectDisplayName(session.state) !== listedName) {
@@ -3423,8 +3437,9 @@ export class Controller {
    * Keep pictures of the project's pages for their next opening (#1766), in `store`, taken by `shoot`; `build` names
    * the app's build and theme packs, which make the page from the project's files.
    */
-  keepPages(setup: { store: KeptPageStore; shoot: (server: string, route: string, frame: KeptFrame, signal: AbortSignal) => Promise<KeptShot>; build: () => string }) {
+  keepPages(setup: { store: KeptPageStore; shoot: (server: string, route: string, frame: KeptFrame, signal: AbortSignal, headers?: Record<string, string>) => Promise<KeptShot>; build: () => string }) {
     let build: string | null = null;
+    this.starterShoot = setup.shoot;
     this.kept = new KeptPages(
       {
         current: () => {
@@ -3454,7 +3469,66 @@ export class Controller {
   /** The editor's frame shows the page `frame` describes in `opening`, settled: it is pictured for the next opening (#1766). */
   keepPage(opening: unknown, frame: unknown) {
     const f = readKeptFrame(frame);
-    if (typeof opening === 'string' && f) this.kept?.want(opening, f);
+    if (typeof opening !== 'string' || !f) return;
+    this.lastCanvasFrame = f;
+    // The live page has settled in the frame: a new project's page standing in for it has done its part (#3832).
+    if (opening === this.workspaceKey && this.starter?.session === this.session) {
+      this.dropStarter();
+      this.broadcast();
+    }
+    this.kept?.want(opening, f);
+  }
+
+  /**
+   * A new project's first page, as its starter made it, stands in for the page while its website tools are set up and
+   * its preview starts (#3832): served from the files it was made with, pictured at the frame the canvas shows it in.
+   * Begun as the editor is given the project, and pictured at once in the frame the canvas last showed a page in, so
+   * the picture is usually ready by the time the canvas asks for it.
+   */
+  private beginStarter(session: ProjectSession) {
+    this.dropStarter();
+    const shoot = this.starterShoot;
+    const home = session.state.pages[session.state.site.homePageId];
+    if (!shoot || !home || home.route !== '/' || session.readOnly || this.remote.active) return;
+    const standIn = new StarterStandIn({
+      dir: session.dir,
+      // Made as the preview's own files are made from the project as it was written.
+      files: () => generateProject(session.state, { instrument: true }),
+      pageId: home.id,
+      route: home.route,
+      shoot,
+      ended: () => {
+        if (this.starter?.standIn !== standIn) return;
+        this.starter = null;
+        if (this.session === session) this.broadcast();
+      },
+      trace: (message) => trace('starter-page', message)
+    });
+    this.starter = { session, standIn };
+  }
+
+  /** Once the editor has the new project: its page pictured now in the frame the canvas last showed a page in. */
+  private pictureStarterAhead(session: ProjectSession) {
+    const starter = this.starter;
+    const frame = this.lastCanvasFrame;
+    if (!starter || starter.session !== session || this.session !== session || !frame) return;
+    void starter.standIn.picture({ ...frame, pageId: starter.standIn.pageId, route: starter.standIn.route });
+  }
+
+  /** The new project's page stands in no longer. */
+  private dropStarter() {
+    this.starter?.standIn.release();
+    this.starter = null;
+  }
+
+  /** The new project's first page, as its starter made it, pictured as the canvas's `frame` shows it in `opening` (#3832). */
+  async starterPicture(opening: unknown, frame: unknown): Promise<StarterPicture | null> {
+    const f = readKeptFrame(frame);
+    const starter = this.starter;
+    if (typeof opening !== 'string' || !f || !starter || opening !== this.workspaceKey || starter.session !== this.session) return null;
+    const picture = await starter.standIn.picture(f);
+    // Still the page: nothing changed, and the project still open, while it was taken.
+    return picture && this.starter === starter && starter.standIn.active && opening === this.workspaceKey ? picture : null;
   }
 
   /** The page `frame` shows in `opening` has `place` as its remembered element now, as the next opening selects it (#1766). */
@@ -4751,6 +4825,7 @@ export class Controller {
       this.keptPage = null;
       this.keptClosing = null;
       this.kept?.stop(s.dir);
+      this.dropStarter();
       // A preview at rest went with the project.
       this.previewRest = 'none';
       this.shared = null;

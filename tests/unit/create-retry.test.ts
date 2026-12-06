@@ -1117,3 +1117,121 @@ describe('the Get started list a new project opens with (#3768)', () => {
     expect(c.snapshot()?.localState.firstSteps).toBeUndefined();
   });
 });
+
+const { KeptPageStore } = await import('../../src/main/kept-page-store');
+const { STARTER_PAGE_HEADER } = await import('../../src/main/starter-page');
+
+describe('New project whose starter’s page stands in while its preview starts (#3832)', () => {
+  type Shot = { server: string; route: string; frame: { pageId: string; route: string; width: number }; headers: Record<string, string>; status: number };
+  /** A controller that pictures pages as the app's hidden window does: each shot fetches the page it is given. */
+  function picturing(answer: (shot: Shot) => { ok: true } | { ok: false; why: string } = () => ({ ok: true })) {
+    const s = setup();
+    const store = mkdtempSync(join(tmpdir(), 'so-kept-store-'));
+    dirs.push(store);
+    const shots: Shot[] = [];
+    s.c.keepPages({
+      store: new KeptPageStore(store),
+      shoot: async (server, route, frame, _signal, headers = {}) => {
+        const res = await fetch(new URL(route, server), { headers });
+        const shot = { server, route, frame, headers, status: res.status };
+        shots.push(shot);
+        const said = answer(shot);
+        if (!said.ok) return said;
+        const picture = Buffer.from(`picture of ${route} at ${frame.width}`);
+        return { ok: true, picture, format: 'png', pixelWidth: frame.width, pixelHeight: frame.height };
+      },
+      build: () => 'test-build'
+    });
+    return { ...s, shots };
+  }
+  const frameOf = (pageId: string, width = 1200) => ({ pageId, route: '/', width, height: 800, scale: 2, dpr: 2, scheme: 'light' as const });
+  /** npm holds until the test ends, so the preview never starts. */
+  const holdTools = () => {
+    deps.run = (_d, signal) => new Promise<void>((_r, reject) => signal?.addEventListener('abort', () => reject(new Error('Canceled')), { once: true }));
+  };
+
+  it('opens a Business project with its home page standing in, pictured from the starter’s files at the canvas’s frame', async () => {
+    const { c, parent, hooks, shots } = picturing();
+    holdTools();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    const home = c.session!.state.site.homePageId;
+    // The editor's first snapshot of it says so, while the tools are still being set up.
+    const first = hooks.sent.find((m) => m.channel === 'project:changed')!.payload as { starterPage?: unknown };
+    expect(first.starterPage).toEqual({ pageId: home, route: '/' });
+    await vi.waitFor(() => expect(c.snapshot()!.runtime.state).toBe('preparing'), { timeout: 5000 });
+    expect(c.snapshot()!.starterPage).toEqual({ pageId: home, route: '/' });
+    const picture = await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home));
+    expect(picture?.info).toMatchObject({ ...frameOf(home), pixelWidth: 1200, pixelHeight: 800 });
+    expect(picture?.info.token).toMatch(/^[0-9a-f]{64}$/);
+    expect(Buffer.from(picture!.bytes).toString()).toBe('picture of / at 1200');
+    // Served from this computer, only to a request that carries the server's secret.
+    expect(shots).toHaveLength(1);
+    expect(shots[0]).toMatchObject({ route: '/', status: 200 });
+    expect(new URL(shots[0].server).hostname).toBe('127.0.0.1');
+    expect(shots[0].headers[STARTER_PAGE_HEADER]).toMatch(/^[0-9a-f]{48}$/);
+    expect((await fetch(new URL('/', shots[0].server))).status).toBe(403);
+    // The same frame again is the same picture, not another.
+    expect((await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home)))?.info.token).toBe(picture!.info.token);
+    expect(shots).toHaveLength(1);
+    // Never for another opening, page or address.
+    expect(await c.starterPicture('another-opening', frameOf(home))).toBeNull();
+    expect(await c.starterPicture(c.snapshot()!.workspaceKey, frameOf('pg_other'))).toBeNull();
+  });
+
+  it('stands in no longer once the project is edited, and its server closes', async () => {
+    const { c, parent, shots } = picturing();
+    holdTools();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    const home = c.session!.state.site.homePageId;
+    const opening = c.snapshot()!.workspaceKey;
+    expect(await c.starterPicture(opening, frameOf(home))).not.toBeNull();
+    expect((await c.apply({ operations: [{ type: 'site.update', name: 'Meadow Light' }] }, { label: 'Rename' })).ok).toBe(true);
+    expect(c.snapshot()!.starterPage).toBeUndefined();
+    expect(await c.starterPicture(opening, frameOf(home, 900))).toBeNull();
+    await vi.waitFor(async () => expect(await fetch(new URL('/', shots[0].server), { headers: shots[0].headers }).then(() => 'open', () => 'closed')).toBe('closed'), { timeout: 5000 });
+  });
+
+  it('stands in no longer once the live page has settled on the canvas, and is pictured ahead in that frame for the next new project', async () => {
+    const { c, parent, shots } = picturing();
+    holdTools();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    const home = c.session!.state.site.homePageId;
+    // The canvas reports the live page settled in its frame.
+    c.keepPage(c.snapshot()!.workspaceKey, frameOf(home, 1000));
+    expect(c.snapshot()!.starterPage).toBeUndefined();
+    // The next new project's page is pictured in that frame as soon as the editor has it, before the canvas asks.
+    holdTools();
+    expect(await c.create({ ...opts(parent), name: 'Second Studio' })).toEqual({ ok: true });
+    const next = c.session!.state.site.homePageId;
+    await vi.waitFor(() => expect(shots.map((s) => s.frame.width)).toEqual([1000]), { timeout: 5000 });
+    expect(shots[0].frame.pageId).toBe(next);
+    expect((await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(next, 1000)))?.info.width).toBe(1000);
+    expect(shots).toHaveLength(1);
+  });
+
+  it('stands in no longer when its page cannot be pictured, and the editor is told', async () => {
+    const { c, parent, hooks } = picturing(() => ({ ok: false, why: 'Some images on the page could not be shown.' }));
+    holdTools();
+    expect(await c.create(opts(parent))).toEqual({ ok: true });
+    const home = c.session!.state.site.homePageId;
+    const sent = hooks.sent.length;
+    expect(await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(home))).toBeNull();
+    expect(c.snapshot()!.starterPage).toBeUndefined();
+    expect(hooks.sent.slice(sent).some((m) => m.channel === 'project:changed' && (m.payload as { starterPage?: unknown }).starterPage === undefined)).toBe(true);
+  });
+
+  it('never stands in for a Blank project, or once the project is closed', async () => {
+    const { c, parent } = picturing();
+    holdTools();
+    expect(await c.create({ ...opts(parent), starter: 'blank' })).toEqual({ ok: true });
+    expect(c.snapshot()!.starterPage).toBeUndefined();
+    expect(await c.starterPicture(c.snapshot()!.workspaceKey, frameOf(c.session!.state.site.homePageId))).toBeNull();
+    holdTools();
+    expect(await c.create({ ...opts(parent), name: 'Other Studio' })).toEqual({ ok: true });
+    const opening = c.snapshot()!.workspaceKey;
+    const home = c.session!.state.site.homePageId;
+    expect(c.snapshot()!.starterPage).toEqual({ pageId: home, route: '/' });
+    await c.close();
+    expect(await c.starterPicture(opening, frameOf(home))).toBeNull();
+  });
+});
