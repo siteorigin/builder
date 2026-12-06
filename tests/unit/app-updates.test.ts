@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 const realpathSyncNative = realpathSync;
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { createAppUpdates, inheritedDescriptors, replaceAppImage, startAfterExit, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
+import { createAppUpdates, RELAUNCH_SCRIPT, replaceAppImage, startAfterExit, startAppUpdates, updateErrorText, updatesEnabled, type AppUpdatesOptions, type UpdateCheck, type UpdateState } from '../../src/main/app-updates';
 import { launchMode } from '../../src/main/headless-desktop';
 
 /** A promise to settle by hand. */
@@ -780,49 +780,70 @@ describe('starting the new version once this one has gone (#3870)', () => {
       chmodSync(script, 0o755);
       const running = spawn('sleep', ['0.6']);
       const exited = new Promise((r) => running.on('exit', r));
-      await startAfterExit(script, ['--flag', 'two words'], running.pid!, spawn, process.env, []);
+      await startAfterExit(script, ['--flag', 'two words', ''], running.pid!, spawn, process.env);
       await new Promise((r) => setTimeout(r, 300));
       expect(existsSync(marker)).toBe(false);
       await exited;
       for (let i = 0; i < 50 && !existsSync(marker); i++) await new Promise((r) => setTimeout(r, 100));
       // Each argument arrives whole.
-      expect(readFileSync(marker, 'utf8')).toBe('[--flag][two words]');
+      expect(readFileSync(marker, 'utf8')).toBe('[--flag][two words][]');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   const fakeChild = () => {
-    const child = new EventEmitter() as EventEmitter & { unref: ReturnType<typeof vi.fn> };
+    const child = new EventEmitter() as EventEmitter & { unref: ReturnType<typeof vi.fn>; stdout: EventEmitter & { destroy: ReturnType<typeof vi.fn> } };
     child.unref = vi.fn();
+    child.stdout = Object.assign(new EventEmitter(), { destroy: vi.fn() });
     return child;
   };
 
-  it('starts the waiter as a detached plain child, never Electron’s relauncher, and settles once it runs', async () => {
+  it('starts the waiter as a detached plain child, never Electron’s relauncher, and settles once it says it is ready', async () => {
     const child = fakeChild();
     const run = vi.fn(() => child);
     let started = false;
-    const starting = startAfterExit('/home/a/SiteOrigin.AppImage', ['--x'], 42, run as never, { HOME: '/home/a' }, []).then(() => (started = true));
-    expect(run).toHaveBeenCalledWith('/bin/sh', ['-c', expect.stringContaining('kill -0'), 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'], {
+    const starting = startAfterExit('/home/a/SiteOrigin.AppImage', ['--x'], 42, run as never, { HOME: '/home/a', PATH: '/usr/bin' }).then(() => (started = true));
+    expect(run).toHaveBeenCalledWith('/usr/bin/env', ['bash', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', '42', '/home/a/SiteOrigin.AppImage', '--x'], {
       detached: true,
-      stdio: ['ignore', 'ignore', 'ignore'],
-      env: { HOME: '/home/a' }
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: { HOME: '/home/a', PATH: '/usr/bin' }
     });
-    expect(child.unref).toHaveBeenCalled();
-    await flush();
-    expect(started).toBe(false);
     child.emit('spawn');
+    await flush();
+    // Running is not ready: it has yet to let go of the old descriptors.
+    expect(started).toBe(false);
+    child.stdout.emit('data', Buffer.from('r'));
     await starting;
+    expect(child.stdout.destroy).toHaveBeenCalled();
+    expect(child.unref).toHaveBeenCalled();
+    // A late exit after that changes nothing.
+    child.emit('exit', 0);
 
-    const failing = fakeChild();
-    const refused = startAfterExit('/x', [], 42, (() => failing) as never, {}, []);
-    failing.emit('error', new Error('spawn /bin/sh EAGAIN'));
-    await expect(refused).rejects.toThrow('EAGAIN');
+    const refused = fakeChild();
+    const failing = startAfterExit('/x', [], 42, (() => refused) as never, {});
+    refused.emit('error', new Error('spawn /usr/bin/env EAGAIN'));
+    await expect(failing).rejects.toThrow('EAGAIN');
+
+    // No bash: env starts, then exits without the waiter ever running.
+    const noBash = fakeChild();
+    const stranded = startAfterExit('/x', [], 42, (() => noBash) as never, {});
+    noBash.emit('spawn');
+    noBash.emit('exit', 127);
+    await expect(stranded).rejects.toThrow('exit 127');
+
+    const thrown = startAfterExit('/x', [], 42, (() => {
+      throw new Error('EMFILE');
+    }) as never, {});
+    await expect(thrown).rejects.toThrow('EMFILE');
   });
 
-  it('hands the waiter none of the old AppImage’s descriptors or mount paths', async () => {
-    const child = fakeChild();
-    const run = vi.fn((..._args: unknown[]) => child);
+  it('hands the waiter none of the old AppImage’s mount paths, with a search path still to run in', async () => {
+    const run = vi.fn((..._args: unknown[]) => {
+      const child = fakeChild();
+      queueMicrotask(() => child.stdout.emit('data', Buffer.from('r')));
+      return child;
+    });
     const env = {
       APPDIR: '/tmp/.mount_SiteOrabc',
       LD_LIBRARY_PATH: '/tmp/.mount_SiteOrabc/usr/lib:/opt/lib',
@@ -830,47 +851,37 @@ describe('starting the new version once this one has gone (#3870)', () => {
       XDG_DATA_DIRS: '/tmp/.mount_SiteOrabc/usr/share',
       HOME: '/home/a'
     };
-    const starting = startAfterExit('/home/a/SiteOrigin.AppImage', [], 42, run as never, env, [3, 5]);
-    child.emit('spawn');
-    await starting;
-    const options = run.mock.calls[0]![2] as { stdio: unknown[]; env: Record<string, string> };
-    // Descriptors 3 and 5 are covered over (with /dev/null) in the child; 4, close-on-exec here, is left to go.
-    expect(options.stdio).toHaveLength(6);
-    expect(options.stdio.slice(0, 3)).toEqual(['ignore', 'ignore', 'ignore']);
-    expect(typeof options.stdio[3]).toBe('number');
-    expect(options.stdio[4]).toBe('ignore');
-    expect(options.stdio[5]).toBe(options.stdio[3]);
-    expect(options.env).toEqual({
+    await startAfterExit('/home/a/SiteOrigin.AppImage', [], 42, run as never, env);
+    expect((run.mock.calls[0]![2] as { env: unknown }).env).toEqual({
       APPDIR: '/tmp/.mount_SiteOrabc',
       LD_LIBRARY_PATH: '/opt/lib',
       PATH: '/usr/bin:/tmp/.mount_SiteOrabcdef/bin',
-      XDG_DATA_DIRS: '',
       HOME: '/home/a'
     });
+    // Launched with only the mount on its search path (PATH unset, AppRun found through env's default).
+    await startAfterExit('/x', [], 42, run as never, { APPDIR: '/m', PATH: '/m:/m/usr/bin' });
+    expect((run.mock.calls[1]![2] as { env: { PATH: string } }).env.PATH).toBe('/usr/local/bin:/usr/bin:/bin');
   });
 
-  it('finds the descriptors a child would inherit from Linux’s fdinfo', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'proc-'));
-    try {
-      mkdirSync(join(dir, 'fd'));
-      mkdirSync(join(dir, 'fdinfo'));
-      const fds: [number, string][] = [
-        [0, '02'],
-        [3, '02000002'],
-        [7, '0100002'],
-        [12, '01'],
-        [13, '']
-      ];
-      for (const [fd, flags] of fds) {
-        writeFileSync(join(dir, 'fd', String(fd)), '');
-        if (flags) writeFileSync(join(dir, 'fdinfo', String(fd)), `pos:\t0\nflags:\t${flags}\nmnt_id:\t1\n`);
-      }
-      // 0 is stdio, 3 is close-on-exec, 13 vanished before it was read.
-      expect(inheritedDescriptors(dir)).toEqual([7, 12]);
-      expect(inheritedDescriptors(join(dir, 'missing'))).toEqual([]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it.runIf(process.platform === 'linux')('lets go of every inherited descriptor before it waits, so the old mount can go', async () => {
+    const gone = spawn('true');
+    await new Promise((r) => gone.on('exit', r));
+    // The waiter runs RELAUNCH_SCRIPT with fd 3 an inheritable pipe, as an AppImage's keep-alive pipe is.
+    const child = spawn('/usr/bin/env', ['bash', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', String(gone.pid), 'sleep', '3'], {
+      stdio: ['ignore', 'pipe', 'ignore', 'pipe']
+    });
+    const ready = new Promise((r) => child.stdout!.once('data', r));
+    const keepAlive = child.stdio[3] as NodeJS.ReadableStream;
+    const released = new Promise<number>((r) => {
+      const t0 = Date.now();
+      keepAlive.on('data', () => undefined);
+      keepAlive.on('end', () => r(Date.now() - t0));
+      keepAlive.on('close', () => r(Date.now() - t0));
+    });
+    await ready;
+    // Without the cleanup, the pipe would stay held until sleep 3 ended.
+    expect(await released).toBeLessThan(2000);
+    child.kill();
   });
 });
 

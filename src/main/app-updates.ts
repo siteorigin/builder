@@ -10,7 +10,7 @@
  * be driven with a fake updater and fake timers in a test.
  */
 import { spawn } from 'node:child_process';
-import { chmodSync, closeSync, constants, copyFileSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, constants, copyFileSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 
 /** Whether this launch checks for updates: only a packaged app a person launched. */
@@ -210,33 +210,6 @@ export function replaceAppImage(image: string, downloaded: string): string {
   return target;
 }
 
-/**
- * The descriptors above stdio this process would hand to a child (those without close-on-exec), read from Linux's
- * /proc. An AppImage's runtime leaves its mount's keep-alive pipe open in the app: a child holding it keeps the old
- * image mounted for as long as the child runs.
- */
-export function inheritedDescriptors(proc = '/proc/self'): number[] {
-  const found: number[] = [];
-  let entries: string[];
-  try {
-    entries = readdirSync(`${proc}/fd`);
-  } catch {
-    return found;
-  }
-  for (const entry of entries) {
-    const fd = Number(entry);
-    if (!Number.isInteger(fd) || fd < 3) continue;
-    try {
-      const flags = /^flags:\s*([0-7]+)/m.exec(readFileSync(`${proc}/fdinfo/${fd}`, 'utf8'));
-      // O_CLOEXEC is 02000000 on Linux.
-      if (flags && (parseInt(flags[1]!, 8) & 0o2000000) === 0) found.push(fd);
-    } catch {
-      // Gone already (the listing's own descriptor).
-    }
-  }
-  return found.sort((a, b) => a - b);
-}
-
 /** `value`, a list of paths, without those inside `dir` (the old AppImage's mount, about to go). */
 function withoutPathsIn(value: string | undefined, dir: string | undefined, separator = ':'): string | undefined {
   if (value === undefined || !dir) return value;
@@ -249,49 +222,65 @@ function withoutPathsIn(value: string | undefined, dir: string | undefined, sepa
 
 
 /**
+ * The waiter: closes every descriptor above stdio it was handed (an AppImage's runtime leaves its mount's keep-alive
+ * pipe open in the app, and whatever holds it keeps the old image mounted), says it is ready, waits for process $1 to
+ * exit, then runs the rest of its arguments. Bash, which an AppImage's own AppRun already needs.
+ */
+export const RELAUNCH_SCRIPT = [
+  'for f in /proc/$$/fd/*; do n=${f##*/}; [[ $n =~ ^[0-9]+$ ]] && (( n > 2 )) && eval "exec $n>&-"; done',
+  'printf r; exec >/dev/null',
+  'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done',
+  'shift; exec "$@"'
+].join('\n');
+
+/**
  * Start `file` with `args` once process `pid` (this one) has exited, from a shell of its own that outlives it: the new
  * version then finds no running copy holding the single-instance lock. Started straight from this process, as a plain
  * child, so it can gain privileges as this one can (an AppImage mounts itself through the setuid fusermount). The old
- * AppImage's open descriptors are replaced with /dev/null and its mount's paths left out of the environment, so
- * nothing keeps the old image mounted. Resolves once the shell is running.
+ * mount's paths are left out of its environment. Resolves once the waiter is running and has let go of the old
+ * descriptors; rejects if it never gets that far.
  */
 export function startAfterExit(
   file: string,
   args: string[],
   pid: number = process.pid,
   run: typeof spawn = spawn,
-  env: NodeJS.ProcessEnv = process.env,
-  inherited: number[] = inheritedDescriptors()
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<void> {
-  const wait = 'while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@"';
   const old = env.APPDIR;
   const cleaned: NodeJS.ProcessEnv = { ...env };
   for (const name of ['LD_LIBRARY_PATH', 'PATH', 'XDG_DATA_DIRS', 'GSETTINGS_SCHEMA_DIR']) {
     const value = withoutPathsIn(env[name], old);
-    if (value === undefined) delete cleaned[name];
-    else cleaned[name] = value;
+    if (value) cleaned[name] = value;
+    else delete cleaned[name];
   }
-  const blank = inherited.length ? openSync('/dev/null', 'r') : null;
-  const stdio: ('ignore' | number)[] = ['ignore', 'ignore', 'ignore'];
-  for (const fd of inherited) {
-    while (stdio.length < fd) stdio.push('ignore');
-    stdio[fd] = blank!;
-  }
+  // A launch whose only search path was the old mount's still needs bash, sleep and the new AppRun's env.
+  cleaned.PATH ??= '/usr/local/bin:/usr/bin:/bin';
   return new Promise<void>((resolve, reject) => {
+    let child: ReturnType<typeof spawn>;
     try {
-      const child = run('/bin/sh', ['-c', wait, 'siteorigin-relaunch', String(pid), file, ...args], {
+      child = run('/usr/bin/env', ['bash', '-c', RELAUNCH_SCRIPT, 'siteorigin-relaunch', String(pid), file, ...args], {
         detached: true,
-        stdio,
+        stdio: ['ignore', 'pipe', 'ignore'],
         env: cleaned
       });
-      child.once('spawn', () => resolve());
-      child.once('error', reject);
-      child.unref();
     } catch (error) {
       reject(error);
-    } finally {
-      if (blank !== null) closeSync(blank);
+      return;
     }
+    let ready = false;
+    child.stdout?.once('data', () => {
+      ready = true;
+      child.stdout?.destroy();
+      child.unref();
+      resolve();
+    });
+    child.once('error', (error) => {
+      if (!ready) reject(error);
+    });
+    child.once('exit', (code) => {
+      if (!ready) reject(new Error(`The new version could not be set to start (exit ${code ?? 'signal'}).`));
+    });
   });
 }
 
