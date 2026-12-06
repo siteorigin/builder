@@ -245,8 +245,10 @@ export function applyDownloads(media: SourceMedia[], store: DownloadStore | null
       m.path = got.path;
       m.downloaded = true;
       delete m.problem;
+      delete m.notFound;
     } else {
       m.problem = downloadProblem(got.problem);
+      delete m.notFound;
       m.downloadFailed = true;
     }
     delete m.download;

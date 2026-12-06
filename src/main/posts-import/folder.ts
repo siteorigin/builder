@@ -22,7 +22,8 @@ import { readMdx } from './mdx';
 import { readFrontmatter, type FrontValue, type Frontmatter } from './markdown';
 import { MediaTable, segmentsWithin } from './media';
 import { isInsideRoot, readContained } from './files';
-import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_BATCH, type ParsedSource, type SourcePost, type SourceTerm } from './source';
+import { folderLookup } from './pictures';
+import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_BATCH, importedFolderId, type ParsedSource, type SourcePost, type SourceTerm } from './source';
 import { linkNotes, pageLink, postLink, reportNotes, splitHref } from './notes';
 import { readTemplates, templateNotes } from './templates';
 
@@ -444,7 +445,8 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   const skipped: string[] = [];
   const { found, over } = await findPosts(root, realRoot, skipped);
   if (!found.length) throw new Error(`${label} has no Markdown posts (.md or .mdx files) in it. Choose the site’s folder, or the folder that holds its posts.`);
-  const media = new MediaTable(root, realRoot);
+  const lookup = folderLookup(root, realRoot);
+  const media = new MediaTable(lookup);
   const today = todayDate();
   let total = 0;
   const read: Array<{ f: Found; key: string; text: string; notUtf8: boolean }> = [];
@@ -681,7 +683,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   }
   await media.resolve();
   if (over) skipped.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
-  return { kind: 'markdown', label, root, realRoot, posts, media: media.items, skipped };
+  return { kind: 'markdown', label, pictures: lookup.origin, folder: importedFolderId(realRoot), posts, media: media.items, skipped };
 }
 
 /**

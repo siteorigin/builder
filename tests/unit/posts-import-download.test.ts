@@ -9,6 +9,7 @@ import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { MediaTable } from '../../src/main/posts-import/media';
+import { folderLookup, type PictureLookup } from '../../src/main/posts-import/pictures';
 import { applyDownloads, createDownloadStore, downloadAddressProblem, downloadPictures, DOWNLOAD_STALLS, dropDownloads, type DownloadStore } from '../../src/main/posts-import/download';
 import { AdapterError } from '../../src/main/sources/registry';
 import { createFetchImage } from '../../src/main/sources/fetch-image';
@@ -46,7 +47,7 @@ function fakeFetch(answers: Record<string, { mime: string; bytes: Uint8Array } |
 
 async function located(refs: string[], siteOrigin = 'https://riverside.example', offer = true) {
   const root = temp();
-  const table = new MediaTable(root, root, siteOrigin, offer);
+  const table = new MediaTable(folderLookup(root, root), siteOrigin, offer);
   for (const r of refs) table.key(r);
   await table.resolve();
   return table.items;
@@ -104,12 +105,41 @@ describe('the addresses a missing picture may be downloaded from', () => {
     const { mkdirSync, writeFileSync } = await import('node:fs');
     mkdirSync(join(root, 'uploads/2019/03'), { recursive: true });
     writeFileSync(join(root, 'uploads/2019/03/rooted.jpg'), Buffer.from(await jpeg()));
-    const table = new MediaTable(root, root, 'http://127.0.0.1:49512', true);
+    const table = new MediaTable(folderLookup(root, root), 'http://127.0.0.1:49512', true);
     table.key('http://127.0.0.1:49512/wp-content/uploads/2019/03/rooted.jpg');
     await table.resolve();
-    expect(table.items[0]).toEqual({ key: 'm1', ref: 'http://127.0.0.1:49512/wp-content/uploads/2019/03/rooted.jpg', path: join(root, 'uploads/2019/03/rooted.jpg') });
+    expect(table.items[0]).toEqual({ key: 'm1', ref: 'http://127.0.0.1:49512/wp-content/uploads/2019/03/rooted.jpg', path: join(root, 'uploads/2019/03/rooted.jpg'), stamp: expect.any(String) });
     // A Markdown folder offers no downloads, so its pictures keep their own reasons.
     expect((await located(['http://127.0.0.1/a.jpg'], undefined, false))[0]).toMatchObject({ problem: 'it is on the web (127.0.0.1), and only pictures in the chosen folder are imported' });
+  });
+
+  it('looks pictures up where a source that is not a folder keeps them, and says where in its own words (#3692)', async () => {
+    const asked: string[] = [];
+    const found = 'wp-content/uploads/2020/01/a.jpg';
+    const lookup: PictureLookup = {
+      place: 'the backup',
+      restore: 'add it in Assets',
+      origin: { kind: 'test', place: 'the backup' } as never,
+      find: async (segments) => {
+        asked.push(segments.join('/'));
+        return segments.join('/') === found ? { path: found, stamp: 'crc' } : null;
+      }
+    };
+    const table = new MediaTable(lookup, 'https://riverside.example', true);
+    for (const ref of ['https://riverside.example/wp-content/uploads/2020/01/a-300x200.jpg', '/wp-content/uploads/2020/01/b.jpg', 'https://cdn.example/c.jpg', 'file:///etc/hosts', '../x.jpg', 'http://127.0.0.1/wp-content/uploads/d.jpg', 'http://127.0.0.1/e.jpg']) table.key(ref);
+    await table.resolve();
+    expect(table.items.map((m) => [m.path, m.stamp, m.problem, m.notFound])).toEqual([
+      [found, 'crc', undefined, undefined],
+      [undefined, undefined, 'it is not in the backup', true],
+      [undefined, undefined, 'it is on the web (cdn.example), and only pictures in the backup are imported', undefined],
+      [undefined, undefined, 'it is not a file in the backup', undefined],
+      [undefined, undefined, 'its address leads outside the backup', undefined],
+      [undefined, undefined, 'it is not in the backup, and its old address (127.0.0.1) is on this computer or the local network, which is never downloaded from: add it in Assets', undefined],
+      [undefined, undefined, 'it is on this computer or the local network (127.0.0.1), which is never downloaded from, and only pictures in the backup are imported: add it in Assets', undefined]
+    ]);
+    // The original of a resized upload first, in the same places a folder's is looked for.
+    expect(asked[0]).toBe('uploads/2020/01/a.jpg');
+    expect(asked).toContain(found);
   });
 
   it('keeps a short identity for an inline picture, however long its address (#3647)', async () => {
@@ -124,7 +154,7 @@ describe('the addresses a missing picture may be downloaded from', () => {
     const { mkdirSync, writeFileSync } = await import('node:fs');
     mkdirSync(join(root, 'uploads/2019/03'), { recursive: true });
     writeFileSync(join(root, 'uploads/2019/03/loaf.jpg'), Buffer.from(await jpeg()));
-    const table = new MediaTable(root, root, 'https://riverside.example', true);
+    const table = new MediaTable(folderLookup(root, root), 'https://riverside.example', true);
     table.key('https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg');
     await table.resolve();
     expect(table.items[0]).toMatchObject({ path: join(root, 'uploads/2019/03/loaf.jpg') });
@@ -342,15 +372,15 @@ describe('downloading the pictures the author asked for', () => {
     s.outcomes.set('https://riverside.example/a.jpg', { path: join(s.dir, '1', 'a.jpg') });
     s.outcomes.set('https://riverside.example/b.jpg', { problem: 'riverside.example answered 404' });
     const media: SourceMedia[] = [
-      { key: 'm1', ref: 'http://riverside.example/a.jpg#top', problem: 'it is not in the chosen folder', download: 'https://riverside.example/a.jpg' },
-      { key: 'm2', ref: 'https://riverside.example/b.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/b.jpg' },
-      { key: 'm3', ref: 'https://riverside.example/c.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/c.jpg' }
+      { key: 'm1', ref: 'http://riverside.example/a.jpg#top', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/a.jpg' },
+      { key: 'm2', ref: 'https://riverside.example/b.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/b.jpg' },
+      { key: 'm3', ref: 'https://riverside.example/c.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/c.jpg' }
     ];
     applyDownloads(media, s);
     expect(media).toEqual([
       { key: 'm1', ref: 'http://riverside.example/a.jpg#top', path: join(s.dir, '1', 'a.jpg'), downloaded: true },
       { key: 'm2', ref: 'https://riverside.example/b.jpg', problem: 'it could not be downloaded: riverside.example answered 404', downloadFailed: true },
-      { key: 'm3', ref: 'https://riverside.example/c.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/c.jpg' }
+      { key: 'm3', ref: 'https://riverside.example/c.jpg', problem: 'it is not in the chosen folder', notFound: true, download: 'https://riverside.example/c.jpg' }
     ]);
   });
 });

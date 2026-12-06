@@ -90,9 +90,9 @@ import { offeredDownloads, postImportPreview } from './posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from './posts-import/download';
 import type { ImageFetcher } from './sources/run';
 import { dropPlan, loadPlan, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
-import { readContained } from './posts-import/files';
+import { folderReader, openPictures, type PictureReader } from './posts-import/pictures';
 import { isImageBlock } from '@shared/richtext';
-import { MAX_PICTURE_BYTES, type ParsedSource } from './posts-import/source';
+import { MAX_PICTURE_BYTES, pictureFile, type ParsedSource, type PictureOrigin, type SourceMedia } from './posts-import/source';
 import { heicDecoder, type PhotoDecoder } from './project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './project/asset-files';
 import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged } from './project/fsutil';
@@ -355,7 +355,8 @@ interface PendingPostImport {
   revision: number;
   stored: StoredPlan | null;
   problems: Record<PostImportExisting, string | null>;
-  realRoot: string;
+  /** Where its pictures are (#3692): opened again only by its import, which closes it once they are read. */
+  pictures: PictureOrigin;
   read: PostReviewRead;
   refreshing?: boolean;
   downloads: DownloadStore | null;
@@ -6096,8 +6097,9 @@ export class Controller {
         this.dropReview(stored);
         return !current() ? { ok: false } : closed;
       }
-      // Pictures are read later from the very folder the reader checked them in, never one moved into its place.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, realRoot: source.realRoot, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) }, downloads, offer });
+      // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
+      // into its place), each only when it is the very file found.
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) }, downloads, offer });
       return { ok: true, preview };
     } finally {
       review();
@@ -6176,54 +6178,70 @@ export class Controller {
             ...plan.pages.filter((p) => !p.existing && (is(p.socialImage) || p.sections.some((x) => x.some((b) => isImageBlock(b) && is(b.assetId))) || widgetPictures(p).some(is))).map((p) => p.title)
           ];
         };
-        for (const m of plan.media) {
-          if (!open()) return closed;
-          if (!m.path) continue;
-          const already = byFile.get(m.path);
-          if (already) {
-            assetIds.set(m.key, already);
-            continue;
-          }
-          const failed = refused.get(m.path);
-          if (failed) {
-            failed.keys.add(m.key);
-            continue;
-          }
-          const ext = extname(m.path).toLowerCase();
-          const shown = basename(m.path);
-          try {
-            const mime = pictureMime(ext);
-            if (!mime) throw new Error(`${shown} was not imported: it is not a picture the library takes.`);
-            // Read from the very file checked to be inside the chosen folder, or the review's own downloads (#2131).
-            const root = m.downloaded ? pending.downloads?.realDir : pending.realRoot;
-            if (!root) throw new Error(`${shown} was not imported: its download is gone.`);
-            const bytes = await readContained(root, m.path, MAX_PICTURE_BYTES).catch((e: Error) => {
-              throw new Error(`${shown} was not imported: ${e.message}`);
-            });
-            const name = shown.slice(0, -ext.length).replace(/[-_]+/g, ' ').trim() || 'Image';
-            const { record, existing } = await importPackageImage(s.dir, { name, mime, ext, bytes }, known, this.writeFence(s), createdAt);
-            if (!existing) {
-              // As the disk spells it: a post can name loaf.jpg and find Loaf.JPG where names ignore case.
-              record.originalName = originalNameOf(await fs.realpath(m.path).catch(() => m.path!));
-              // Named from the same spelling, so a new file given later knows the name as this one's own (#2261).
-              record.name = defaultAssetName(record);
-              added.push(record);
-              known.push(record);
+        // The import's pictures, opened when the first is read and closed once the last is (#3692); the review's own
+        // downloads (#2131) are read from their folder.
+        let opened: Promise<PictureReader> | undefined;
+        const downloads = pending.downloads ? folderReader(pending.downloads.realDir) : null;
+        const readerOf = (m: SourceMedia): Promise<PictureReader> => {
+          if (!m.downloaded) return (opened ??= openPictures(pending.pictures));
+          return downloads ? Promise.resolve(downloads) : Promise.reject(new Error('its download is gone.'));
+        };
+        try {
+          for (const m of plan.media) {
+            if (!open()) return closed;
+            // The same file as the review found it: two references that found it changed between them are two.
+            const at = m.path === undefined ? undefined : `${pictureFile(m)}\n${m.stamp ?? ''}`;
+            if (!m.path || !at) continue;
+            const already = byFile.get(at);
+            if (already) {
+              assetIds.set(m.key, already);
+              continue;
             }
-            assetIds.set(m.key, record.id);
-            byFile.set(m.path, record.id);
-          } catch (e) {
-            // Its reason alone: the result names the file and its posts beside it.
-            const file = basename(m.path);
-            const message = (e as Error).message;
-            // The library's messages begin "{its name} was not imported because …" (or ": …"), the name as it spelled it.
-            const said = /^.*? was not imported(?::| because)\s*/.exec(message);
-            const reason = said ? message.slice(said[0].length) : message;
-            // Where it goes is filled in once every reference naming the file is known.
-            const note = { file, posts: [] as string[], reason };
-            refused.set(m.path, { note, keys: new Set([m.key]) });
-            notes.push(note);
+            const failed = refused.get(at);
+            if (failed) {
+              failed.keys.add(m.key);
+              continue;
+            }
+            const ext = extname(m.path).toLowerCase();
+            const shown = basename(m.path);
+            try {
+              const mime = pictureMime(ext);
+              if (!mime) throw new Error(`${shown} was not imported: it is not a picture the library takes.`);
+              // Read from the very file the review found where the import's pictures are, or in its own downloads.
+              const got = await readerOf(m)
+                .then((r) => r.read(m.path!, m.stamp, MAX_PICTURE_BYTES))
+                .catch((e: Error) => {
+                  throw new Error(`${shown} was not imported: ${e.message}`);
+                });
+              // The project began closing while it was read: nothing more of it is taken in.
+              if (!open()) return closed;
+              const name = shown.slice(0, -ext.length).replace(/[-_]+/g, ' ').trim() || 'Image';
+              const { record, existing } = await importPackageImage(s.dir, { name, mime, ext, bytes: got.bytes }, known, this.writeFence(s), createdAt);
+              if (!existing) {
+                // As the source spells it: a post can name loaf.jpg and find Loaf.JPG where names ignore case.
+                record.originalName = originalNameOf(got.name);
+                // Named from the same spelling, so a new file given later knows the name as this one's own (#2261).
+                record.name = defaultAssetName(record);
+                added.push(record);
+                known.push(record);
+              }
+              assetIds.set(m.key, record.id);
+              byFile.set(at, record.id);
+            } catch (e) {
+              // Its reason alone: the result names the file and its posts beside it.
+              const file = basename(m.path);
+              const message = (e as Error).message;
+              // The library's messages begin "{its name} was not imported because …" (or ": …"), the name as it spelled it.
+              const said = /^.*? was not imported(?::| because)\s*/.exec(message);
+              const reason = said ? message.slice(said[0].length) : message;
+              // Where it goes is filled in once every reference naming the file is known.
+              const note = { file, posts: [] as string[], reason };
+              refused.set(at, { note, keys: new Set([m.key]) });
+              notes.push(note);
+            }
           }
+        } finally {
+          if (opened) await opened.then((r) => r.close()).catch(() => undefined);
         }
         // One pass over the plan for each file, however many references name it.
         for (const { note, keys } of refused.values()) note.posts = shownIn(keys);

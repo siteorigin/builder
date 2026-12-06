@@ -210,10 +210,10 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   });
 
   it('issue 2131: offers the missing pictures to download, naming the hosts, and downloads only when asked', async () => {
-    const missing = [{ post: 'Autumn', ref: 'https://riverside.example/wp-content/uploads/a.jpg', problem: 'it is not in the chosen folder' }];
+    const missing = [{ post: 'Autumn', ref: 'https://riverside.example/wp-content/uploads/a.jpg', problem: 'it is not in the chosen folder', notFound: true as const }];
     const postTypes = [{ type: 'post', count: 2, chosen: true }];
     const p = preview([post('Autumn'), post('Winter', { existing: true })], { postTypes, missing, missingCount: 1, downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 } });
-    p.update!.missing = [...missing, { post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it is not in the chosen folder' }];
+    p.update!.missing = [...missing, { post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it is not in the chosen folder', notFound: true as const }];
     p.update!.missingCount = 2;
     p.update!.downloads = { offered: 2, hosts: ['riverside.example', 'cdn.example'], from: 'both', downloaded: 0, failed: 0 };
     await open(p);
@@ -266,7 +266,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
   });
 
   it('issue 2131: says what came of a download in which every picture arrived, and asks nothing on Skip', async () => {
-    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], missingCount: 1, downloads: { offered: 1, hosts: ['riverside.example'], from: 'pages', downloaded: 0, failed: 0 }, update: undefined });
+    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder', notFound: true as const }], missingCount: 1, downloads: { offered: 1, hosts: ['riverside.example'], from: 'pages', downloaded: 0, failed: 0 }, update: undefined });
     await open(p, 'post-import-download');
     // The picture is listed under the page that shows it (#2783).
     expect(await page.getByTestId('post-import-download').textContent()).toContain('Autumn · a.jpg: it is not in the chosen folder.');

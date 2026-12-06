@@ -22,11 +22,10 @@ import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
 import { parentFirstOrder } from '@shared/page-tree';
-import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedFolderId, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
+import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
-import { NOT_IN_FOLDER } from '@shared/api';
 import { isUntouchedStarterPage } from '@catalogue/starters';
 import { pageLinkUses } from '@engine/page-links';
 
@@ -249,7 +248,7 @@ export interface PostImportPlan {
   media: SourceMedia[];
   /** Pictures the posts show that were not found, with why, by post (and its key), and where each may be downloaded from (#2131). */
   /** One row for each place a picture goes; rows of one picture share `picture`. */
-  missing: Array<{ post: string; key?: string; picture: string; ref: string; problem: string; download?: string; downloadFailed?: true }>;
+  missing: Array<{ post: string; key?: string; picture: string; ref: string; problem: string; notFound?: true; download?: string; downloadFailed?: true }>;
   skipped: string[];
   /**
    * The old site's addresses the posts still link to, as they wrote them, each with how many posts link to it, most
@@ -423,7 +422,7 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
   const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   if (!c) return out;
   if (source.kind === 'markdown') {
-    const folder = importedFolderId(source.realRoot);
+    const folder = source.folder;
     const byFile = new Map<string, EntryDoc>();
     for (const e of Object.values(c.entries)) if (e.imported?.kind === 'markdown' && e.imported.folder === folder && !byFile.has(e.imported.file)) byFile.set(e.imported.file, e);
     for (const p of source.posts) {
@@ -473,7 +472,7 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
 function importedFrom(source: ParsedSource, p: SourcePost, address?: string): { imported?: EntryImport } {
   // With the address the source had it at, when that is its own on the website: a move keeps it working (#3093).
   const at = address !== undefined ? { address: lower(address) } : {};
-  if (source.kind === 'markdown') return { imported: { kind: 'markdown', folder: importedFolderId(source.realRoot), file: p.from, ...at } };
+  if (source.kind === 'markdown' && source.folder) return { imported: { kind: 'markdown', folder: source.folder, file: p.from, ...at } };
   return p.postId && source.siteKey ? { imported: { kind: 'wordpress', site: source.siteKey, postId: p.postId, ...at } } : {};
 }
 
@@ -713,6 +712,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   };
 
   const media = new Map(source.media.map((m) => [m.key, m]));
+  /** Where the pictures were looked for, as the notes say it. */
+  const picturesIn = source.pictures.place;
   const used = new Set<string>();
   const missing: PostImportPlan['missing'] = [];
   const entryIds = new Map<string, string>();
@@ -754,7 +755,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const homePage = state.pages[state.site.homePageId];
   const front =
     homePage && !homePage.importedFrom && !homePage.id.startsWith('pg_wp') && ![...pageIds.values()].includes(homePage.id) && !Object.keys(homePage.nodes).some((id) => IMPORTED_NODE.test(id))
-      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], ...gallerySection } : null, false, widgetPlacer(state, p, media, [])).cut)
+      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn)).cut)
       : undefined;
   const intoHome = opts.frontPage === 'home' ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
@@ -778,7 +779,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // A link to one of its sections would lose its place once they go.
     if (pageLinkUses(state, held.pageId).some((u) => !!u.link.anchor)) return [];
     // Its text cut short would make it a draft, which can't stand where a published page did.
-    if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], ...gallerySection } : null, false, widgetPlacer(state, p, media, [])).cut) return [];
+    if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn)).cut) return [];
     // Known by the imported page and the starter page both: a choice made for one starter page never falls to another.
     return [{ p, id, key: `${id}>${held.pageId}`, starter: state.pages[held.pageId] }];
   });
@@ -895,7 +896,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // A page already here takes the source's text alone, planned as a new page's is, so it parts where that page's
     // galleries would be: its pictures are as the author has them (#2230).
     const here = pagesHere.has(p.key);
-    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing, here ? state.pages[pageIds.get(p.key)!] : undefined), headingMax);
+    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, picturesIn, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing, picturesIn, here ? state.pages[pageIds.get(p.key)!] : undefined), headingMax);
     const text = here ? { ...planned, sections: planned.sections.filter((x) => !isGallerySection(x)) } : planned;
     const { linkedPosts, linkedEntries } = entryLinksOf(read);
     if (opts.consume) {
@@ -953,7 +954,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const linkedPages = pageLinksOf(p.body);
     // And the project's own pages it links to (read so), which may be drafts.
     const projectPages = new Set(p.body.flatMap((b) => spanRuns(b).flat()).flatMap((s) => (s.link?.type === 'page' && Object.hasOwn(state.pages, s.link.target) ? [s.link.target] : [])));
-    const planned = { ...planBody(p, media, missing, entryIds, pageIds, notes, noSection), notes, linked, linkedEntries, linkedPages, projectPages };
+    const planned = { ...planBody(p, media, missing, entryIds, pageIds, notes, noSection, picturesIn), notes, linked, linkedEntries, linkedPages, projectPages };
     if (opts.consume) (p as { body: RichText }).body = [];
     return planned;
   });
@@ -1829,15 +1830,15 @@ type ImageBlock = Extract<RichBlock, { type: 'image' }>;
 
 /** The row for the picture `id` that post or page `item` goes without, `m` what was read of it. */
 function missingRow(item: { title: string; key: string }, id: string, m: SourceMedia | undefined): PostImportPlan['missing'][number] {
-  return { post: item.title, key: item.key, picture: m?.picture ?? id, ref: m?.ref ?? id, problem: m?.problem ?? 'it was not found', ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) };
+  return { post: item.title, key: item.key, picture: m?.picture ?? id, ref: m?.ref ?? id, problem: m?.problem ?? 'it was not found', ...(m?.notFound ? { notFound: true as const } : {}), ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) };
 }
 
 /**
- * The pictures of the text of post or page `item`, as its text keeps them: `keep` gives one found in the chosen folder,
+ * The pictures of the text of post or page `item`, as its text keeps them: `keep` gives one found where they are (`picturesIn`),
  * its description and caption within their limits, or null for one that was not (named in `missing`); `noted` then
  * says in the item's notes what was left out or shortened.
  */
-function pictureKeeper(item: { title: string; key: string }, media: Map<string, SourceMedia>, missing: PostImportPlan['missing']): { keep: (b: ImageBlock) => ImageBlock | null; noted: (notes: string[]) => void } {
+function pictureKeeper(item: { title: string; key: string }, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], picturesIn: string): { keep: (b: ImageBlock) => ImageBlock | null; noted: (notes: string[]) => void } {
   const lost = new Set<string>();
   /** The pictures left out for another reason than not being there, by that reason. */
   const skipped = new Map<string, { first: string; pictures: Set<string> }>();
@@ -1846,7 +1847,7 @@ function pictureKeeper(item: { title: string; key: string }, media: Map<string, 
     const m = media.get(b.assetId);
     if (!m?.path) {
       const row = missingRow(item, b.assetId, m);
-      if (row.problem === NOT_IN_FOLDER) lost.add(row.picture);
+      if (row.notFound) lost.add(row.picture);
       else {
         const group = skipped.get(row.problem);
         if (group) group.pictures.add(row.picture);
@@ -1862,7 +1863,7 @@ function pictureKeeper(item: { title: string; key: string }, media: Map<string, 
   };
   const noted = (notes: string[]) => {
     if (shortened) notes.push(`${shortened === 1 ? 'A picture’s description or caption was' : `${shortened} pictures’ descriptions or captions were`} shortened to ${MAX_CAPTION} characters.`);
-    if (lost.size) notes.push(`${lost.size === 1 ? 'A picture it shows was' : `${lost.size} pictures it shows were`} not found in the chosen folder, so ${lost.size === 1 ? 'it was' : 'they were'} left out.`);
+    if (lost.size) notes.push(`${lost.size === 1 ? 'A picture it shows was' : `${lost.size} pictures it shows were`} not found in ${picturesIn}, so ${lost.size === 1 ? 'it was' : 'they were'} left out.`);
     // A web picture's reason names its host, so a text can bring any number of reasons: the first few are said.
     const reasons = [...skipped];
     for (const [problem, { first, pictures }] of reasons.slice(0, MAX_REASONS_NOTED)) {
@@ -1882,7 +1883,7 @@ function pictureKeeper(item: { title: string; key: string }, media: Map<string, 
  * posts pointed at their entries, descriptions and captions kept within their limits, and the whole within what an
  * entry's text holds.
  */
-function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], entryIds: Map<string, string>, pageIds: Map<string, string>, notes: string[], noSection: SectionCheck): { blocks: RichText; cut: boolean } {
+function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], entryIds: Map<string, string>, pageIds: Map<string, string>, notes: string[], noSection: SectionCheck, picturesIn: string): { blocks: RichText; cut: boolean } {
   const sections = linkNotes();
   const relinkPages = pageRelinker(pageIds, notes);
   const relink = (spans: RichSpan[]): RichSpan[] =>
@@ -1890,7 +1891,7 @@ function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostI
       if (s.link) noSection(s.link, sections);
       return relinkPost(s, entryIds);
     });
-  const pictures = pictureKeeper(p, media, missing);
+  const pictures = pictureKeeper(p, media, missing, picturesIn);
   const out: RichBlock[] = [];
   for (const b of p.body) {
     if (isImageBlock(b)) {
@@ -2042,7 +2043,7 @@ interface WidgetPlacer {
   noted: (notes: string[]) => void;
 }
 
-function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], here?: PageDoc): WidgetPlacer {
+function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], picturesIn: string, here?: PageDoc): WidgetPlacer {
   const left = new Set<string>();
   const definition = (componentId: string) => {
     const def = catalogueComponent(state.site.themeId, componentId);
@@ -2053,7 +2054,7 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
     const lost: PostImportPlan['missing'] = [];
     for (const section of w.sections) {
       let componentId = section.componentId;
-      // Its pictures, each found in the chosen folder or left out.
+      // Its pictures, each found where the import's pictures are, or left out.
       let props = mapPropValues(section.props, {
         image: (img) => {
           const m = media.get(img.assetId);
@@ -2090,7 +2091,7 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
     return out.length ? out : null;
   };
   const noted = (notes: string[]) => {
-    if (left.size) notes.push(`${left.size === 1 ? `A picture of its ${p.builder ?? 'Page Builder'} sections was` : `${left.size} pictures of its ${p.builder ?? 'Page Builder'} sections were`} left out: ${left.size === 1 ? 'it was' : 'they were'} not found in the chosen folder.`);
+    if (left.size) notes.push(`${left.size === 1 ? `A picture of its ${p.builder ?? 'Page Builder'} sections was` : `${left.size} pictures of its ${p.builder ?? 'Page Builder'} sections were`} left out: ${left.size === 1 ? 'it was' : 'they were'} not found in ${picturesIn}.`);
   };
   // The widgets the import made sections of are those it would now, the design as it is: their sections were named in
   // turn, so each widget's are found by their names. One whose sections the page no longer has at all came as text, or
@@ -2231,7 +2232,7 @@ function planPageText(
   pageIds: Map<string, string>,
   entryIds: Map<string, string>,
   notes: string[],
-  gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number; headingMax: number } | null,
+  gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; picturesIn: string; max: number; min: number; captions: number; headingMax: number } | null,
   updating = false,
   place: WidgetPlacer | null = null,
   headingMax: number | null = null
@@ -2239,7 +2240,7 @@ function planPageText(
   const relinkPages = pageRelinker(pageIds, notes);
   // A page's text links to the imported posts' entries as a post's does (#2278).
   const relink = (spans: RichSpan[]): RichSpan[] => relinkPages(spans).map((s) => relinkPost(s, entryIds));
-  const pictures = gallery ? pictureKeeper(p, gallery.media, gallery.missing) : null;
+  const pictures = gallery ? pictureKeeper(p, gallery.media, gallery.missing, gallery.picturesIn) : null;
   let unplaced = 0;
   let tables = 0;
   let code = 0;
