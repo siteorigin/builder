@@ -9,6 +9,27 @@ const visitor = ctx({ mode: 'preview', focus: 'canvas' });
 const menu = (c: HistoryContext) => ({ click: menuHistoryOwner(c, false), key: menuHistoryOwner(c, true) });
 
 describe('undo and redo routing', () => {
+  it('lets only Escape and F6 through from a theme component shown from the Components tab, whose own fields keep their text history (#3470)', () => {
+    const frame = (inside: string) => ({ tagName: 'IFRAME', closest: (sel: string) => (sel === inside ? {} : null) });
+    expect(focusedSurface(frame('.cmp-preview-frame'))).toBe('component');
+    expect(focusedSurface(frame('.frame-box'))).toBe('canvas');
+    expect(focusedSurface(frame('.studio-board-frame'))).toBe('frame');
+    for (const mode of ['edit', 'preview'] as const) {
+      const shown = ctx({ mode, focus: 'component' });
+      for (const key of ['Escape', 'F6']) expect(forwardedKeyRuns(shown, key, false)).toBe(true);
+      for (const key of ['z', 'y', 'c', 'v', 'd', 'k', 's']) expect(forwardedKeyRuns(shown, key, true)).toBe(false);
+      for (const key of ['Delete', 'Backspace', 'ArrowUp']) expect(forwardedKeyRuns(shown, key, false)).toBe(false);
+      expect(forwardedKeyRuns(shown, 'L', true, true)).toBe(false);
+      // A dialog or menu over it keeps the keyboard.
+      expect(forwardedKeyRuns({ ...shown, overlay: true }, 'Escape', false)).toBe(false);
+      expect(menu(shown)).toEqual({ click: 'text', key: 'text' });
+      expect(historyOwner(shown)).toBe('text');
+      // F6 is held by a dialog or menu over it too.
+      expect(forwardedKeyRuns({ ...shown, overlay: true }, 'F6', false)).toBe(false);
+    }
+    expect(forwardedKeyRuns(ctx({ editor: false, focus: 'component' }), 'Escape', false)).toBe(false);
+  });
+
   it('leaves a visitor’s typing in Preview to the page, from the forwarded key and from the Edit menu', () => {
     // The reported bug: Cmd+Z in a Preview form field undid the project (and removed the form).
     for (const key of ['z', 'Z', 'y']) expect(forwardedKeyRuns(visitor, key, true)).toBe(false);

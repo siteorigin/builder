@@ -130,6 +130,7 @@ import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
 import { isThemeCode } from '../lib/editable-copy';
+import { cardToReturnTo } from '../lib/component-open';
 import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-components';
 import { partDeletable } from '../lib/part-delete';
 import { askAiAbout, askAiAboutComponent, asPlanned, deleteLayers, deletePart, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, heldByLock, leaveStudioToEdit, liveGroup, openComponentStudio, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, showStudioVariant, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
@@ -554,9 +555,12 @@ function selectAndFocus(ref: ElementRef) {
 const doneEditing = () => {
   const dm = useStore.getState().definitionMode;
   if (!dm) return;
+  // Entered from a card in the Components tab (#3470), focus goes back to that card.
+  const card = dm.studio ? cardToReturnTo(dm.definitionId) : null;
   if (dm.studio) leaveStudioToEdit();
   else setState({ definitionMode: null, pageId: dm.returnPageId, selection: null });
-  focusName();
+  if (card) requestAnimationFrame(() => card.isConnected && card.focus());
+  else focusName();
 };
 
 /** What kind of basic element a node is, in words and as an icon. */

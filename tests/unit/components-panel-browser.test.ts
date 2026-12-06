@@ -202,15 +202,21 @@ describe.skipIf(!browserInstalled)('the Components tab (#3469)', { timeout: 60_0
     expect(await cards('Your components')).toEqual(['Badge', 'Hero band', 'Promo']);
   });
 
-  it('selects a card, and nothing on the page', async () => {
+  it('opens the author’s own in Component Studio, and only chooses a saved card, leaving the page’s selection', async () => {
     await load(withComponents());
-    // Something selected on the page stays selected.
+    // Something selected on the page stays selected when a saved card is chosen.
     const onPage = await page.evaluate<unknown>('(() => { const s = window.store.getState(); const st = s.snapshot.state; const home = st.pages[st.site.homePageId]; const ref = { owner: { kind: "page", id: home.id }, instancePath: [], nodeId: home.rootIds[0] }; window.store.setState({ selection: ref }); return ref; })()');
+    const zebra = page.locator('.cmp-card[data-source="saved"]', { hasText: 'Zebra band' });
+    await zebra.click();
+    await expect.poll(() => zebra.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.evaluate('window.store.getState().selection')).toEqual(onPage);
+    expect(await page.evaluate('window.store.getState().definitionMode')).toBeNull();
+    // Promo opens in Component Studio, with the tab still beside it and its card the one chosen.
     const promo = page.locator('.cmp-card[data-source="own"]', { hasText: 'Promo' });
     await promo.click();
     await expect.poll(() => promo.getAttribute('aria-pressed')).toBe('true');
     expect(await page.locator('.cmp-card[aria-pressed="true"]').count()).toBe(1);
-    expect(await page.evaluate('window.store.getState().selection')).toEqual(onPage);
+    expect(await page.evaluate('(() => { const s = window.store.getState(); return [s.definitionMode?.definitionId === s.snapshot.state.components[Object.keys(s.snapshot.state.components).find((id) => s.snapshot.state.components[id].name === "Promo")].id, !!s.definitionMode?.studio, s.leftTab]; })()')).toEqual([true, true, 'components']);
     // Kept through a search that hides it, and there again after.
     await search().fill('zebra');
     await expect.poll(() => promo.count()).toBe(0);

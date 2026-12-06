@@ -1,9 +1,11 @@
 // The Components tab in the left rail, against the real app (#3469): in a Business starter it lists the theme's
-// components the site uses and the author's own, each found by search, with how far it reaches; selecting a card
-// selects it there and leaves the page and the editor's mode alone. Edit with AI on a card of the author's own opens it
-// in Component Studio with the composer focused and its reach on the chip, and the studio's band does the same, keeping
-// what is written (#3471), with no provider call. The command menu opens the tab too, and locking the design (Content
-// mode) while it is open takes it away with Insert, back to Pages.
+// components the site uses and the author's own, each found by search, with how far it reaches. Opening a card (#3470)
+// opens the author's own in Component Studio with the list still beside it, and Done comes back to the same card; a
+// theme component the site hasn't placed opens on its own over the canvas, read-only and live, and Insert here puts it
+// on the page. Edit with AI on a card of the author's own opens it in Component Studio with the composer focused and its
+// reach on the chip, and the studio's band does the same, keeping what is written (#3471), with no provider call. The
+// command menu opens the tab too, and locking the design (Content mode) while it is open takes it away with Insert, back
+// to Pages.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { MOD, createProject, eventually, launch, scratch, step } from './harness.mjs';
@@ -44,7 +46,7 @@ await search.fill('');
 assert.ok((await group('Theme components').locator('.cmp-card[data-source="catalog"]').count()) > 0, 'the theme’s catalogue is listed');
 assert.ok((await group('Header and footer').locator('.cmp-card').count()) > 0, 'the header and footer are listed');
 
-step('a component of the author’s own is listed under Your components, and selecting it changes nothing else');
+step('a component of the author’s own is listed under Your components, and opens in Component Studio beside the list');
 // None of the author's own yet: the tab offers to make one.
 await panel.locator('.cmp-group[data-group="own"] .cmp-empty').getByRole('button', { name: 'New component' }).waitFor();
 const section = Object.values(st.pages[homeId].nodes).find((n) => n.kind === 'instance' && st.pages[homeId].rootIds.includes(n.id));
@@ -54,13 +56,78 @@ await search.fill('harbour band');
 const mine = card('Your components', 'Harbour band');
 await mine.waitFor();
 assert.equal(await mine.locator('.cmp-reach').textContent(), '1 placement on 1 page', 'its reach line');
-const before = await win.evaluate(() => ({ mode: document.querySelector('.editor')?.className }));
 await mine.click();
-await eventually(async () => assert.equal(await mine.getAttribute('aria-pressed'), 'true', 'the card is selected'));
-assert.deepEqual(await win.evaluate(() => ({ mode: document.querySelector('.editor')?.className })), before, 'the editor stays as it was');
-assert.equal(await win.locator('.mode-band').count(), 0, 'nothing opens for editing');
+const done = win.locator('.mode-band-done');
+await done.waitFor();
+await eventually(async () => assert.equal(await mine.getAttribute('aria-pressed'), 'true', 'its card stays chosen beside the studio'));
+assert.equal(await rail('Components').getAttribute('aria-pressed'), 'true', 'the Components tab stays open');
+await eventually(async () => assert.match((await win.locator('.frame-wrap iframe').first().getAttribute('src')) ?? '', /\/__siteorigin\/component\//, 'the canvas shows the component on its own'));
+await done.click();
+await eventually(async () => assert.equal(await win.locator('.mode-band-done').count(), 0, 'the studio is left'));
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.closest('.cmp-card')?.querySelector('strong')?.textContent ?? null), 'Harbour band', 'focus is back on its card'));
+
+step('a theme component the site hasn’t placed opens on its own, read-only, and Insert here puts it on the page');
+await search.fill('');
+const catalogueCard = group('Theme components').locator('.cmp-card[data-source="catalog"]').first();
+const catalogueKey = await catalogueCard.getAttribute('data-key');
+const catalogueName = await catalogueCard.locator('strong').textContent();
+const catalogueId = catalogueKey.slice('theme:'.length);
+await catalogueCard.click();
+const preview = win.getByTestId('component-preview');
+await preview.waitFor();
+assert.equal(await preview.getByRole('heading', { level: 2 }).textContent(), catalogueName, 'the preview names it');
+assert.equal(await preview.locator('.cmp-preview-kind').textContent(), 'Theme component · read-only');
+assert.equal(await preview.locator('.cmp-preview-where').textContent(), 'Not on this site yet');
+// Live: its isolated preview loads at the editor's width, and the page under it is out of reach.
+await eventually(async () => assert.match((await preview.locator('iframe').getAttribute('src')) ?? '', /\/__siteorigin\/component\//, 'its live preview loads'), 30000);
+await eventually(async () => assert.equal(await preview.locator('.cmp-preview-state').count(), 0, 'and shows'), 30000);
+assert.equal(await win.locator('.canvas-scroll').getAttribute('inert'), '', 'the canvas under it is out of reach');
+const homeNodes = async () => {
+  const now = await snapshot();
+  return Object.values(now.pages[now.site.homePageId].nodes);
+};
+const placedBefore = (await homeNodes()).filter((n) => n.kind === 'instance' && n.definitionId === catalogueId).length;
+await preview.locator('[data-preview-insert]').click();
+await eventually(async () => assert.equal(await preview.count(), 0, 'the preview goes once it lands'));
+await eventually(async () => assert.equal((await homeNodes()).filter((n) => n.kind === 'instance' && n.definitionId === catalogueId).length, placedBefore + 1, 'it is placed on Home'));
+const installed = await snapshot();
+assert.equal(installed.components[catalogueId]?.owner, 'theme', 'the theme component is installed, read-only');
+// Its card now reads as the theme component the site uses, and is still the one chosen.
+await eventually(async () => assert.equal(await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).getAttribute('aria-pressed'), 'true', 'its card stays chosen'));
+
+step('opening another card lets the preview go, and so does closing the tab');
+await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).click();
+await preview.waitFor();
+await win.keyboard.press('Escape');
+await eventually(async () => assert.equal(await preview.count(), 0, 'Escape closes it'));
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.getAttribute('data-key') ?? null), `def:${catalogueId}`, 'focus is back on its card'));
+// From inside the live frame too: the key is forwarded by the main process.
+await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).click();
+await preview.waitFor();
+await eventually(async () => assert.equal(await preview.locator('.cmp-preview-state').count(), 0, 'its live preview shows'), 30000);
+await preview.locator('iframe').click({ position: { x: 20, y: 20 } });
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement?.tagName), 'IFRAME', 'focus is in the live frame'));
+// Pressed at the main process, as a real key press reaches the forwarder (injected page input never does), in the
+// editor's own window (a thumbnail being photographed has a window of its own).
+await app.evaluate(({ BrowserWindow }, url) => {
+  const wc = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL() === url).webContents;
+  wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+}, win.url());
+await eventually(async () => assert.equal(await preview.count(), 0, 'Escape from inside the frame closes it'));
+await panel.locator(`.cmp-card[data-key="def:${catalogueId}"]`).click();
+await preview.waitFor();
+await rail('Layers').click();
+await eventually(async () => assert.equal(await preview.count(), 0, 'closing the tab lets it go'));
+await rail('Components').click();
+await panel.waitFor();
+assert.equal(await preview.count(), 0, 'and opening the tab again does not bring it back');
 
 step('Edit with AI on the card opens the component in Component Studio, the composer focused and its reach on the chip');
+await rail('Components').click();
+await panel.waitFor();
+await search.fill('harbour band');
+await mine.waitFor();
 const composer = win.getByRole('textbox', { name: 'Message' });
 const chip = win.locator('.composer .composer-target .scope-chip');
 await mine.hover();
