@@ -8,6 +8,13 @@
   /* Search and Show stay put above the scrolling list (as in Assets), with a divider the rows scroll under. */
   .cmp-tools { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 0 10px 8px; border-bottom: 1px solid var(--border); }
   .cmp-tools .search { margin: 0; }
+  .components-panel .panel-head .cmp-new { flex: none; }
+  /* The theme's updates, under Show while there are any: a quiet accent row, the one way to review them. */
+  .cmp-updates { display: flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--accent-text); font: inherit; font-size: 12px; font-weight: 500; text-align: left; cursor: pointer; }
+  .cmp-updates svg { width: 14px; height: 14px; flex: none; }
+  .cmp-updates span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp-updates-go { flex: none; font-weight: 600; }
+  .cmp-updates:hover { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
   /* Show, a labelled menu the width of the row (Assets' Sort row): one line at any width the rail allows. A filter in
      force reads in full ink and semibold with the raised lift, All quieter, like an unset field; never the accent. */
   .cmp-show { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; }
@@ -17,7 +24,7 @@
   .cmp-show option { color: var(--text); font-weight: 400; }
   /* Room at the top for a group's heading, which stays there (two lines at most), and its fade: a row scrolled to by
      the keyboard lands under them, never behind them (WCAG 2.4.11). */
-  .cmp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 16px; scroll-padding-top: 62px; }
+  .cmp-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 16px; scroll-padding-top: 64px; }
   .cmp-group + .cmp-group { margin-top: 6px; }
   /* A group's heading stays at the top of the list while its rows scroll under it, on the panel's own ground, with how
      many it shows; its text lines up with the rows' pictures. */
@@ -27,16 +34,40 @@
      half-hidden row reads as broken text beneath it (the command menu's headings do the same). */
   .cmp-group-bar::after { content: ''; position: absolute; inset: 100% 0 auto; height: 14px; background: linear-gradient(var(--panel) 50%, transparent); opacity: 0; pointer-events: none; }
   @container scroll-state(stuck: top) {
-    .cmp-group-bar { box-shadow: 0 1px 0 var(--border); }
-    .cmp-group-bar::after { opacity: 1; }
+    .cmp-group-bar:last-child, .cmp-source { box-shadow: 0 1px 0 var(--border); }
+    .cmp-group-bar:last-child::after, .cmp-source::after { opacity: 1; }
   }
+  /* The theme group's source, pinned with its heading: the theme it offers (a way to the rest of its catalogue) and
+     Manage themes, so the catalogue stays named while it scrolls under. */
+  .cmp-source { position: relative; display: flex; align-items: center; min-height: 26px; padding: 0 10px 2px 16px; background: var(--panel); font-size: 12px; line-height: 16px; color: var(--text-3); }
+  .cmp-source::after { content: ''; position: absolute; inset: 100% 0 auto; height: 14px; background: linear-gradient(var(--panel) 50%, transparent); opacity: 0; pointer-events: none; }
+  .cmp-group-bar:has(+ .cmp-source) { min-height: 30px; }
+  .cmp-group-bar:has(+ .cmp-source) h4 { padding-bottom: 0; }
+  .cmp-source-name { flex: 0 1 auto; min-width: 0; margin-right: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp-source strong { font-weight: 600; color: var(--text-2); }
+  .cmp-source-jump { display: inline-flex; align-items: center; gap: 3px; height: 24px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .cmp-source-jump svg { width: 12px; height: 12px; flex: none; color: var(--text-3); }
+  .cmp-source-jump strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cmp-source-jump:hover { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+  .cmp-source .cmp-source-act { flex: none; height: 24px; margin-left: auto; padding: 0 6px; font-size: 12px; font-weight: 500; color: var(--text-2); }
+  /* The theme group's parts: On this site, then More from the theme, its categories each closed until opened. */
+  .cmp-section + .cmp-section { margin-top: 2px; }
+  .cmp-section-head { display: flex; align-items: baseline; gap: 6px; margin: 6px 6px 2px; font-size: 11px; font-weight: 600; line-height: 16px; color: var(--text-3); }
+  .cmp-section-head .cmp-count { margin-left: auto; }
+  .cmp-more-head { margin-top: 12px; }
+  .cmp-section[data-open] + .cmp-section { margin-top: 6px; }
+  .cmp-section-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text-2); font-size: 12px; font-weight: 500; text-align: left; }
+  .cmp-section-toggle:hover { background: var(--hover); color: var(--text); }
+  .cmp-section-toggle:focus-visible, .cmp-place:focus-visible, .cmp-source-jump:focus-visible { outline-offset: -2px; }
+  .cmp-section-toggle svg { flex: none; width: 14px; height: 14px; color: var(--text-3); transition: transform 120ms; }
+  .cmp-section-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+  .cmp-section-toggle .cmp-count { margin-left: auto; }
+  @media (prefers-reduced-motion: reduce) { .cmp-section-toggle svg { transition: none; } }
   /* The group's name never breaks; when the count has no room beside it (narrowed, at the rail's narrower widths) it
      goes under it whole. */
   .cmp-group-head h4 { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin: 0; padding: 6px 0; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--text-2); }
   .cmp-group-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cmp-count { font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .cmp-group-head .cmp-in-use { flex: none; }
-  .cmp-in-use svg { width: 13px; height: 13px; }
   .cmp-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .cmp-line { position: relative; }
   .cmp-row[data-depth='1'] { padding-left: 18px; }
@@ -85,11 +116,13 @@
   .cmp-empty { margin: 4px 6px 10px; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .cmp-empty p { margin: 0 0 8px; }
   .cmp-empty-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .cmp-empty-actions .btn svg { width: 13px; height: 13px; }
+  /* Start blank and Build with AI, side by side as two equal doors while they fit. */
+  .cmp-empty-pair .btn { flex: 1 1 0; min-width: max-content; padding: 0 7px; }
   .cmp-empty .cmp-empty-note { margin: 8px 0 0; }
   .cmp-empty[data-empty='search'] { margin-top: 10px; }
   /* The selected card's places (#3472), under it at the card's text: each a small link-like button to a placement. */
-  .cmp-places { margin: 2px 0 6px 63px; }
-  .cmp-places .cmp-note { margin: 0; }
+  .cmp-places { margin: 2px 0 6px 57px; }
   .cmp-place-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
   .cmp-place-list > li { max-width: 100%; }
   .cmp-place { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 24px; padding: 2px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--accent-text); font-size: 12px; font-weight: 500; text-align: left; }
@@ -100,7 +133,10 @@
   .cmp-place[aria-disabled='true']:hover { background: var(--hover); }
   /* The list's keys, at the tab's foot while the keyboard is in the list: said once, not on every card. */
   .cmp-keys { flex: none; display: none; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 7px 12px 7px 16px; border-top: 1px solid var(--border); font-size: 12px; line-height: 18px; color: var(--text-3); }
-  .components-panel:has(.cmp-body :focus-visible) .cmp-keys { display: flex; }
+  .components-panel:has(.cmp-body :focus-visible) .cmp-keys:not(.cmp-keys-cat) { display: flex; }
+  /* A category's row has keys of its own, said in place of the cards'. */
+  .components-panel:has(.cmp-section-toggle:focus-visible) .cmp-keys:not(.cmp-keys-cat) { display: none; }
+  .components-panel:has(.cmp-section-toggle:focus-visible) .cmp-keys-cat { display: flex; }
   .cmp-keys > span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
   .cmp-keys .kbd { color: var(--text-2); }
   /* What the app's clipboard holds (#3473), at the tab's foot while it does: the name in full, and how to paste it. */

@@ -32,6 +32,7 @@ interface Place {
   nodeId: string;
   label: string;
   count: number;
+  nodeIds: string[];
   unavailable?: string;
 }
 const overview = (await load('../../src/renderer/src/lib/component-overview')) as {
@@ -97,6 +98,9 @@ describe('where a component is used, in Component Studio’s overview', () => {
       [c.about, first, 'About · 2 placements', 2],
       [{ kind: 'component', id: wrapId }, inWrap, 'Inside Offer wrap', 1]
     ]);
+    // Each of a place's placements, in the order they appear there, so its link can go to each in turn.
+    const about = overview.overviewPlaces(more.state, { id: c.id }).find((p) => p.count === 2)!;
+    expect(about.nodeIds).toEqual([first, c.onAbout]);
   });
 
   it('lists the code components whose source places it apart, since they have no node for it', () => {

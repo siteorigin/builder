@@ -4,7 +4,7 @@
  * as the longest), each card's one badge and reach line, and the search and filters that narrow them.
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
-import { CATEGORY_LABELS } from '@catalogue/index';
+import { CATEGORY_LABELS, findTheme } from '@catalogue/index';
 import { matchesWords } from './page-switch';
 import { forkFamilies, type LibraryEntry, type LibraryRow } from './component-library';
 import { mixesThemes, themeToName } from './theme-source';
@@ -80,7 +80,8 @@ export function passesFilter(e: LibraryEntry, f: ComponentsFilter, developerMode
     case 'used':
       return inUse(e);
     case 'unused':
-      return !inUse(e) && e.source !== 'saved';
+      // What the site has and places nowhere: a list to clean up, never the theme's uninstalled catalogue.
+      return 'usage' in e && !inUse(e);
     case 'ai':
       return !!e.lineage.ai;
     case 'code':
@@ -119,13 +120,14 @@ export interface ComponentBadge {
  * the neutral badge (tokens.css: AI has no hue of its own). One placed nowhere says so on its reach line. Most cards
  * have none.
  */
-export function badgeOf(e: LibraryEntry): ComponentBadge | null {
+export function badgeOf(e: LibraryEntry, developerMode = true): ComponentBadge | null {
   // The theme's own header and footer are offered its updates too.
   if ('update' in e && e.update?.status === 'available') return { kind: 'update', label: 'Update available', tone: 'amber' };
   if (e.source === 'theme' || e.source === 'catalog') return null;
   const mine = e.source === 'own' || e.source === 'saved';
   if (mine && e.lineage.ai) return { kind: 'ai', label: 'Made with AI', tone: 'neutral' };
-  if (mine && e.kind === 'code') return { kind: 'code', label: 'Code', tone: 'neutral' };
+  // That a component is code is Developer mode's to say: outside it, a code component reads as any other.
+  if (mine && e.kind === 'code' && developerMode) return { kind: 'code', label: 'Code', tone: 'neutral' };
   const from = e.lineage.copyOf;
   if (e.source !== 'saved' && from?.owner === 'theme' && from.name) return { kind: 'theme-copy', label: `Copy of the theme’s ${from.name}`, tone: 'neutral' };
   return null;
@@ -147,7 +149,9 @@ export function themeNote(e: LibraryEntry, st: ProjectState): string | undefined
  * either way it is not on the site.
  */
 export function reachLine(e: LibraryEntry): string {
-  if (e.source === 'catalog' || (e.source === 'theme' && e.usage.status === 'unused')) return 'Not on this site yet';
+  // One the site doesn't have yet, listed under the theme's other components: what it is, its description's opening.
+  if (e.source === 'catalog') return firstClause(e.description) || 'Not on this site yet';
+  if (e.source === 'theme' && e.usage.status === 'unused') return 'Not on this site yet';
   // Under its group's heading, which says it is saved: where from.
   if (e.source === 'saved') return e.saved.from ? `From ${e.saved.from}` : 'In your library';
   if (e.usage.status === 'needed') return e.usage.short;
@@ -158,13 +162,29 @@ export function reachLine(e: LibraryEntry): string {
   return r.text;
 }
 
+/** A description's opening clause, the part a one-line card has room for: "A type-only introduction". */
+function firstClause(text: string): string {
+  const t = text.trim();
+  const cut = t.search(/[:.;]/);
+  return (cut > 0 ? t.slice(0, cut) : t).trim();
+}
+
 export interface ComponentsQuery {
   /** What is typed in the search. */
   query: string;
   filter: ComponentsFilter;
-  /** The theme group's own In use toggle: only the theme components this site uses. */
-  themeInUse: boolean;
   developerMode: boolean;
+}
+
+/**
+ * One part of the theme group: the theme components the site uses (`site`), then the rest of the theme's catalogue a
+ * category at a time, in Insert's order and words. One the project holds but places nowhere (installed by an editable
+ * copy, or left by a removal) is with its category: to the author it is not on the site.
+ */
+export interface ComponentsSection {
+  id: string;
+  label: string;
+  rows: LibraryRow[];
 }
 
 export interface ComponentsGroup {
@@ -173,17 +193,49 @@ export interface ComponentsGroup {
   rows: LibraryRow[];
   /** How many components the group has before the search and filters narrow it. */
   total: number;
+  /** The theme group's parts, its rows in the same order; undefined for the other groups. */
+  sections?: ComponentsSection[];
+}
+
+/** The catalogue's categories in the order Insert offers them; any other category after these, by name. */
+const CATEGORY_ORDER = ['hero', 'content', 'media', 'social-proof', 'conversion', 'commerce', 'layout'];
+const categoryRank = (c: string) => {
+  const i = CATEGORY_ORDER.indexOf(c);
+  return i < 0 ? CATEGORY_ORDER.length : i;
+};
+const categoryLabel = (c: string) => (Object.hasOwn(CATEGORY_LABELS, c) ? CATEGORY_LABELS[c] : c ? c.charAt(0).toUpperCase() + c.slice(1).replace(/-/g, ' ') : 'Other');
+
+/**
+ * The theme group's parts: what the site uses first, then the rest by category. Empty parts are left out. While
+ * something is searched for, the parts holding a component of that name come first, each keeping its place among them.
+ */
+function themeSections(rows: readonly LibraryRow[], named?: (e: LibraryEntry) => boolean): ComponentsSection[] {
+  const onSite = (r: LibraryRow) => r.entry.source === 'theme' && inUse(r.entry);
+  const site = rows.filter(onSite);
+  const byCategory = new Map<string, LibraryRow[]>();
+  for (const r of rows) {
+    if (onSite(r)) continue;
+    const c = kindOf(r.entry);
+    byCategory.set(c, [...(byCategory.get(c) ?? []), r]);
+  }
+  const categories = [...byCategory.keys()].sort((a, b) => categoryRank(a) - categoryRank(b) || categoryLabel(a).localeCompare(categoryLabel(b)));
+  const parts = [...(site.length ? [{ id: 'site', label: 'On this site', rows: site }] : []), ...categories.map((c) => ({ id: `category:${c || 'other'}`, label: categoryLabel(c), rows: byCategory.get(c)! }))];
+  if (!named) return parts;
+  const hit = (sec: ComponentsSection) => sec.rows.some((r) => named(r.entry));
+  return [...parts.filter(hit), ...parts.filter((sec) => !hit(sec))];
 }
 
 /**
  * The tab's groups, each narrowed by the search and filters, in their order. Your components keep their fork families
  * (a copy one step in under its original, or a family of its own when its original is narrowed out); the theme's
- * installed components and the rest of its catalogue read as one list, by name; the personal library keeps its order.
- * While something is searched for, a group's components whose names match come first, then those found by their
+ * installed components come first, then the rest of its catalogue by category, each part by name; the personal library
+ * keeps its order. A theme's component is found by its theme's name too, which the tab shows over its group. While something is searched for, a group's components whose names match come first, then those found by their
  * description, tags or category, each part in the group's own order (a family moves with its original).
  */
 export function componentsView(library: readonly LibraryEntry[], st: ProjectState, q: ComponentsQuery): ComponentsGroup[] {
-  const kept = library.filter((e) => passesFilter(e, q.filter, q.developerMode) && matchesWords(q.query, `${searchText(e)} ${themeNote(e, st) ?? ''}`) && (!q.themeInUse || groupOf(e) !== 'theme' || inUse(e)));
+  const siteTheme = findTheme(st.site.themeId)?.name ?? '';
+  const themeWords = (e: LibraryEntry) => themeNote(e, st) ?? (e.source === 'theme' || e.source === 'catalog' ? siteTheme : '');
+  const kept = library.filter((e) => passesFilter(e, q.filter, q.developerMode) && matchesWords(q.query, `${searchText(e)} ${themeWords(e)}`));
   const mixed = mixesThemes(st);
   const notes = new Map(library.map((e) => [e, themeNote(e, st)]));
   const named = (e: LibraryEntry) => matchesWords(q.query, e.name);
@@ -197,7 +249,11 @@ export function componentsView(library: readonly LibraryEntry[], st: ProjectStat
         : id === 'theme'
           ? [...here].sort(inOrder).map((entry) => ({ entry, depth: 0 as const }))
           : here.map((entry) => ({ entry, depth: 0 as const }));
-    return { id, label, rows: q.query.trim() ? nameMatchesFirst(ordered, named) : ordered, total: library.filter((e) => groupOf(e) === id).length };
+    const rows = q.query.trim() ? nameMatchesFirst(ordered, named) : ordered;
+    const total = library.filter((e) => groupOf(e) === id).length;
+    if (id !== 'theme') return { id, label, rows, total };
+    const sections = themeSections(rows, q.query.trim() ? named : undefined);
+    return { id, label, rows: sections.flatMap((sec) => sec.rows), total, sections };
   });
 }
 

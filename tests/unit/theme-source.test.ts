@@ -75,7 +75,6 @@ describe('Components tab', () => {
     const q = {
       query: 'gone-theme',
       filter: 'all' as const,
-      themeInUse: false,
       developerMode: false,
     };
     const rows = componentsView(lib, s, q).find((g) => g.id === 'theme')!.rows;

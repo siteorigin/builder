@@ -23,7 +23,8 @@ const apply = (operations, label) =>
   }, [operations, label]);
 const rail = (name) => win.getByRole('toolbar', { name: 'Panels' }).getByRole('button', { name, exact: true });
 const panel = win.locator('.side-panel-view:not([hidden]) .components-panel');
-const group = (name) => panel.getByRole('list', { name, exact: true });
+// A group's list, or its lists: the theme group lists what the site has and each catalogue category apart ("Theme components: On this site").
+const group = (name) => panel.locator('.cmp-group').filter({ has: win.locator('.cmp-group-label', { hasText: new RegExp(`^${name}$`) }) }).getByRole('list');
 const card = (list, name) => group(list).locator('.cmp-card', { has: win.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
 const search = panel.getByRole('searchbox', { name: 'Search components' });
 
@@ -40,22 +41,27 @@ const themeDef = Object.values(st.components).find((d) => d.owner === 'theme' &&
 assert.ok(themeDef, 'the starter places a theme component on Home');
 await search.fill(themeDef.name);
 await card('Theme components', themeDef.name).waitFor();
-assert.match(await card('Theme components', themeDef.name).locator('.cmp-reach').textContent(), /placements? on \d+ pages?|shown on every page/, 'its reach line');
-// The rest of the theme's catalogue is listed with it.
+assert.match(await card('Theme components', themeDef.name).locator('.cmp-reach').textContent(), /^(On \d+ pages?|On every page|\d+ placements,? on (\d+ pages?|every page))$/, 'its reach line');
+// The rest of the theme's catalogue is listed after it, a category at a time, each closed until opened.
 await search.fill('');
-assert.ok((await group('Theme components').locator('.cmp-card[data-source="catalog"]').count()) > 0, 'the theme’s catalogue is listed');
+const categories = panel.locator('.cmp-group[data-group="theme"] .cmp-section-toggle');
+assert.ok((await categories.count()) > 0, 'the theme’s catalogue is listed by category');
+assert.equal(await group('Theme components').locator('.cmp-card[data-source="catalog"]').count(), 0, 'its categories start closed');
+await categories.first().click();
+await eventually(async () => assert.ok((await group('Theme components').locator('.cmp-card[data-source="catalog"]').count()) > 0, 'a category opened lists its components'));
+await categories.first().click();
 assert.ok((await group('Header and footer').locator('.cmp-card').count()) > 0, 'the header and footer are listed');
 
 step('a component of the author’s own is listed under Your components, and opens in Component Studio beside the list');
 // None of the author's own yet: the tab offers to make one.
-await panel.locator('.cmp-group[data-group="own"] .cmp-empty').getByRole('button', { name: 'New component' }).waitFor();
+await panel.locator('.cmp-group[data-group="own"] .cmp-empty').getByRole('button', { name: /^(Start blank|New component)$/ }).waitFor();
 const section = Object.values(st.pages[homeId].nodes).find((n) => n.kind === 'instance' && st.pages[homeId].rootIds.includes(n.id));
 const [made] = await apply([{ type: 'component.createFromNode', owner: { kind: 'page', id: homeId }, nodeId: section.id, name: 'Harbour band' }], 'Create component Harbour band');
 assert.ok(made.definitionId, 'the component is made');
 await search.fill('harbour band');
 const mine = card('Your components', 'Harbour band');
 await mine.waitFor();
-assert.equal(await mine.locator('.cmp-reach').textContent(), '1 placement on 1 page', 'its reach line');
+assert.equal(await mine.locator('.cmp-reach').textContent(), 'On 1 page', 'its reach line');
 await mine.click();
 const done = win.locator('.mode-band-done');
 await done.waitFor();
@@ -68,6 +74,7 @@ await eventually(async () => assert.equal(await win.evaluate(() => document.acti
 
 step('a theme component the site hasn’t placed opens on its own, read-only, and Insert here puts it on the page');
 await search.fill('');
+await panel.locator('.cmp-group[data-group="theme"] .cmp-section-toggle').first().click();
 const catalogueCard = group('Theme components').locator('.cmp-card[data-source="catalog"]').first();
 const catalogueKey = await catalogueCard.getAttribute('data-key');
 const catalogueName = await catalogueCard.locator('strong').textContent();
@@ -76,7 +83,7 @@ await catalogueCard.click();
 const preview = win.getByTestId('component-preview');
 await preview.waitFor();
 assert.equal(await preview.getByRole('heading', { level: 2 }).textContent(), catalogueName, 'the preview names it');
-assert.equal(await preview.locator('.cmp-preview-kind').textContent(), 'Theme component · read-only');
+assert.equal(await preview.locator('.cmp-preview-kind').textContent(), 'Theme component preview · read-only');
 assert.equal(await preview.locator('.cmp-preview-where').textContent(), 'Not on this site yet');
 // Live: its isolated preview loads at the editor's width, and the page under it is out of reach.
 await eventually(async () => assert.match((await preview.locator('iframe').getAttribute('src')) ?? '', /\/__siteorigin\/component\//, 'its live preview loads'), 30000);
@@ -124,7 +131,8 @@ await panel.waitFor();
 assert.equal(await preview.count(), 0, 'and opening the tab again does not bring it back');
 
 step('Edit with AI on the card opens the component in Component Studio, the composer focused and its reach on the chip');
-await rail('Components').click();
+// The tab is shown already: its rail button would hide it.
+if ((await rail('Components').getAttribute('aria-pressed')) !== 'true') await rail('Components').click();
 await panel.waitFor();
 await search.fill('harbour band');
 await mine.waitFor();

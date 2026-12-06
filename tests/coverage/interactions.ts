@@ -154,7 +154,7 @@ export const INTERACTIONS: Interaction[] = [
     intent: 'Make a new site, choosing its theme and starter content',
     start: 'Welcome in a fresh profile, or a project already open',
     routes: ['welcome:New project', 'dialog:New project › Theme', 'dialog:New project › Starter', 'dialog:New project › Create project', 'dialog:New project › Escape', 'menu:File > New Project…', 'command:newproject', 'item:Toolbar:New project…'],
-    outcome: 'The project is written to the folder the chooser gave and opens in the editor; a Blank site’s Home starts empty with a note only the editor shows; over an open project the focused field is saved first, and Escape makes nothing and leaves the project as it was',
+    outcome: 'The project is written to the folder the chooser gave and opens in the editor; a Blank site’s Home starts empty with a note only the editor shows; while its preview starts, the starter’s page stands in on the canvas and gives way to the live page without a blank frame (#3832); over an open project the focused field is saved first, and Escape makes nothing and leaves the project as it was',
     scenario: 'welcome · none',
     proof: [
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'Welcome: a dialog opens from its button, keeps the focus, and Escape closes it with nothing made' },
@@ -166,7 +166,8 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/starter-content.mjs', kind: 'e2e', step: 'Blank: Home starts empty, and only the editor says how to begin' },
       { test: 'tests/e2e/actions.mjs', kind: 'driver', step: 'name, starter and folder chosen through its controls' },
       { test: 'tests/e2e/lifecycle.mjs', kind: 'e2e', step: 'File > New Project opens over the project, saving the focused field, and Escape leaves the project as it was' },
-      { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'New Project asks over it and keeps it open (#80)' }
+      { test: 'tests/e2e/menu.mjs', kind: 'e2e', step: 'New Project asks over it and keeps it open (#80)' },
+      { test: 'tests/e2e/starter-page.mjs', kind: 'e2e' }
     ],
     gaps: [{ missing: 'New project… from the command menu and from the toolbar’s project menu is never chosen by a test', owner: 'projects' }]
   },
@@ -1565,6 +1566,31 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/component-clipboard.test.ts', kind: 'unit' },
       { test: 'tests/unit/components-view.test.ts', kind: 'unit' }
     ]
+  },
+  {
+    id: 'components.manage-from-tab',
+    area: 'components',
+    intent: 'Manage a component from its card’s menu in the Components tab: rename, duplicate, save, delete, make an editable copy, review theme updates, or find and manage a personal library one',
+    start: 'A project with a component of its own, the theme’s components with an update available, and a personal library component, in the Components tab',
+    routes: [
+      'item:Components:Rename…',
+      'item:Components:Duplicate…',
+      'item:Components:Save to personal library',
+      'item:Components:Delete component…',
+      'item:Components:Delete component',
+      'item:Components:Make an editable copy…',
+      'item:Components:Review theme updates…',
+      'item:Components:Find in Insert',
+      'item:Components:Remove from personal library'
+    ],
+    outcome:
+      'The author’s own offers Rename, Duplicate, Save to personal library and, set apart, Delete (reviewing where it is used first); a theme component offers an editable copy, saying nothing placed moves to it, and Review theme updates opens Project health at Updates; a personal library card offers Find in Insert, Rename and Remove, which leaves projects their copies; a live session’s guest has no menu',
+    scenario: 'Business starter · none; unit fixtures',
+    proof: [
+      { test: 'tests/unit/components-panel-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/components-view.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script manages a component from its card’s menu in the Components tab', owner: 'components' }]
   },
   {
     id: 'components.theme-code-copy',

@@ -17,17 +17,22 @@
  * drawn on the host's computer), the theme's from this computer's own copy of its pack, where each is used, and a way
  * to each placement on the host's pages; nothing that makes or changes a definition (definitionActionsOffered).
  */
-import { useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import { ClipboardCopy, Component, CornerDownRight, Ellipsis, Eye, FileCode2, FileText, LayoutTemplate, Library, ListFilter, PanelBottom, PanelTop, Search, Sparkles, SquareDashed, X } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { ArrowDown, ArrowUpCircle, BookmarkPlus, ChevronRight, ClipboardCopy, Component, Copy, CornerDownRight, Ellipsis, Eye, FileCode2, FileText, LayoutTemplate, Library, PanelBottom, PanelTop, Pencil, Plus, RefreshCw, Search, Sparkles, SquareDashed, Trash2, X } from 'lucide-react';
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { findTheme } from '@catalogue/index';
 import { definitionPack } from '@engine/install';
+import { placesOf } from '@engine/tree';
+import { dependentsOf } from '@engine/definitions';
 import { versionIndex } from '@shared/component-lineage';
-import { api, getState, setState, toast, useStore } from '../store';
+import { api, commitOps, getState, setState, toast, undoAction, useStore } from '../store';
 import { copiedHere, copyComponent } from '../lib/clipboard';
 import { useMenu, type MenuItem } from '../components/ui';
 import { componentLibrary, type InstalledEntry, type LibraryEntry } from '../lib/component-library';
-import { badgeOf, cardCopy, componentsFilters, componentsKinds, componentsView, definitionActionsOffered, editedNote, reachLine, themeNote, type CardCopy, type ComponentsFilter, type ComponentsGroup } from '../lib/components-view';
+import { badgeOf, cardCopy, componentsFilters, componentsKinds, componentsView, definitionActionsOffered, editedNote, reachLine, themeNote, type CardCopy, type ComponentsFilter, type ComponentsGroup, type ComponentsSection } from '../lib/components-view';
+import { canDuplicate } from '../lib/duplicate-component';
+import { removeFromLibrary, saveToLibrary } from '../lib/saved-components';
+import { openInsertSearchFor } from '../lib/insert-focus';
 import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
 import { askAiAboutComponent, openComponentStudio } from '../lib/actions';
 import { editWithAiOffered, shellRole } from '../lib/remote-session';
@@ -91,37 +96,50 @@ const placeIcon = (p: OverviewPlace) =>
 
 /**
  * Where the selected card's component is used (#3472), as Component Studio's overview lists it: each place a way to
- * its first placement there, the Components tab left open beside it. A guest goes only to the host's pages and the
- * shared parts they show; any other place (a collection's layout, another component's design, the code that places
- * it) stays listed, says why it is out of reach, and goes nowhere.
+ * its placements there, the first then each in turn, the Components tab left open beside it. A guest goes only to the
+ * host's pages and the shared parts they show; any other place (a collection's layout, another component's design)
+ * stays listed, says why it is out of reach, and goes nowhere. Code that needs it is named: in Developer mode a way to
+ * that component's studio, outside it that component, shown in this list. Placed nowhere, the card's own reach line
+ * says so and nothing is listed.
  */
-function CardPlaces({ entry, st, guest }: { entry: InstalledEntry; st: ProjectState; guest: boolean }) {
+function CardPlaces({ entry, st, guest, dev, reveal }: { entry: InstalledEntry; st: ProjectState; guest: boolean; dev: boolean; reveal: (key: string) => void }) {
   const { def } = entry;
   const places = useMemo(() => overviewPlaces(st, def, guest), [st, def, guest]);
   const coded = useMemo(() => codeParents(st, def), [st, def]);
+  // A place with several placements shows the next of them at each press, from its first.
+  const [turn, setTurn] = useState<Record<string, number>>({});
   const studioRefused = 'Component Studio is the host’s in a live session.';
+  if (!places.length && !coded.length) return null;
   return (
     <div className="cmp-places" role="group" aria-label={`Where ${entry.name} is used`} data-cmp-places={entry.key}>
-      {places.length || coded.length ? (
-        <ul className="cmp-place-list">
-          {places.map((p) => (
-            <li key={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`}>
-              <Tooltip side="right" label={p.label} clipped state={p.unavailable ?? placeAction(p)}>
-                <button
-                  type="button"
-                  className="cmp-place"
-                  data-place={`${p.owner.kind}:${p.owner.id}:${p.nodeId}`}
-                  aria-disabled={p.unavailable ? true : undefined}
-                  onClick={() => (p.unavailable ? toast(p.unavailable, 'info') : void showOverviewPlace(def.id, p, 'components'))}
-                >
+      <ul className="cmp-place-list">
+        {places.map((p) => {
+          const key = `${p.owner.kind}:${p.owner.id}:${p.nodeId}`;
+          const at = (turn[key] ?? 0) % p.nodeIds.length;
+          const many = p.nodeIds.length > 1;
+          const action = many ? `Show placement ${at + 1} of ${p.nodeIds.length}` : placeAction(p);
+          // Once stepping, the row says which placement it last showed: "About · 2 of 3".
+          const shownAt = turn[key] ? ((turn[key] - 1) % p.nodeIds.length) + 1 : 0;
+          const text = many && shownAt ? `${p.label.replace(/ · \d+ placements$/, '')} · ${shownAt} of ${p.nodeIds.length}` : p.label;
+          const show = () => {
+            if (p.unavailable) return toast(p.unavailable, 'info');
+            if (showOverviewPlace(def.id, { owner: p.owner, nodeId: p.nodeIds[at] }, 'components')) setTurn((t) => ({ ...t, [key]: at + 1 }));
+          };
+          return (
+            <li key={key}>
+              <Tooltip side="right" label={text} clipped state={p.unavailable ?? action}>
+                <button type="button" className="cmp-place" data-place={key} aria-disabled={p.unavailable ? true : undefined} onClick={show}>
                   {placeIcon(p)}
-                  <span>{p.label}</span>
+                  <span>{text}</span>
                 </button>
               </Tooltip>
             </li>
-          ))}
-          {/* Code that places it has no node of its own for it: the way there is that component's studio, the host's alone. */}
-          {coded.map((d) => (
+          );
+        })}
+        {/* Code that places it has no node of its own for it: in Developer mode the way there is that component's
+            studio, the host's alone; outside it, that component is chosen in this list, its code unmentioned. */}
+        {coded.map((d) =>
+          dev ? (
             <li key={`code:${d.id}`}>
               <Tooltip side="right" label={`In the code of ${d.name}`} clipped state={guest ? studioRefused : `Open ${d.name} in Component Studio`}>
                 <button type="button" className="cmp-place" data-place={`code:${d.id}`} aria-disabled={guest ? true : undefined} onClick={() => (guest ? toast(studioRefused, 'info') : void openComponentStudio(d.id))}>
@@ -130,11 +148,18 @@ function CardPlaces({ entry, st, guest }: { entry: InstalledEntry; st: ProjectSt
                 </button>
               </Tooltip>
             </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="cmp-note">Not placed anywhere yet.</p>
-      )}
+          ) : (
+            <li key={`code:${d.id}`}>
+              <Tooltip side="right" label={`Used by ${d.name}`} clipped state={`Show ${d.name} in this list`}>
+                <button type="button" className="cmp-place" data-place={`code:${d.id}`} onClick={() => reveal(`def:${d.id}`)}>
+                  <Component aria-hidden="true" />
+                  <span>Used by {d.name}</span>
+                </button>
+              </Tooltip>
+            </li>
+          )
+        )}
+      </ul>
     </div>
   );
 }
@@ -152,7 +177,13 @@ export function ComponentsPanel() {
   const searchRef = useRef<HTMLInputElement>(null);
   const showId = useId();
   const keysId = useId();
-  const [themeInUse, setThemeInUse] = useState(false);
+  const catKeysId = useId();
+  // The catalogue's categories the author has opened (#3469): closed at first, so the theme reads as its shape.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  // The category row the arrow keys last stopped on, the list's one tab stop until a card is chosen.
+  const [stopAt, setStopAt] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const showRef = useRef<HTMLSelectElement>(null);
   // The card chosen, in the project it was chosen in: another project, or the component gone, chooses nothing.
   const picked = useStore((s) => s.componentsPicked);
   const st = snap?.state;
@@ -165,10 +196,7 @@ export function ComponentsPanel() {
   // Code leaves the filters with Developer mode, and a kind with its last component: its filter then narrows nothing,
   // and All is the one shown chosen.
   const shownFilter = filters.some((f) => f.id === filter) || kinds.some((k) => k.id === filter) ? filter : 'all';
-  // The theme group's own In use toggle is moot while Show already narrows by use: it goes, and narrows nothing.
-  const themeToggle = shownFilter !== 'used' && shownFilter !== 'unused';
-  const themeNarrowed = themeToggle && themeInUse;
-  const groups = useMemo(() => (st ? componentsView(library, st, { query: q, filter: shownFilter, themeInUse: themeNarrowed, developerMode: dev }) : []), [library, st, q, shownFilter, themeNarrowed, dev]);
+  const groups = useMemo(() => (st ? componentsView(library, st, { query: q, filter: shownFilter, developerMode: dev }) : []), [library, st, q, shownFilter, dev]);
   // The author's own versions of each component that has any: what a theme component's card says, and its Copy offers.
   const versions = useMemo(() => (st ? versionIndex(st.components) : new Map()), [st]);
   // The component the app's clipboard holds for a Paste here, said at the tab's foot while it does (#3473).
@@ -183,39 +211,98 @@ export function ComponentsPanel() {
   const menu = useMenu();
   const copyKeys = shortcutLabel('⌘C', api.platform);
   const menuKeys = shortcutLabel('⇧F10', api.platform);
+  const selected = snap && picked && picked.opening === snap.workspaceKey ? (pickedEntry(library, picked.key)?.key ?? null) : null;
+  // Searched or filtered: every category of the theme's catalogue shows what it matched.
+  const narrowed = !!q.trim() || shownFilter !== 'all';
+  // A card chosen inside a catalogue category, however it was chosen (a click on a search result, the arrows, another
+  // panel), keeps its category open once the search goes; only when the choice changes, so a category the author closes
+  // stays closed. A card chosen also takes back the tab stop from a category row.
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (selected === handled.current) return;
+    handled.current = selected;
+    if (!selected) return;
+    setStopAt(null);
+    const sec = groups.find((g) => g.sections)?.sections?.find((x) => x.id !== 'site' && x.rows.some((r) => r.entry.key === selected))?.id;
+    if (sec) setOpened((now) => (now.has(sec) ? now : new Set(now).add(sec)));
+  }, [selected, groups]);
+  // Where the author was browsing, kept as they scroll the whole list. A search or filter starts at its first result;
+  // when it ends, the list returns there, or to the card chosen during it.
+  const browseTop = useRef(0);
+  const wasNarrowed = useRef(narrowed);
+  const chosenBefore = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (wasNarrowed.current === narrowed || !body) return;
+    wasNarrowed.current = narrowed;
+    if (narrowed) {
+      chosenBefore.current = selected;
+      body.scrollTop = 0;
+      return;
+    }
+    const chosen = selected && selected !== chosenBefore.current ? body.querySelector<HTMLElement>(`.cmp-card[data-key="${CSS.escape(selected)}"]`) : null;
+    if (chosen) chosen.scrollIntoView({ block: 'center' });
+    else body.scrollTop = browseTop.current;
+  }, [narrowed, selected]);
+  // Each new search or filter starts at its first result.
+  useLayoutEffect(() => {
+    if (narrowed && bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [q, filter]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!snap || !st) return null;
-  const selected = picked && picked.opening === snap.workspaceKey ? (pickedEntry(library, picked.key)?.key ?? null) : null;
-  // The cards shown, in order: the one selected among them is the list's one tab stop, else the first.
-  const shownKeys = groups.flatMap((g) => g.rows.map((r) => r.entry.key));
-  const tabStop = selected && shownKeys.includes(selected) ? selected : shownKeys[0];
+  const isOpen = (sec: ComponentsSection) => sec.id === 'site' || narrowed || opened.has(sec.id);
+  // The cards shown, in order, and the catalogue's category rows between them.
+  const shownKeys = groups.flatMap((g) => (g.sections ? g.sections.filter(isOpen).flatMap((sec) => sec.rows) : g.rows).map((r) => r.entry.key));
+  const categoryIds = narrowed ? [] : (groups.find((g) => g.sections)?.sections ?? []).filter((sec) => sec.id !== 'site').map((sec) => sec.id);
+  // The list's one tab stop: a category row the arrows stopped on; else the chosen card, the first card, or the first category.
+  const toggleStop = stopAt && categoryIds.includes(stopAt) ? stopAt : !shownKeys.length ? (categoryIds[0] ?? null) : null;
+  const tabStop = toggleStop ? undefined : selected && shownKeys.includes(selected) ? selected : shownKeys[0];
   // Choose a card without opening it (the arrow keys, Copy, the card's menu): what it opened stays open.
-  const select = (entry: LibraryEntry) => setState({ componentsPicked: { opening: snap.workspaceKey, key: entry.key } });
-  // Searched or filtered: the theme group's own In use toggle narrows that group alone.
-  const searched = !!q.trim() || shownFilter !== 'all';
-  const narrowed = searched || themeNarrowed;
-  // Clearing keeps the keyboard in the search, where the next words go, as the control that cleared it goes.
-  const clear = () => {
-    setQ('');
-    setFilter('all');
-    setThemeInUse(false);
-    searchRef.current?.focus();
+  const select = (entry: LibraryEntry) => {
+    setStopAt(null);
+    setState({ componentsPicked: { opening: snap.workspaceKey, key: entry.key } });
   };
+  // Show another component the tab lists and put focus on it: a search or filter that hides it ends first.
+  const reveal = (key: string) => {
+    if (!shownKeys.includes(key) && !groups.some((g) => g.rows.some((r) => r.entry.key === key))) (setQ(''), setFilter('all'));
+    setStopAt(null);
+    setState({ componentsPicked: { opening: snap.workspaceKey, key } });
+    requestAnimationFrame(() => requestAnimationFrame(() => bodyRef.current?.querySelector<HTMLElement>(`.cmp-card[data-key="${CSS.escape(key)}"]`)?.focus()));
+  };
+  const toggleSection = (id: string, open?: boolean) =>
+    setOpened((now) => {
+      const next = new Set(now);
+      if (open ?? !next.has(id)) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  // Ending a search or filter from a button that then goes: the keyboard goes to the search, or to Show.
   const clearQuery = () => {
     setQ('');
     searchRef.current?.focus();
   };
-  // What Clear resets, said on it: the search, or the search and the filters too.
-  const clearLabel = shownFilter !== 'all' || themeNarrowed ? (q.trim() ? 'Clear search and filters' : 'Clear filters') : 'Clear search';
+  const showAll = () => {
+    setFilter('all');
+    showRef.current?.focus();
+  };
   const ownGroup = groups.find((g) => g.id === 'own');
   const noOwn = ownGroup?.total === 0;
   const nothingFound = narrowed && groups.every((g) => !g.rows.length);
   const readOnly = !!snap.readOnly;
   // A live session's guest browses the host's components and changes none of them.
   const guest = !definitionActionsOffered(snap);
+  const theme = findTheme(st.site.themeId);
+  const updateCount = updates?.available.length ?? 0;
+  const matched = groups.reduce((n, g) => n + g.rows.length, 0);
+  const filterLabel = (f: ComponentsFilter) => [...filters, ...kinds].find((x) => x.id === f)?.label ?? '';
+  // What a search or filter found, said by the one status line the tab keeps mounted, so a screen reader hears each;
+  // it names what was searched for, so a new search with the same count is heard as new.
+  const found = !narrowed ? '' : `${!matched ? 'No components' : `${matched} ${matched === 1 ? 'component' : 'components'}`}${q.trim() ? ` ${matched === 1 ? 'matches' : 'match'} “${q.trim()}”` : ' shown'}${shownFilter !== 'all' ? ` in ${filterLabel(shownFilter)}` : ''}.`;
 
-  // Create component, with Build with AI as its main action: the author names and describes it, and the chat sends the
-  // request as one for a new component (componentRequestContext), as Build with AI always does.
-  const askAi = () => setState({ modal: { kind: 'new-component', build: true } });
+  // Creating one (#3469): New component opens Create component, where the author starts blank or describes it for the
+  // AI to build. Build with AI opens the same dialog with that as its main action (the chat sends the request as one
+  // for a new component, componentRequestContext), and from a search that found nothing it starts with what was searched for.
+  const newComponent = () => setState({ modal: { kind: 'new-component' } });
+  const buildWithAi = (name?: string) => setState({ modal: { kind: 'new-component', build: true, ...(name ? { name } : {}) } });
 
   const ownEmpty = guest ? (
     <div className="cmp-empty" data-empty="own">
@@ -223,13 +310,15 @@ export function ComponentsPanel() {
     </div>
   ) : (
     <div className="cmp-empty" data-empty="own">
-      <p>You haven’t made any components of your own yet.</p>
-      <div className="cmp-empty-actions">
-        <button className="btn btn-sm" disabled={readOnly} onClick={() => setState({ modal: { kind: 'new-component' } })}>
-          New component
+      <p>{aiOn ? 'Make a design you can reuse on any page. Start blank, or describe it and the AI builds it.' : 'Make a design you can reuse on any page.'}</p>
+      <div className="cmp-empty-actions cmp-empty-pair">
+        <button className="btn btn-sm" disabled={readOnly} onClick={newComponent}>
+          <Plus aria-hidden="true" />
+          {aiOn ? 'Start blank' : 'New component'}
         </button>
         {aiOn && (
-          <button className="btn btn-sm" disabled={readOnly} onClick={askAi}>
+          <button className="btn btn-sm" disabled={readOnly} onClick={() => buildWithAi()}>
+            <Sparkles aria-hidden="true" />
             Build with AI
           </button>
         )}
@@ -276,7 +365,63 @@ export function ComponentsPanel() {
     const def = askOn && !guest && entry.source !== 'catalog' && entry.source !== 'saved' && entry.def.owner === 'project' && (entry.kind === 'managed' || dev) ? entry.def : null;
     return def ? [{ label: 'Edit with AI', icon: <Sparkles />, disabled: readOnly, description: readOnly ? 'Not while the project is read-only' : undefined, onSelect: () => askAiAboutComponent(def.id) }] : [];
   };
-  const cardMenu = (entry: LibraryEntry): MenuItem[] => [{ heading: entry.name }, ...openItem(entry), ...askItem(entry), ...copyItems(cardCopy(entry, versions))];
+  // Deleting one of the author's own: at once when nothing uses it, with one Undo; else the review of what uses it (#663),
+  // as Insert's menu does. Checked again when chosen: something may have placed it since the menu opened.
+  const deleteComponent = async (def: ComponentDefinition) => {
+    const now = getState().snapshot;
+    if (!now) return;
+    if (placesOf(now.state, def.id).length || dependentsOf(now.state, def.id).length) return void setState({ modal: { kind: 'removal-review', opening: now.workspaceKey, definitionId: def.id } });
+    const r = await commitOps([{ type: 'component.remove', definitionId: def.id }], `Delete component ${def.name}`);
+    if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
+    toast(`Deleted ${def.name}`, 'info', undoAction(r));
+  };
+  const duplicate = (def: ComponentDefinition) => setState({ modal: { kind: 'duplicate-component', definitionId: def.id, workspaceKey: getState().snapshot?.workspaceKey } });
+  // A card's menu manages it where it is: opening it and Edit with AI, then what it can become (renamed, duplicated, an
+  // editable copy of a theme's), Copy, and for the author's own and the personal library, removing it, set apart.
+  const cardMenu = (entry: LibraryEntry): MenuItem[] => {
+    const head: MenuItem = { heading: entry.name };
+    const copy = copyItems(cardCopy(entry, versions));
+    if (entry.source === 'own') {
+      const def = entry.def;
+      const used = entry.usage.status !== 'unused';
+      return [
+        head,
+        ...openItem(entry),
+        ...askItem(entry),
+        { label: 'Rename…', icon: <Pencil />, disabled: readOnly, onSelect: () => setState({ modal: { kind: 'rename-component', definitionId: def.id } }) },
+        ...(canDuplicate(def, dev) ? [{ label: 'Duplicate…', icon: <Copy />, disabled: readOnly, onSelect: () => duplicate(def) }] : []),
+        ...copy,
+        { label: 'Save to personal library', icon: <BookmarkPlus />, hint: 'For every project', onSelect: () => void saveToLibrary(def) },
+        { separator: true },
+        { id: 'delete', label: used ? 'Delete component…' : 'Delete component', icon: <Trash2 />, danger: true, disabled: readOnly, hint: used ? 'In use' : undefined, onSelect: () => void deleteComponent(def) }
+      ];
+    }
+    if (entry.source === 'theme' || entry.source === 'catalog' || entry.source === 'shell') {
+      const def = entry.def;
+      const update = 'update' in entry && entry.update?.status === 'available';
+      return [
+        head,
+        ...openItem(entry),
+        ...askItem(entry),
+        // A copy of a code component is code to edit, so outside Developer mode it isn't offered.
+        ...(entry.source !== 'shell' && canDuplicate(def, dev) ? [{ label: 'Make an editable copy…', icon: <Copy />, disabled: readOnly, hint: entry.source === 'theme' && entry.reach.placements > 0 ? 'Nothing placed moves to it' : undefined, onSelect: () => duplicate(def) }] : []),
+        ...(update ? [{ label: 'Review theme updates…', icon: <RefreshCw />, onSelect: () => setState({ modal: { kind: 'health', section: 'updates' } }) }] : []),
+        ...copy
+      ];
+    }
+    // A saved one: Insert places it (the tab only lists it, and Insert lists a code one only in Developer mode), and the
+    // library is managed here too.
+    if (entry.source !== 'saved') return [head, ...copy];
+    const one = entry.saved;
+    return [
+      head,
+      ...(entry.kind !== 'code' || dev ? [{ label: 'Find in Insert', icon: <Search />, onSelect: () => openInsertSearchFor(entry.name) }] : []),
+      { label: 'Rename…', icon: <Pencil />, hint: 'In your library', onSelect: () => setState({ modal: { kind: 'rename-saved', id: one.id, digest: one.digest, name: one.name } }) },
+      ...copy,
+      { separator: true },
+      { label: 'Remove from personal library', icon: <Trash2 />, danger: true, hint: 'Projects keep their copies', onSelect: () => void removeFromLibrary(one) }
+    ];
+  };
   const entryOf = (el: Element | null) => {
     const key = el?.closest<HTMLElement>('.cmp-card')?.dataset.key;
     return key ? library.find((e) => e.key === key) : undefined;
@@ -285,7 +430,26 @@ export function ComponentsPanel() {
   // selected one, ⌘C copies it (never the page's selection), and the context menu key or Shift+F10 opens its menu. A
   // live session's guest has no Copy and no menu (#3472): ⌘C on a card copies nothing, the page's selection neither.
   const onListKey = (e: KeyboardEvent<HTMLElement>) => {
-    const cardEl = (e.target as HTMLElement).closest<HTMLElement>('.cmp-card');
+    const target = e.target as HTMLElement;
+    // A category's row in the arrows' sequence: Right opens it (or, open, goes to its first card), Left closes it.
+    const toggle = target.closest<HTMLElement>('.cmp-section-toggle');
+    if (toggle && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+      const id = toggle.dataset.section;
+      if (id && e.key === 'ArrowRight' && toggle.getAttribute('aria-expanded') === 'true') {
+        const first = toggle.closest('.cmp-section')?.querySelector<HTMLElement>('.cmp-card') ?? null;
+        const to = entryOf(first);
+        e.preventDefault();
+        if (first && to) (select(to), first.focus());
+        return;
+      }
+      if (id && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        e.preventDefault();
+        return void toggleSection(id, e.key === 'ArrowRight');
+      }
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) move(e, toggle);
+      return;
+    }
+    const cardEl = target.closest<HTMLElement>('.cmp-card');
     const entry = entryOf(cardEl);
     if (!cardEl || !entry) return;
     const mod = e.metaKey || e.ctrlKey;
@@ -307,15 +471,27 @@ export function ComponentsPanel() {
       select(entry);
       return openCard(entry);
     }
+    if (e.key === 'ArrowLeft') {
+      // Left from a card in an open category goes to that category's row, from where Left closes it.
+      const head = cardEl.closest('.cmp-section')?.querySelector<HTMLElement>('.cmp-section-toggle');
+      if (head) (e.preventDefault(), head.focus());
+      return;
+    }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-    const cards = [...e.currentTarget.querySelectorAll<HTMLElement>('.cmp-card')];
-    const i = cards.indexOf(cardEl);
-    const n = e.key === 'Home' ? 0 : e.key === 'End' ? cards.length - 1 : e.key === 'ArrowDown' ? Math.min(cards.length - 1, i + 1) : Math.max(0, i - 1);
+    move(e, cardEl);
+  };
+  // The arrows, Home and End through the cards shown and the catalogue's category rows between them: a card reached is
+  // chosen (not opened), a category row only focused.
+  const move = (e: KeyboardEvent<HTMLElement>, from: HTMLElement) => {
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('.cmp-card, .cmp-section-toggle')];
+    const i = items.indexOf(from);
+    const n = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1);
     e.preventDefault();
-    const next = cards[n];
-    const to = entryOf(next);
-    if (!next || !to || n === i) return;
-    select(to);
+    const next = items[n];
+    if (!next || n === i) return;
+    const to = next.classList.contains('cmp-card') ? entryOf(next) : undefined;
+    if (to) select(to);
+    else if (next.dataset.section) setStopAt(next.dataset.section);
     next.focus();
   };
   const onCardMenu = (e: MouseEvent<HTMLElement>, entry: LibraryEntry) => {
@@ -325,10 +501,12 @@ export function ComponentsPanel() {
   };
 
   const card = (entry: LibraryEntry, depth: 0 | 1) => {
-    const badge = badgeOf(entry);
-    const reach = reachLine(entry);
+    const badge = badgeOf(entry, dev);
+    // One placed nowhere but needed by another component's code names what needs it, rather than calling it code.
+    const needers = 'usage' in entry && entry.usage.status === 'needed' ? dependentsOf(st, entry.def.id) : [];
+    const reach = needers.length ? `Used by ${needers[0].name}${needers.length > 1 ? ` +${needers.length - 1}` : ''}` : reachLine(entry);
     const edited = editedNote(entry, versions);
-    const theme = themeNote(entry, st);
+    const from = themeNote(entry, st);
     const on = entry.key === selected;
     // Edit with AI: a design of the project's own, the AI can change and Component Studio can show (code only in
     // Developer mode, as its source is edited there). The theme's own designs stay read-only, and a live session's guest
@@ -356,8 +534,9 @@ export function ComponentsPanel() {
               tabIndex={entry.key === tabStop ? 0 : -1}
               data-key={entry.key}
               data-source={entry.source}
-              aria-label={[entry.name, theme && `from ${theme}`, shownNow, badge?.label, reach, edited].filter(Boolean).join(', ')}
+              aria-label={[entry.name, from && `from ${from}`, shownNow, badge?.label, reach, edited].filter(Boolean).join(', ')}
               aria-describedby={guest ? undefined : keysId}
+              onFocus={() => setStopAt(null)}
               onClick={() => openCard(entry)}
             >
               <span className="insert-lib-pic">
@@ -368,9 +547,9 @@ export function ComponentsPanel() {
                   while they show. */}
               <span className="cmp-txt">
                 <strong className="cmp-name">{entry.name}</strong>
-                {theme && (
+                {from && (
                   <small className="cmp-theme" data-theme-source>
-                    {theme}
+                    {from}
                   </small>
                 )}
                 {edited && (
@@ -451,39 +630,121 @@ export function ComponentsPanel() {
             </span>
           )}
         </div>
-        {on && 'usage' in entry && <CardPlaces entry={entry} st={st} guest={guest} />}
+        {on && 'usage' in entry && <CardPlaces entry={entry} st={st} guest={guest} dev={dev} reveal={reveal} />}
       </li>
     );
   };
 
-  const group = (g: ComponentsGroup): ReactNode => {
-    // A group the site has nothing in is left out, except Your components, which offers to make one.
-    if (g.id === 'own' && noOwn) return searched ? null : section(g, ownEmpty);
-    if (!g.total) return null;
-    if (g.id === 'theme') {
-      const toggle = themeToggle && (
-        <Tooltip side="right" state={themeInUse ? 'Showing only the theme components this site uses' : 'Show only the theme components this site uses'}>
-          <button type="button" className="btn btn-sm btn-ghost cmp-in-use" aria-pressed={themeInUse} onClick={() => setThemeInUse(!themeInUse)}>
-            <ListFilter aria-hidden="true" />
-            In use
-          </button>
-        </Tooltip>
-      );
-      // Kept even when nothing in it matches, so its toggle never goes from under the keyboard. Its own note says so,
-      // unless the whole tab already does.
-      const none = nothingFound ? null : !searched ? 'None of the theme’s components are in use on this site.' : themeNarrowed ? 'None of the theme’s components in use match.' : 'None of the theme’s components match.';
-      return section(g, g.rows.length ? list(g) : none && <p className="cmp-note">{none}</p>, toggle);
-    }
-    return g.rows.length ? section(g, list(g)) : null;
-  };
-  const list = (g: ComponentsGroup) => (
-    <ul className="cmp-list" aria-label={g.label}>
-      {g.rows.map((r) => card(r.entry, r.depth))}
+  const list = (label: string, rows: ComponentsGroup['rows']) => (
+    <ul className="cmp-list" aria-label={label}>
+      {rows.map((r) => card(r.entry, r.depth))}
     </ul>
   );
+  const count = (n: ReactNode) => (
+    <span className="cmp-count" data-count>
+      <span className="sr-only">, </span>
+      {n}
+    </span>
+  );
+  // The theme group: what the site has from the theme, then the rest of its catalogue a category at a time, each closed
+  // until opened. While a search or filter narrows the list, each category shows its matches under a plain heading.
+  const themeBody = (g: ComponentsGroup) => {
+    const sections = g.sections ?? [];
+    const site = sections.find((sec) => sec.id === 'site');
+    const categories = sections.filter((sec) => sec.id !== 'site');
+    const more = categories.reduce((n, sec) => n + sec.rows.length, 0);
+    const label = (sec: ComponentsSection) => `${g.label}: ${sec.label}`;
+    // While narrowed, the categories are the sections' own headings, so there is no level between; a lone "On this
+    // site" heading under the group's says nothing more and is left out.
+    const lone = narrowed && !categories.length;
+    return (
+      <>
+        {site && (
+          <div className="cmp-section" data-section="site">
+            {!lone && (
+              <h5 className="cmp-section-head">
+                {site.label}
+                {count(site.rows.length)}
+              </h5>
+            )}
+            {list(label(site), site.rows)}
+          </div>
+        )}
+        {categories.length > 0 && !narrowed && (
+          <h5 className="cmp-section-head cmp-more-head" data-cmp-more>
+            {theme ? `More from ${theme.name}` : 'More from the theme'}
+            {count(more)}
+          </h5>
+        )}
+        {categories.map((sec) => {
+          const shown = isOpen(sec);
+          const id = `cmp-sec-${sec.id.replace(/[^a-z0-9-]/gi, '-')}`;
+          return (
+            <div key={sec.id} className="cmp-section" data-section={sec.id} data-open={shown || undefined}>
+              {narrowed ? (
+                <h5 className="cmp-section-head">
+                  {sec.label}
+                  {count(sec.rows.length)}
+                </h5>
+              ) : (
+                <button type="button" className="cmp-section-toggle" data-section={sec.id} aria-describedby={catKeysId} tabIndex={sec.id === toggleStop ? 0 : -1} onFocus={() => setStopAt(sec.id)} aria-expanded={shown} aria-controls={shown ? id : undefined} onClick={() => toggleSection(sec.id)}>
+                  <ChevronRight aria-hidden="true" />
+                  <span>{sec.label}</span>
+                  {count(sec.rows.length)}
+                </button>
+              )}
+              {shown && <div id={id}>{list(label(sec), sec.rows)}</div>}
+            </div>
+          );
+        })}
+      </>
+    );
+  };
+  // Which theme's catalogue the theme group offers, and the way to the themes this computer has: in the group's pinned
+  // heading, so it stays named while the catalogue scrolls under it. The name takes the author to that catalogue.
+  const jumpToCatalogue = () => {
+    const body = bodyRef.current;
+    body?.querySelector<HTMLElement>('[data-cmp-more]')?.scrollIntoView({ block: 'start' });
+    const first = body?.querySelector<HTMLElement>('.cmp-section-toggle');
+    if (first?.dataset.section) (setStopAt(first.dataset.section), first.focus({ preventScroll: true }));
+  };
+  const catalogueShown = !narrowed && groups.some((g) => g.sections?.some((sec) => sec.id !== 'site'));
+  const themeName = theme?.name ?? 'your site’s theme';
+  const sourceName = (
+    <>
+      From <strong>{themeName}</strong>
+    </>
+  );
+  const themeSource = (
+    <div className="cmp-source" data-theme-name={theme?.id}>
+      {catalogueShown ? (
+        <Tooltip side="right" label={`Go to the rest of ${themeName}`}>
+          <button type="button" className="cmp-source-name cmp-source-jump" aria-description={`Go to the rest of ${themeName}`} onClick={jumpToCatalogue}>
+            {sourceName}
+            <ArrowDown aria-hidden="true" />
+          </button>
+        </Tooltip>
+      ) : (
+        <span className="cmp-source-name">{sourceName}</span>
+      )}
+      {!guest && (
+        <button type="button" className="btn btn-sm btn-ghost cmp-source-act" onClick={() => setState({ modal: { kind: 'settings', tab: 'themes' } })}>
+          Manage themes
+        </button>
+      )}
+    </div>
+  );
+
+  const group = (g: ComponentsGroup): ReactNode => {
+    // A group the site has nothing in is left out, except Your components, which offers to make one.
+    if (g.id === 'own' && noOwn) return narrowed ? null : section(g, ownEmpty);
+    if (!g.rows.length) return null;
+    if (g.id === 'theme') return section(g, themeBody(g), themeSource);
+    return section(g, list(g.label, g.rows));
+  };
   // A group's heading stays at the top of the list while its cards scroll under it, with how many it shows: all of
-  // them, or how many of how many while the search or a filter narrows it.
-  const section = (g: ComponentsGroup, body: ReactNode, action?: ReactNode) => {
+  // them, or how many of how many while the search or a filter narrows it. The theme's also names the theme.
+  const section = (g: ComponentsGroup, body: ReactNode, sub?: ReactNode) => {
     const shown = g.id === 'own' && noOwn ? null : g.rows.length === g.total ? `${g.total}` : `${g.rows.length} of ${g.total}`;
     return (
       <section key={g.id} className="cmp-group" data-group={g.id} aria-labelledby={`cmp-group-${g.id}`}>
@@ -491,20 +752,30 @@ export function ComponentsPanel() {
           <div className="cmp-group-bar">
             <h4 id={`cmp-group-${g.id}`}>
               <span className="cmp-group-label">{g.label}</span>
-              {shown && (
-                <span className="cmp-count" data-count>
-                  <span className="sr-only">, </span>
-                  {shown}
-                </span>
-              )}
+              {shown && count(shown)}
             </h4>
-            {action}
           </div>
+          {sub}
         </div>
         {body}
       </section>
     );
   };
+  // What the empty list says, by what narrowed it: the words searched for, the filter, or both.
+  const filterWords = (f: ComponentsFilter) => (f === 'used' ? 'in use' : f === 'unused' ? 'unused' : f === 'ai' ? 'made with AI' : '');
+  const kindName = filterLabel(shownFilter).toLowerCase();
+  const noneFound = !q.trim()
+    ? shownFilter === 'code'
+      ? 'This site has no code components.'
+      : shownFilter.startsWith('kind:')
+        ? `No ${kindName} components here.`
+        : `No components are ${filterWords(shownFilter)} on this site.`
+    : shownFilter === 'all'
+      ? `No components match “${q.trim()}”.`
+      : `No ${shownFilter === 'used' ? 'components in use' : shownFilter === 'unused' ? 'unused components' : shownFilter === 'ai' ? 'components made with AI' : `${kindName} components`} match “${q.trim()}”.`;
+  // Build with AI where the author has said what they want: the words searched for, or the AI filter they chose.
+  const offerAi = aiOn && !guest && (!!q.trim() || shownFilter === 'ai');
+  const aiName = q.trim().length > 24 ? `${q.trim().slice(0, 23)}…` : q.trim();
 
   const pasteKeys = shortcutLabel('⌘V', api.platform);
   // Which of two components of one name it holds, as Copy's choice said it: the author's edited copy, or the theme's.
@@ -513,6 +784,21 @@ export function ComponentsPanel() {
     <div className="components-panel">
       <div className="panel-head">
         <h3>Components</h3>
+        {/* Two ways to make one, side by side: described for the AI to build, or started blank. Both open Create component. */}
+        {!guest && aiOn && (
+          <Tooltip label="Build a component with AI" state={readOnly ? 'Not while the project is read-only' : 'Describe it, and the AI builds it'}>
+            <button type="button" className="icon-btn sm cmp-new" aria-label="Build a component with AI" data-cmp-build disabled={readOnly} onClick={() => buildWithAi()}>
+              <Sparkles aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
+        {!guest && (
+          <Tooltip label="New component" state={readOnly ? 'Not while the project is read-only' : aiOn ? 'Start one blank, or build it with AI' : undefined}>
+            <button type="button" className="icon-btn sm cmp-new" aria-label="New component" data-cmp-new disabled={readOnly} onClick={newComponent}>
+              <Plus aria-hidden="true" />
+            </button>
+          </Tooltip>
+        )}
       </div>
       {/* Search and Show stay put above the list (as in Assets), with a divider the cards scroll under. */}
       <div className="cmp-tools">
@@ -531,7 +817,7 @@ export function ComponentsPanel() {
             full ink and semibold, All quieter, as an unset field does. */}
         <div className="cmp-show">
           <label htmlFor={showId}>Show</label>
-          <select id={showId} className={`select sm${shownFilter === 'all' ? '' : ' active'}`} value={shownFilter} onChange={(e) => setFilter(e.target.value as ComponentsFilter)}>
+          <select ref={showRef} id={showId} className={`select sm${shownFilter === 'all' ? '' : ' active'}`} value={shownFilter} onChange={(e) => setFilter(e.target.value as ComponentsFilter)}>
             {filters.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.id === 'all' ? 'All components' : f.label}
@@ -548,20 +834,42 @@ export function ComponentsPanel() {
             )}
           </select>
         </div>
+        {/* The theme's updates, wherever the list is scrolled or whatever narrows it: the way to review them. */}
+        {!guest && updateCount > 0 && (
+          <button type="button" className="cmp-updates" data-cmp-updates aria-label={`${updateCount === 1 ? '1 theme update' : `${updateCount} theme updates`}: review`} onClick={() => setState({ modal: { kind: 'health', section: 'updates' } })}>
+            <ArrowUpCircle aria-hidden="true" />
+            <span>{updateCount === 1 ? '1 theme update' : `${updateCount} theme updates`}</span>
+            <span className="cmp-updates-go">Review</span>
+          </button>
+        )}
       </div>
-      <div className="panel-body cmp-body" onKeyDown={onListKey}>
+      <p className="sr-only" role="status">
+        {found}
+      </p>
+      <div ref={bodyRef} className="panel-body cmp-body" onKeyDown={onListKey} onScroll={(e) => !narrowed && (browseTop.current = e.currentTarget.scrollTop)}>
         {nothingFound && (
-          <div className="cmp-empty" data-empty="search" role="status">
-            <p>No components match{q.trim() ? ` “${q.trim()}”` : ''}.</p>
+          <div className="cmp-empty" data-empty="search">
+            <p>{noneFound}</p>
             <div className="cmp-empty-actions">
-              <button className="btn btn-sm" onClick={clear}>
-                {clearLabel}
-              </button>
+              {q.trim() && (
+                <button className="btn btn-sm" onClick={clearQuery}>
+                  Clear search
+                </button>
+              )}
+              {shownFilter !== 'all' && (
+                <button className="btn btn-sm" onClick={showAll}>
+                  {q.trim() ? 'Clear filter' : 'Show all'}
+                </button>
+              )}
+              {offerAi && (
+                <button className="btn btn-sm" disabled={readOnly} onClick={() => buildWithAi(q.trim() || undefined)}>
+                  <Sparkles aria-hidden="true" />
+                  {aiName ? `Build “${aiName}” with AI` : 'Build with AI'}
+                </button>
+              )}
             </div>
           </div>
         )}
-        {/* Drawn whether or not anything matched: a group with nothing to show draws nothing, but the theme's, whose
-            toggle stays where it was (keeping focus). */}
         {groups.map(group)}
       </div>
       {/* The list's keys, said once at its foot while the keyboard is in the list (and to a screen reader on every card):
@@ -583,6 +891,19 @@ export function ComponentsPanel() {
           </span>
         </p>
       )}
+      {/* On a catalogue category's row, its own keys instead. */}
+      <p className="cmp-keys cmp-keys-cat" id={catKeysId}>
+        <span>
+          <kbd className="kbd">↑</kbd>
+          <kbd className="kbd">↓</kbd> move
+        </span>
+        <span>
+          <kbd className="kbd">→</kbd> open
+        </span>
+        <span>
+          <kbd className="kbd">←</kbd> close
+        </span>
+      </p>
       {/* What the app's clipboard holds for a Paste (#3473), said in full at the tab's foot while it does. */}
       {copied && (
         <p className="cmp-copied" role="status" data-copied>

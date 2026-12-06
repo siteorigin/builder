@@ -573,11 +573,11 @@ function SampleActions({ kind, state, readOnly, onKept }: { kind: SampleContactK
 
 type Tone = 'danger' | 'warn' | 'quiet';
 
-function HealthGroup({ title, count, tone, anchor, note, children }: { title: string; count?: number; tone?: Tone; anchor?: string; note?: ReactNode; children: ReactNode }) {
+function HealthGroup({ title, count, tone, anchor, note, focusOnOpen, children }: { title: string; count?: number; tone?: Tone; anchor?: string; note?: ReactNode; /** Its heading takes focus when the dialog opens at it. */ focusOnOpen?: boolean; children: ReactNode }) {
   const id = useId();
   return (
     <section className={`health-group${tone ? ` ${tone}` : ''}`} aria-labelledby={id} data-group={anchor}>
-      <h3 id={id} tabIndex={-1}>
+      <h3 id={id} tabIndex={-1} data-autofocus={focusOnOpen || undefined}>
         {title}{' '}
         {count !== undefined && <span className="health-count">{count}</span>}
       </h3>
@@ -1281,6 +1281,8 @@ export function HealthModal() {
   const atSeo = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'seo');
   // Or at its sample content (from the export dialog's line about it).
   const atSamples = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'samples');
+  // Or at the theme's updates (from the Components tab).
+  const atUpdates = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'updates' && !!s.snapshot?.themeUpdates?.available.length);
   // The last keep of sample content, offered back in the footer until undone, in the project it was made in.
   const sampleKeep = useStore((s) => (s.sampleKeep && s.sampleKeep.workspaceKey === s.snapshot?.workspaceKey ? s.sampleKeep : null));
   // The project's findings with the starter's sample contact details not kept on purpose, as the status bar counts them.
@@ -1779,7 +1781,7 @@ export function HealthModal() {
       }
     >
       <div className="health-body" ref={bodyRef}>
-        <div ref={summaryRef} className={`health-summary ${tone}`} tabIndex={-1} data-autofocus={(!atSeo && !atSamples) || undefined}>
+        <div ref={summaryRef} className={`health-summary ${tone}`} tabIndex={-1} data-autofocus={(!atSeo && !atSamples && !atUpdates) || undefined}>
           <span className="health-badge" aria-hidden="true">
             {tone === 'danger' ? <CircleAlert /> : tone === 'warn' ? <TriangleAlert /> : tone === 'busy' ? <Spinner decorative /> : <CircleCheck />}
           </span>
@@ -1937,7 +1939,7 @@ export function HealthModal() {
         {samples.length > 0 && <SampleContent samples={samples} state={st} readOnly={readOnly} focusOnOpen={atSamples} resume={samplesResume} />}
         {snap.performance !== undefined && <PerformanceReadiness status={snap.performance} />}
         {updates.length > 0 && (
-          <HealthGroup title="Updates" count={updates.length} tone="quiet" anchor="updates">
+          <HealthGroup title="Updates" count={updates.length} tone="quiet" anchor="updates" focusOnOpen={atUpdates}>
             <HealthRow
               tone="quiet"
               icon={<RefreshCw />}

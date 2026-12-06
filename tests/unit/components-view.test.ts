@@ -8,7 +8,7 @@ import type { OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { SavedComponent } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { getTheme } from '@catalogue/index';
+import { findTheme, getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { componentLibrary, type LibraryEntry } from '../../src/renderer/src/lib/component-library';
 import { badgeOf, cardCopy, componentsFilters, componentsView, editedNote, inUse, reachLine, searchText, type ComponentsQuery } from '../../src/renderer/src/lib/components-view';
@@ -55,7 +55,7 @@ function site() {
 const saved = (over: Partial<SavedComponent> & Pick<SavedComponent, 'id' | 'name'>): SavedComponent => ({ digest: 'a'.repeat(24), role: 'section', kind: 'managed', code: false, savedAt: '2026-11-01T00:00:00.000Z', ...over });
 const SAVED = [saved({ id: 'sc_zebra0001', name: 'Zebra band', from: 'Old site', category: 'commerce', tags: ['pricing'] }), saved({ id: 'sc_alpha0001', name: 'Alpha card' })];
 
-const Q = (over: Partial<ComponentsQuery> = {}): ComponentsQuery => ({ query: '', filter: 'all', themeInUse: false, developerMode: false, ...over });
+const Q = (over: Partial<ComponentsQuery> = {}): ComponentsQuery => ({ query: '', filter: 'all', developerMode: false, ...over });
 const rowsOf = (groups: ReturnType<typeof componentsView>, id: string) => groups.find((g) => g.id === id)!.rows;
 const namesOf = (groups: ReturnType<typeof componentsView>, id: string) => rowsOf(groups, id).map((r) => r.entry.name);
 const entry = (lib: readonly LibraryEntry[], name: string) => lib.find((e) => e.name === name)!;
@@ -75,27 +75,42 @@ describe('the Components tab’s groups (#3469)', () => {
       ['Spare', 0]
     ]);
     expect(rowsOf(groups, 'shell').length).toBeGreaterThan(0);
-    // The installed theme components and the rest of the catalogue read as one list, by name.
+    // The installed theme components and the rest of the catalogue, each part by name.
     const theme = rowsOf(groups, 'theme').map((r) => r.entry);
     expect(theme.some((e) => e.source === 'theme') && theme.some((e) => e.source === 'catalog')).toBe(true);
-    expect(theme.map((e) => e.name)).toEqual([...theme.map((e) => e.name)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })));
+    for (const sec of groups.find((g) => g.id === 'theme')!.sections!) {
+      const names = sec.rows.map((r) => r.entry.name);
+      expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })));
+    }
     // The personal library in the order it was listed.
     expect(namesOf(groups, 'saved')).toEqual(['Zebra band', 'Alpha card']);
     for (const g of groups) expect(g.total).toBe(g.rows.length);
   });
 
-  it('narrows the theme group to the components this site uses with its own In use toggle', () => {
+  it('splits the theme group into what the site has, then the rest of the catalogue a category at a time in Insert’s order', () => {
     const { s, callout, idle } = site();
-    const groups = componentsView(componentLibrary(s), s, Q({ themeInUse: true }));
-    const theme = rowsOf(groups, 'theme').map((r) => r.entry);
-    expect(theme.map((e) => e.name)).toContain(callout.name);
-    // Installed but placed nowhere, it is not in use.
-    expect(namesOf(componentsView(componentLibrary(s), s, Q()), 'theme')).toContain(idle.name);
-    expect(theme.map((e) => e.name)).not.toContain(idle.name);
-    expect(theme.every(inUse)).toBe(true);
-    expect(theme.some((e) => e.source === 'catalog')).toBe(false);
-    // The other groups are left as they were.
-    expect(namesOf(groups, 'own')).toContain('Spare');
+    const groups = componentsView(componentLibrary(s), s, Q());
+    const theme = groups.find((g) => g.id === 'theme')!;
+    const [here, ...categories] = theme.sections!;
+    expect(here).toMatchObject({ id: 'site', label: 'On this site' });
+    expect(here.rows.every((r) => r.entry.source === 'theme' && inUse(r.entry))).toBe(true);
+    expect(here.rows.map((r) => r.entry.name)).toContain(callout.name);
+    // Installed but placed nowhere, it is not on the site: it is listed with its category.
+    expect(here.rows.map((r) => r.entry.name)).not.toContain(idle.name);
+    expect(categories.length).toBeGreaterThan(1);
+    expect(categories.every((c) => c.id.startsWith('category:') && c.rows.length > 0 && c.rows.every((r) => !inUse(r.entry)))).toBe(true);
+    expect(categories.some((c) => c.rows.some((r) => r.entry.name === idle.name))).toBe(true);
+    const order = ['hero', 'content', 'media', 'social-proof', 'conversion', 'commerce', 'layout'];
+    const ranks = categories.map((c) => order.indexOf(c.id.slice('category:'.length))).map((i) => (i < 0 ? order.length : i));
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    // The group's rows are its parts' rows, in the same order; the other groups have no parts.
+    expect(theme.rows).toEqual(theme.sections!.flatMap((sec) => sec.rows));
+    expect(groups.filter((g) => g.id !== 'theme').every((g) => g.sections === undefined)).toBe(true);
+    // In use leaves only what the site has and places.
+    const used = componentsView(componentLibrary(s), s, Q({ filter: 'used' })).find((g) => g.id === 'theme')!;
+    expect(used.sections!.map((sec) => sec.id)).toEqual(['site']);
+    expect(used.rows.map((r) => r.entry.name)).not.toContain(idle.name);
+    expect(used.rows.every((r) => inUse(r.entry))).toBe(true);
   });
 });
 
@@ -119,6 +134,15 @@ describe('the Components tab’s search and filters', () => {
     expect(searchText(entry(worse, 'Hero band'))).toContain('banner');
     const shell = componentsView(lib, s, Q({ query: 'shell' }));
     expect(rowsOf(shell, 'shell').length).toBeGreaterThan(0);
+    // A theme's components are found by the theme's name, which the tab shows over their group.
+    const themeName = findTheme(s.site.themeId)!.name;
+    const byTheme = componentsView(lib, s, Q({ query: themeName }));
+    expect(rowsOf(byTheme, 'theme').length).toBe(rowsOf(componentsView(lib, s, Q()), 'theme').length);
+    expect(rowsOf(byTheme, 'own')).toEqual([]);
+    // A searched name's part comes first, ahead of what the site uses, found only by its words.
+    const offered = componentsView(lib, s, Q()).find((g) => g.id === 'theme')!.sections!.find((sec) => sec.id !== 'site')!.rows[0].entry;
+    const byName = componentsView(lib, s, Q({ query: offered.name })).find((g) => g.id === 'theme')!.sections!;
+    expect(byName[0].rows.some((r) => r.entry.name === offered.name)).toBe(true);
     // A search that finds nothing leaves every group empty.
     expect(componentsView(lib, s, Q({ query: 'zzzz-nothing' })).every((g) => !g.rows.length)).toBe(true);
   });
@@ -147,7 +171,9 @@ describe('the Components tab’s search and filters', () => {
     ]);
     // The personal library is neither used nor unused on this site: Unused leaves it out as In use does.
     expect(namesOf(unused, 'saved')).toEqual([]);
-    expect(rowsOf(unused, 'theme').some((r) => r.entry.source === 'catalog')).toBe(true);
+    // Nor is the theme's catalogue: Unused is what the site has and places nowhere, a list to clean up.
+    expect(rowsOf(unused, 'theme').length).toBeGreaterThan(0);
+    expect(rowsOf(unused, 'theme').every((r) => r.entry.source === 'theme' && !inUse(r.entry))).toBe(true);
     const ai = componentsView(lib, s, Q({ filter: 'ai' }));
     expect(ai.flatMap((g) => g.rows.map((r) => r.entry.name))).toEqual(['Hero band']);
     // Code is every code component, the theme's among them.
@@ -166,6 +192,9 @@ describe('a Components card', () => {
     const badge = (name: string) => badgeOf(entry(lib, name))?.label ?? null;
     expect(badge('Hero band')).toBe('Made with AI');
     expect(badge('Badge')).toBe('Code');
+    // That a component is code is Developer mode's to say.
+    expect(badgeOf(entry(lib, 'Badge'), false)).toBeNull();
+    expect(badgeOf(entry(lib, 'Hero band'), false)?.label).toBe('Made with AI');
     expect(badge('My band')).toBe(`Copy of the theme’s ${callout.name}`);
     // One placed nowhere says so on its reach line, not in a badge.
     expect(badge('Spare')).toBeNull();
@@ -205,7 +234,10 @@ describe('a Components card', () => {
     // Under the Saved across projects heading: where from.
     expect(reachLine(entry(lib, 'Zebra band'))).toBe('From Old site');
     expect(reachLine(entry(lib, 'Alpha card'))).toBe('In your library');
-    expect(reachLine(lib.find((e) => e.source === 'catalog')!)).toBe('Not on this site yet');
+    // One the site doesn't have yet says what it is, by its description's opening, under More from the theme.
+    const offered = lib.find((e) => e.source === 'catalog' && e.description.trim())!;
+    expect(reachLine(offered)).toBe(offered.description.trim().split(/[:.;]/)[0].trim());
+    expect(reachLine({ ...offered, description: '' } as LibraryEntry)).toBe('Not on this site yet');
     // A component only code needs says so.
     const needed = structuredClone(s);
     needed.components[Object.keys(needed.components).find((id) => needed.components[id].name === 'Badge')!].dependencies = [Object.keys(needed.components).find((id) => needed.components[id].name === 'Spare')!];

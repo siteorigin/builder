@@ -1,5 +1,6 @@
 // Design capture harness for the Components tab in the left rail (#3469, #3481): the site's components in their four
-// groups, a card chosen with where it is used, its actions and menu, Copy and the copied state, search and the filters,
+// groups, the theme's catalogue by category (one opened, and its name's jump there), a card chosen with where it is used,
+// its actions and menu, Copy and the copied state, search (by the theme's name too) and the filters,
 // a theme component opened read-only over the canvas, one of the author's own in Component Studio beside the list, and
 // the narrowest rail. Drives the real built app and writes one PNG per state and theme. Opt-in only, never part of
 // `npm run test:e2e`:
@@ -280,7 +281,17 @@ await shot('rest', '.cmp-group[data-group="own"] .cmp-card');
 await scrollTo('.cmp-group[data-group="theme"]');
 await shot('theme-list', '.cmp-group[data-group="theme"] .cmp-card', ['light']);
 await scrollPanel('end');
-await shot('end', '.cmp-group:last-child .cmp-card', ['light']);
+await shot('end', '.cmp-group:last-child .cmp-section-toggle', ['light']);
+// The theme's name in its pinned heading goes to the rest of its catalogue; a category opened lists its components.
+await scrollPanel(0);
+await panel.locator('.cmp-source-jump').click();
+await pause(300);
+await shot('catalogue', '[data-cmp-more]', THEMES);
+await panel.locator('.cmp-section-toggle').first().click();
+await pause(400);
+await shot('category-open', '.cmp-section[data-open] .cmp-card[data-source="catalog"]', THEMES);
+await panel.locator('.cmp-section-toggle').first().click();
+await pause(200);
 await scrollPanel(0);
 
 // ---- Choosing a card by keyboard: Tab into the list, Down to the next; its places show under it ----
@@ -289,9 +300,14 @@ await win.keyboard.press('Tab');
 await pause(100);
 // Past the filters to the list's one tab stop (however many buttons the filters are).
 for (let i = 0; i < 12; i++) {
-  if (await win.evaluate(() => !!document.activeElement?.closest('.cmp-card'))) break;
+  if (await win.evaluate(() => !!document.activeElement?.closest('.cmp-card, .cmp-section-toggle'))) break;
   await win.keyboard.press('Tab');
   await pause(60);
+}
+// The list's stop stays on a category row the keyboard (or a click) last left it on: Home goes to the first card.
+if (await win.evaluate(() => !!document.activeElement?.closest('.cmp-section-toggle'))) {
+  await win.keyboard.press('Home');
+  await pause(200);
 }
 await shot('focus', '.cmp-card:focus-visible', ['light'], { keepPointer: false });
 await win.keyboard.press('ArrowDown');
@@ -337,25 +353,27 @@ await shot('copied', '.cmp-copied', THEMES);
 await search('card');
 await shot('search', '.cmp-card', ['light']);
 await search('gazebo');
-await shot('search-none', '.cmp-empty[data-empty="search"]', ['light']);
+await shot('search-none', '.cmp-empty[data-empty="search"]', ['light', 'dark']);
+await search('');
+// The theme's components, found by its name: each category's matches under a plain heading.
+await search((await snap()).state.site.themeId === 'foundation' ? 'Foundation' : 'theme');
+await shot('search-theme', '.cmp-group[data-group="theme"] h5.cmp-section-head', ['light']);
 await search('');
 
-// ---- Filters: Unused, then the theme group's own In use toggle ----
+// ---- Filters: Unused (what the site has and places nowhere) ----
 await panel.locator('.cmp-show select').selectOption('unused');
 await pause(300);
 await scrollPanel(0);
 await shot('filter-unused', '.cmp-show select.active', ['light']);
 await panel.locator('.cmp-show select').selectOption('all');
 await pause(200);
-await panel.locator('.cmp-in-use').click();
-await pause(300);
-await scrollTo('.cmp-group[data-group="theme"]');
-await shot('theme-in-use', '.cmp-in-use[aria-pressed="true"]', ['light']);
-await panel.locator('.cmp-in-use').click();
-await pause(200);
 await scrollPanel(0);
 
 // ---- A theme component the site hasn't placed, opened read-only over the canvas ----
+// A category opened (one a card chosen in it already opened stays so), for one of the catalogue's cards.
+const firstCategory = panel.locator('.cmp-section-toggle').first();
+if ((await firstCategory.getAttribute('aria-expanded')) !== 'true') await firstCategory.click();
+await pause(300);
 const catalogue = panel.locator('.cmp-card[data-source="catalog"]').first();
 await catalogue.scrollIntoViewIfNeeded();
 await catalogue.click();
