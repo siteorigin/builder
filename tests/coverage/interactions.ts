@@ -3091,6 +3091,9 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'a folder of Markdown posts joins them' },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'a hostile export is refused with a reason, and the editor keeps answering' },
       { test: 'tests/e2e/posts-import.mjs', kind: 'e2e', step: 'the static website has the imported blog, its old addresses and its sitemap' },
+      // Started from Welcome (#3698): a new project for the export opens on its review.
+      { test: 'tests/e2e/wordpress-start.mjs', kind: 'e2e', step: 'the new project opens on the export’s review, and Cancel leaves it as it was made' },
+      { test: 'tests/e2e/wordpress-start.mjs', kind: 'e2e', step: 'a second project from the same export imports its posts and pages' },
       { test: 'tests/unit/posts-import.test.ts', kind: 'unit' },
       { test: 'tests/unit/posts-import-readers.test.ts', kind: 'unit' },
       { test: 'tests/unit/pages-options-browser.test.ts', kind: 'unit' },
