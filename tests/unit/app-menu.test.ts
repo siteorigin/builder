@@ -169,7 +169,8 @@ describe('the application menu (#810)', () => {
   });
 
   it('offers View > Open in Browser for the live preview, enabled with a mode available and dispatching its action (#3775)', () => {
-    for (const p of ['darwin', 'win32', 'linux'] as const) {
+    const byId = (items: MenuItemConstructorOptions[], id: string) => items.find((i) => i.id === id)!;
+    for (const p of PLATFORMS) {
       const a = actions();
       const on = menu(p, 'View', false, a, { view: { sidebar: false, rightPanel: false, ai: false, mode: 'preview' } })!;
       expect(byId(on, 'view-open-in-browser'), p).toMatchObject({ label: 'Open in Browser', enabled: true });

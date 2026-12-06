@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { previewBrowserUrl } from '../../src/renderer/src/lib/open-in-browser';
+import { previewBrowserUrl } from '../../src/shared/preview-url';
 
 describe('previewBrowserUrl (#3775)', () => {
   it('joins the preview server with the page shown, query and fragment kept', () => {
