@@ -1,0 +1,77 @@
+/**
+ * The app's own pack writer (#3895): a pack and index the bundled Git reads and a stock Git verifies, holding only
+ * objects that are their names' content.
+ */
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import git from 'isomorphic-git';
+import * as nodeFs from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { objectId, packIndexOids, writePack, type PackObject } from '../../src/main/git/pack';
+import { detectSystemGit } from '../../src/main/git/system-git';
+
+const found = await detectSystemGit();
+const GIT = found.status === 'present' ? found.path : null;
+
+let gitdir: string;
+beforeEach(async () => {
+  gitdir = mkdtempSync(join(tmpdir(), 'so-git-pack-'));
+  await git.init({ fs: nodeFs, gitdir, bare: true });
+  mkdirSync(join(gitdir, 'objects', 'pack'), { recursive: true });
+});
+afterEach(() => rmSync(gitdir, { recursive: true, force: true }));
+
+const packDir = () => join(gitdir, 'objects', 'pack');
+const obj = (type: PackObject['type'], content: Uint8Array): PackObject => ({ oid: objectId(type, content), type, content });
+const bytes = (n: number, seed: number) => Buffer.from(Array.from({ length: n }, (_, i) => (i * seed + (i >> 7)) % 256));
+
+describe('writing a pack', () => {
+  it('writes a pack and index that the bundled Git reads and a stock Git verifies', async () => {
+    const small = obj('blob', Buffer.from('hello\n'));
+    // Sizes that need one, two and three bytes of header.
+    const mid = obj('blob', bytes(300, 7));
+    const big = obj('blob', bytes(70_000, 13));
+    const empty = obj('blob', new Uint8Array());
+    const tree = obj('tree', Buffer.concat([Buffer.from('100644 a.txt\0'), Buffer.from(small.oid, 'hex')]));
+    const commit = obj('commit', Buffer.from(`tree ${tree.oid}\nauthor A <a@x> 1 +0000\ncommitter A <a@x> 1 +0000\n\nm\n`));
+    const all = [small, mid, big, empty, tree, commit];
+    const written = await writePack(packDir(), all.length, all);
+    expect(written?.oids.sort()).toEqual(all.map((o) => o.oid).sort());
+    expect(readdirSync(packDir()).sort()).toEqual([`${written!.name}.idx`, `${written!.name}.pack`]);
+    expect(packIndexOids(readFileSync(join(packDir(), `${written!.name}.idx`)))?.sort()).toEqual(all.map((o) => o.oid).sort());
+    for (const o of all) {
+      const read = await git.readObject({ fs: nodeFs, gitdir, oid: o.oid, format: 'content' });
+      expect(read.type).toBe(o.type);
+      expect(Buffer.from(read.object as Uint8Array).equals(Buffer.from(o.content))).toBe(true);
+    }
+    if (GIT) {
+      const r = spawnSync(GIT, ['verify-pack', '-v', join(packDir(), `${written!.name}.idx`)], { encoding: 'utf8' });
+      expect(r.status, r.stderr).toBe(0);
+      const fsck = spawnSync(GIT, ['--git-dir', gitdir, 'fsck', '--strict', '--full', '--no-dangling'], { encoding: 'utf8' });
+      expect(fsck.status, fsck.stderr).toBe(0);
+    }
+  });
+
+  it('leaves out an object that is not its name’s content, and counts the pack by what it holds', async () => {
+    const good = obj('blob', Buffer.from('good'));
+    const liar = { ...obj('blob', Buffer.from('claimed')), content: Buffer.from('actual') };
+    const written = await writePack(packDir(), 2, [liar, good]);
+    expect(written?.oids).toEqual([good.oid]);
+    const pack = readFileSync(join(packDir(), `${written!.name}.pack`));
+    expect(pack.readUInt32BE(8)).toBe(1);
+    await expect(git.readObject({ fs: nodeFs, gitdir, oid: good.oid })).resolves.toMatchObject({ type: 'blob' });
+    if (GIT) expect(spawnSync(GIT, ['verify-pack', join(packDir(), `${written!.name}.idx`)], { encoding: 'utf8' }).status).toBe(0);
+  });
+
+  it('writes nothing when no object is its name’s content', async () => {
+    const liar = { ...obj('blob', Buffer.from('claimed')), content: Buffer.from('actual') };
+    await expect(writePack(packDir(), 1, [liar])).resolves.toBeNull();
+    expect(readdirSync(packDir())).toEqual([]);
+  });
+
+  it('reads no index it does not know', () => {
+    expect(packIndexOids(Buffer.from('not an index'))).toBeNull();
+  });
+});
