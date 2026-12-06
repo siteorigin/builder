@@ -27,6 +27,14 @@ const syncCli = () => ({
   }
 });
 
+/** The stamp itself beside the main process, for packaging to name the sample photos it makes by (scripts/build-samples.ts). */
+const buildStamp = () => ({
+  name: 'siteorigin-build-stamp',
+  generateBundle(this: { emitFile(f: { type: 'asset'; fileName: string; source: string }): string }) {
+    this.emitFile({ type: 'asset', fileName: 'build-stamp.json', source: JSON.stringify(stamp) });
+  }
+});
+
 const alias = {
   '@shared': resolve('src/shared'),
   '@engine': resolve('src/engine'),
@@ -40,7 +48,7 @@ export default defineConfig({
   main: {
     resolve: { alias },
     define: { __BUILD_COMMIT__: JSON.stringify(stamp.commit), __BUILD_DATE__: JSON.stringify(stamp.builtAt) },
-    plugins: [notices('main'), syncCli(), oneByteScriptsPlugin('main')],
+    plugins: [notices('main'), syncCli(), buildStamp(), oneByteScriptsPlugin('main')],
     build: {
       externalizeDeps: { exclude: ['zod'] },
       rollupOptions: {

@@ -2051,6 +2051,13 @@ export interface CollectionCsvResult {
   message?: string;
 }
 
+/** A post (an entry of the import's collection) or page an import made or updated, to open from its result (#3779). */
+export interface PostImportDestination {
+  kind: 'post' | 'page';
+  id: string;
+  title: string;
+}
+
 /** Posts imported (see commitPostImport), with the history entry that undoes them. */
 export interface PostImportResult {
   ok: boolean;
@@ -2067,6 +2074,12 @@ export interface PostImportResult {
   revision?: number;
   /** The first imported post's entry, to open it. */
   firstEntryId?: string;
+  /** The pages the import made or updated, Home or a starter page it filled included (#3779). */
+  pages?: PostImportDestination[];
+  /** The posts and pages that show without a picture: missing at the review, or one that could not be added (#3779). */
+  pictureIssues?: PostImportDestination[];
+  /** How many old addresses the import kept working as redirects in Site settings (#3779). */
+  redirects?: number;
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
   /** Whether it joined the footer's links (#1882); absent when none was asked for. */
