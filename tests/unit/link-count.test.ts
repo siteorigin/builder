@@ -17,7 +17,7 @@ import { countable, countsLinks, linkCount, linkEventProblem, sameCount, withCou
 import { linkTitle } from '@shared/link-rel';
 import { linkFromTarget, linkTokens, parseRichText, richTextToMarkdown } from '@shared/richtext';
 import { blocksFromDom } from '@shared/richtext-tree';
-import { EVENT_SERVICES, eventServices } from '@shared/integrations';
+import { EVENT_SERVICES, eventServices, INTEGRATIONS } from '@shared/integrations';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { normalizeLink, normalizeRichText } from '@engine/values';
@@ -422,7 +422,8 @@ describe('a counted link on the published site', () => {
     const cloudflare = run(none, { type: 'site.update', integrations: { cloudflare: { token: '0123456789abcdef0123456789abcdef' } } } as EditOperation);
     expect(recordsEvents(cloudflare.site)).toBe(false);
     expect(publishedHead(cloudflare)).not.toContain('so-link-events');
-    expect(EVENT_SERVICES).toEqual(['Fathom Analytics', 'Plausible Analytics', 'Umami', 'Google Analytics']);
+    // Every other service records events.
+    expect(EVENT_SERVICES).toEqual(['Fathom Analytics', 'Plausible Analytics', 'Simple Analytics', 'Pirsch', 'Umami', 'Rybbit', 'Microsoft Clarity', 'Google Analytics', 'PostHog', 'Matomo']);
     const fathom = run(none, { type: 'site.update', integrations: { fathom: { siteId: 'ABCDEFGH' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } } as EditOperation);
     expect(eventServices(fathom.site)).toEqual(['Fathom Analytics', 'Google Analytics']);
     expect(recordsEvents(fathom.site)).toBe(true);
@@ -443,5 +444,44 @@ describe('a counted link on the published site', () => {
     // The published layout carries it; the editor's preview has none of it.
     expect(generateProject(fathom).get(LAYOUT)).toContain('so-link-events');
     expect(generateProject(fathom, { instrument: true }).get(LAYOUT)).not.toContain('so-link-events');
+  });
+
+  it('is recorded through each service’s own call, and calls none that has not loaded', () => {
+    const settings = { measurementId: 'G-AB12CD34EF' };
+    const calls: Record<string, unknown[]> = {};
+    const record = (id: string) => (...args: unknown[]) => void (calls[id] = args);
+    // Each service's script as it is once loaded, reporting what it is asked to record.
+    const loaded = (): Record<string, unknown> => ({
+      fathom: { trackEvent: record('fathom') },
+      plausible: record('plausible'),
+      sa_event: record('simpleAnalytics'),
+      pirsch: record('pirsch'),
+      umami: { track: record('umami') },
+      rybbit: { event: record('rybbit') },
+      clarity: record('clarity'),
+      gtag: record('googleAnalytics'),
+      posthog: { capture: record('posthog') },
+      _paq: { push: record('matomo') }
+    });
+    const url = 'https://away.test/book';
+    // As the page runs it, with the service's globals on the window.
+    const send = (source: string, window: Record<string, unknown>) => new Function('window', 'googleEventName', `with (window) return ${source};`)(window, (name: string) => name.replace(/ /g, '_'))('Book a call', url);
+    for (const i of INTEGRATIONS.filter((i) => i.event)) {
+      send(i.event!(settings), loaded());
+      // Nothing loaded: nothing fails (the services with a queue queue it).
+      expect(() => send(i.event!(settings), {})).not.toThrow();
+    }
+    expect(calls).toEqual({
+      fathom: ['Book a call'],
+      plausible: ['Book a call', { props: { url } }],
+      simpleAnalytics: ['Book a call', { url }],
+      pirsch: ['Book a call', { meta: { url } }],
+      umami: ['Book a call', { url }],
+      rybbit: ['Book a call', { url }],
+      clarity: ['event', 'Book a call'],
+      googleAnalytics: ['event', 'Book_a_call', { send_to: 'G-AB12CD34EF', link_url: url }],
+      posthog: ['Book a call', { url }],
+      matomo: [['trackEvent', 'Links', 'Book a call', url]]
+    });
   });
 });
