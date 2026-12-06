@@ -60,6 +60,8 @@ const longAlt = sentence(328);
 
 step('the page description shows its limit on focus, before anything is typed');
 await openPage('About', '/about/');
+// Search & sharing starts collapsed (#3764).
+await inspector().locator('button.section-head', { hasText: 'Search & sharing' }).first().click();
 await description().waitFor();
 assert.equal(await countOf(description()).isVisible(), false, 'the quiet count stays hidden until the field is focused');
 await description().focus();

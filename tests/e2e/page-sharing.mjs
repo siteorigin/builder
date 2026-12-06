@@ -31,6 +31,9 @@ const inspectPage = async (title) => {
   await eventually(async () => assert.match(await win.locator('.toolbar .toolbar-page').innerText(), new RegExp(title), `${title} is open`));
   await showRightPanel(win, 'inspect');
   await inspectorSection().waitFor();
+  // Search & sharing starts collapsed (#3764); the toggle keeps it open once opened.
+  const head = inspectorSection().locator('button.section-head').first();
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
 };
 /** The page opened in the SEO view from its Inspector section (#708), on its link preview. */
 const openPage = async (title) => {
