@@ -11520,6 +11520,7 @@ describe('a Turnstile secret key the assistant sets as the site key (#3683)', ()
     const reply = resultOf(env.adapter.requests[1]);
     expect(reply).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/This is too long for a site key\. If it is the secret key, take it out: it belongs only in the form service’s settings\./) } });
     expect(reply.error.message).not.toMatch(/shorten|longer than/i);
+    expect(JSON.stringify(reply)).not.toContain(SECRET.slice(10));
     expect(session.revision).toBe(revision);
     expect((session.state.pages[owner().id].nodes[form] as InstanceNode).props.turnstileSiteKey ?? '').toBe('');
   });

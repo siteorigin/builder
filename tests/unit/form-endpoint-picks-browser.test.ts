@@ -252,9 +252,9 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     expect(await note.innerText()).toBe('Not saved: This is too long for a site key. If it is the secret key, take it out: it belongs only in the form service’s settings.');
     expect(await field.inputValue()).toBe(secret);
     expect(await field.getAttribute('aria-invalid')).toBe('true');
-    // Nothing that holds the secret went to the project.
+    // Nothing went to the project for the key: not the secret, nor any part of it.
     const calls = await page.evaluate(() => (globalThis as unknown as { calls: Array<{ path: string; args: string }> }).calls);
-    expect(calls.filter((c) => c.args.includes(secret))).toEqual([]);
+    expect(calls.filter((c) => c.args.includes('turnstileSiteKey') || c.args.includes(secret.slice(0, 20)))).toEqual([]);
   });
 
   it('says nothing to search engines about a web address a form goes to after sending, which no link leads to (#2326)', async () => {

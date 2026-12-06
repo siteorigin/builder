@@ -2767,6 +2767,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
               <PropField
                 name={prop}
                 schema={asCodeTakes(state, def, prop, schema)}
+                tooLong={prop === TURNSTILE_PROP ? (text) => siteKeyTooLong(def, prop, text) : undefined}
                 value={inst.props[prop] ?? schema.default}
                 state={state}
                 onChange={(v, edit) => void applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: inst.id, prop, value: v }], fieldLabel(state, schema.label, here), `${inst.id}:${prop}`)}

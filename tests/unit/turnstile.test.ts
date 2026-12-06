@@ -90,8 +90,11 @@ describe('a site key that is not one', () => {
       expect(() => set(secret)).not.toThrow(/shorten|longer than/i);
     }
     expect(() => set(`https://example.com/${'x'.repeat(40)}`)).toThrow(/This is not a Turnstile site key/);
-    // A key with spaces around it is too long only for its spaces: the limit says so.
-    expect(() => set(` ${'x'.repeat(32)} `)).toThrow(/longer than 32 characters/);
+    // A key too long only for the spaces around it is told to lose them, never to be cut short.
+    for (const padded of [`${'x'.repeat(32)} `, `${' '.repeat(20)}${KEY}`, ' '.repeat(33)]) {
+      expect(() => set(padded)).toThrow(/Take out the spaces around the site key/);
+      expect(() => set(padded)).not.toThrow(/shorten|longer than/i);
+    }
     expect(() => set('x'.repeat(32))).not.toThrow();
     // Placed with the secret already in it, the same.
     expect(() => run(s, { type: 'node.insert', owner, parentId: null, index: 0, componentId, props: { turnstileSiteKey: '1x0000000000000000000000000000000AA' } })).toThrow(/If it is the secret key, take it out/);

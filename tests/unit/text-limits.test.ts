@@ -269,6 +269,7 @@ describe('text kept for a field while it is too long to save', () => {
     const words = 'This is too long for a site key. If it is the secret key, take it out: it belongs only in the form service’s settings.';
     expect(limitNote(60, 32, false, words)).toEqual({ text: words, over: true });
     expect(limitNote(60, 32, true, words)).toEqual({ text: `Not saved: ${words}`, over: true });
+    expect(limitNote(33, 32, true, words)).toEqual({ text: `Not saved: ${words}`, over: true });
     expect(limitNote(20, 32, true, words)).toEqual({ text: '20 / 32', over: false });
     expect(tooLongReport('Cloudflare Turnstile site key', 60, 32, words)).toBe(`What you typed in Cloudflare Turnstile site key has not been saved. ${words}`);
     expect(tooLongReport('', 60, 32, words)).toBe(`Something you typed has not been saved. ${words}`);

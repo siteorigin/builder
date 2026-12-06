@@ -326,12 +326,13 @@ export function turnstileKeyProblem(value: unknown): string | undefined {
 /**
  * What a definition's Turnstile site key property says in place of its length limit for `value`, or undefined: text over
  * the limit there is most likely the secret key, pasted by mistake, which shortening would only half publish (#3683).
- * Text that is a key once its spaces go is left to the limit's own words.
+ * A key that is too long only for the spaces around it is told to lose those, never to be cut short.
  */
 export function siteKeyTooLong(def: ComponentDefinition | undefined, prop: string, value: unknown): string | undefined {
   if (prop !== TURNSTILE_PROP || typeof value !== 'string' || !asksTurnstile(def)) return undefined;
   const limit = (def!.properties[prop] as { maxLength?: number }).maxLength;
-  return limit !== undefined && value.length > limit ? turnstileKeyProblem(value) : undefined;
+  if (limit === undefined || value.length <= limit) return undefined;
+  return turnstileKeyProblem(value) ?? 'Take out the spaces around the site key: the key itself is all that is needed.';
 }
 
 /** Where a form service takes Turnstile's secret key, by the endpoint's host. */
