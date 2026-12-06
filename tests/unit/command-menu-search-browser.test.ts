@@ -203,6 +203,8 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     ['self-hosted', 'code', 'site-integrations'],
     ['Microsoft Clarity', 'code', 'site-integrations'],
     ['Piwik', 'code', 'site-integrations'],
+    ['GoatCounter', 'code', 'site-integrations'],
+    ['AdWords', 'code', 'site-integrations'],
     ['Google Search Console', 'visibility', 'site-verification'],
     ['msvalidate', 'visibility', 'site-verification'],
     ['Head HTML', 'code', 'site-code'],

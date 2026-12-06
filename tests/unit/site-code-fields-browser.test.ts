@@ -487,17 +487,18 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
   const listed = () => page.locator('.site-integration:visible .site-integration-name > span:first-child').allTextContents();
   const headings = () => page.locator('.site-integration-group:visible h4').allTextContents();
   const searchBox = () => page.getByRole('searchbox', { name: 'Search integrations' });
-  const ALL = ['Cloudflare Web Analytics', 'Plausible Analytics', 'Fathom Analytics', 'Umami', 'Google Analytics'];
+  const ALL = ['Cloudflare Web Analytics', 'Plausible Analytics', 'Fathom Analytics', 'Umami', 'Matomo', 'Simple Analytics', 'Pirsch', 'Rybbit', 'GoatCounter', 'Microsoft Clarity', 'PostHog', 'Google Analytics', 'Google Ads'];
+  const COOKIELESS = ALL.slice(0, 9);
 
   it('lists the added services first and groups the rest by what they are for, the most used first', async () => {
     await mount('integrations', site());
     expect(await listed()).toEqual(ALL);
-    expect(await headings()).toEqual(['Visit counts without cookies', 'Advertising and Google']);
-    // A group with no service yet is not offered as a filter.
-    expect(await page.getByRole('radio').allTextContents()).toEqual(['All', 'No cookies', 'Advertising']);
+    expect(await headings()).toEqual(['Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
+    // Each group with a service is offered as a filter.
+    expect(await page.getByRole('radio').allTextContents()).toEqual(['All', 'No cookies', 'Heatmaps and recordings', 'Advertising']);
     await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' }, umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' } } }));
-    expect(await listed()).toEqual(['Umami', 'Google Analytics', 'Cloudflare Web Analytics', 'Plausible Analytics', 'Fathom Analytics']);
-    expect(await headings()).toEqual(['Added', 'Visit counts without cookies']);
+    expect(await listed()).toEqual(['Umami', 'Google Analytics', ...COOKIELESS.filter((n) => n !== 'Umami'), 'Microsoft Clarity', 'PostHog', 'Google Ads']);
+    expect(await headings()).toEqual(['Added', 'Visit counts without cookies', 'Heatmaps and recordings', 'Advertising and Google']);
   });
 
   it('searches names and other terms, filters by category, combines the two and says when nothing matches', async () => {
@@ -507,14 +508,16 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
       expect(await listed(), query).toEqual(names);
     };
     await finds('GA', ['Google Analytics']);
-    await finds('google', ['Google Analytics']);
-    await finds('self-hosted', ['Plausible Analytics', 'Umami']);
-    await finds('open source', ['Plausible Analytics', 'Umami']);
-    await finds('EU', ['Plausible Analytics', 'Fathom Analytics']);
-    await finds('cookieless', ALL.slice(0, 4));
+    await finds('google', ['Google Analytics', 'Google Ads']);
+    await finds('adwords', ['Google Ads']);
+    await finds('self-hosted', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter']);
+    await finds('open source', ['Plausible Analytics', 'Umami', 'Matomo', 'Rybbit', 'GoatCounter', 'PostHog']);
+    await finds('EU', ['Plausible Analytics', 'Fathom Analytics', 'Simple Analytics', 'Pirsch', 'PostHog']);
+    await finds('cookieless', COOKIELESS);
+    await finds('piwik', ['Matomo']);
     await finds('', ALL);
     await page.getByRole('radio', { name: 'Advertising' }).click();
-    expect(await listed()).toEqual(['Google Analytics']);
+    expect(await listed()).toEqual(['Google Analytics', 'Google Ads']);
     expect(await headings()).toEqual(['Advertising and Google']);
     await finds('umami', []);
     expect(await page.getByText('No services match “umami” in this category.').count()).toBe(1);
@@ -522,7 +525,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await listed()).toEqual(ALL);
     expect(await searchBox().inputValue()).toBe('');
     expect(await page.getByRole('radio', { name: 'All' }).getAttribute('aria-checked')).toBe('true');
-    await finds('heatmap', []);
+    await finds('heatmap', ['Microsoft Clarity', 'PostHog']);
   });
 
   it('is reached by Tab, clears on Escape, and moves through the filters with the arrow keys', async () => {
@@ -544,7 +547,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     expect(await page.getByRole('radiogroup', { name: 'Filter integrations by category' }).count()).toBe(1);
     await page.keyboard.press('ArrowRight');
     expect(await page.getByRole('radio', { name: 'No cookies' }).getAttribute('aria-checked')).toBe('true');
-    expect(await listed()).toEqual(ALL.slice(0, 4));
+    expect(await listed()).toEqual(COOKIELESS);
   });
 
   it('keeps a service being added, and one with refused text, in view with what was typed', async () => {
@@ -568,13 +571,13 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await mount('integrations', site({ integrations: { umami: { websiteId: '94db1cb1-74f4-4a40-ad6c-962362670409' }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
     await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/SiteStyles.css'), 'utf8') });
     await page.getByRole('radio', { name: 'No cookies' }).click();
-    expect(await listed()).toEqual(['Umami', 'Cloudflare Web Analytics', 'Plausible Analytics', 'Fathom Analytics']);
+    expect(await listed()).toEqual(['Umami', ...COOKIELESS.filter((n) => n !== 'Umami')]);
     await searchBox().fill('cloud analytics');
     expect(await listed()).toEqual(['Cloudflare Web Analytics']);
     expect(await headings()).toEqual(['Visit counts without cookies']);
     await searchBox().press('Escape');
     expect(await page.getByRole('radio', { name: 'No cookies' }).getAttribute('aria-checked')).toBe('true');
-    expect(await listed()).toHaveLength(4);
+    expect(await listed()).toHaveLength(COOKIELESS.length);
     await searchBox().fill('analytics');
     await page.getByRole('radio', { name: 'Advertising' }).click();
     expect(await listed()).toEqual(['Google Analytics']);
@@ -625,7 +628,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await page.getByRole('button', { name: 'Remove Umami' }).focus();
     await page.keyboard.press('Enter');
     await update(site());
-    expect(await listed()).toEqual(['Umami', 'Google Analytics']);
+    expect(await listed()).toEqual(['Umami', 'Google Analytics', 'Google Ads']);
     await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Add Umami');
   });
 

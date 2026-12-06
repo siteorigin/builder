@@ -1164,9 +1164,10 @@ describe('finding a service', () => {
   it('matches the start of a word of its name or terms, in any case, every word typed', () => {
     expect(found('')).toHaveLength(INTEGRATIONS.length);
     expect(found('ga')).toEqual(['googleAnalytics']);
-    expect(found('Self-Host')).toEqual(['plausible', 'umami', 'rybbit', 'matomo']);
+    expect(found('Self-Host')).toEqual(['plausible', 'umami', 'rybbit', 'goatcounter', 'matomo']);
     expect(found('heatmaps')).toEqual(['clarity', 'posthog']);
     expect(found('piwik')).toEqual(['matomo']);
+    expect(found('adwords')).toEqual(['googleAds']);
     expect(found('web vitals cloud')).toEqual(['cloudflare']);
     expect(found('lytics')).toEqual([]);
     expect(found('---')).toEqual([]);
