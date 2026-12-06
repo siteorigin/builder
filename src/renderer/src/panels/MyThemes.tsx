@@ -79,7 +79,6 @@ export function MyThemes() {
   return (
     <div className="my-themes">
       <section>
-        <h3 className="settings-h">Themes</h3>
         <p className="note">A theme is a coherent set of starting points: components, page layouts, patterns and complete site kits. Use any installed theme’s patterns and layouts in any project; a site switches only between themes of one family, and Redesign moves it to any other.</p>
         <ul className="my-theme-list">
           {themes.map((t) => (
@@ -91,7 +90,7 @@ export function MyThemes() {
         </button>
       </section>
       <section>
-        <h3 className="settings-h">License keys</h3>
+        <h3 className="settings-group-title">License keys</h3>
         <p className="note">A theme bought from SiteOrigin comes with a license key, used to download its updates. Keys are kept in this computer’s app data, readable only by you.</p>
         {licenses.length > 0 && (
           <ul className="my-license-list">
