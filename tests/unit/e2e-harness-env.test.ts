@@ -18,7 +18,17 @@ describe('the e2e harness launch environment', () => {
     expect(launchEnv('/s', { SITEORIGIN_DOCUMENTS: '/elsewhere', SITEORIGIN_HOME: '/elsewhere' }, {}).SITEORIGIN_HOME).toBe(join('/s', 'home'));
   });
 
-  it('launch() hands the app that environment', async () => {
+  it('never passes on the developer’s development theme folders, only those a script names (#3781)', () => {
+    const shell = { SITEORIGIN_DEV_PACKS: '/themes/dist/packs', SITEORIGIN_ALLOW_DEV_PACKS: '1', PATH: '/bin' };
+    const env = launchEnv('/s', {}, shell);
+    expect(env).not.toHaveProperty('SITEORIGIN_DEV_PACKS');
+    expect(env).not.toHaveProperty('SITEORIGIN_ALLOW_DEV_PACKS');
+    expect(env.PATH).toBe('/bin');
+    const named = launchEnv('/s', { SITEORIGIN_DEV_PACKS: '/fixture/packs', SITEORIGIN_ALLOW_DEV_PACKS: '1' }, shell);
+    expect([named.SITEORIGIN_DEV_PACKS, named.SITEORIGIN_ALLOW_DEV_PACKS]).toEqual(['/fixture/packs', '1']);
+  });
+
+    it('launch() hands the app that environment', async () => {
     let seen: Record<string, string> | undefined;
     await launch('/scratch/run', {}, {}, async (o: { env: Record<string, string> }) => ((seen = o.env), { app: {}, win: {}, errors: [] }));
     expect(seen?.SITEORIGIN_DOCUMENTS).toBe(join('/scratch/run', 'documents'));

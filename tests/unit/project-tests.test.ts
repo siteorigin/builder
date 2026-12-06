@@ -184,6 +184,18 @@ describe.skipIf(process.platform === 'win32')('runProjectTests', { timeout: 60_0
     expect(await runProjectTests({ dir, npmCli, execPath: process.execPath, env: env(), onOutput: () => undefined, signal: early.signal, timeoutMs: 1000 })).toMatchObject({ status: 'cancelled' });
   });
 
+  it('finds the commands of the website tools wherever the contract says they are (#3819)', async () => {
+    const dir = project('so-tools-command');
+    // Outside the project: only the PATH the run is given can find it.
+    const bin = mkdtempSync(join(tmpdir(), 'so-tools-bin-'));
+    dirs.push(bin);
+    writeFileSync(join(bin, 'so-tools-command'), '#!/bin/sh\necho "ran from the tools"\n', { mode: 0o755 });
+    const r = run(dir, { toolsBin: bin });
+    expect(await r.done).toMatchObject({ status: 'passed' });
+    expect(r.last().join('\n')).toContain('ran from the tools');
+    expect(await run(dir).done).toMatchObject({ status: 'failed' });
+  });
+
   it('leaves no Node of its own behind', async () => {
     const dir = project('node path.mjs', { 'path.mjs': "for (const p of process.env.PATH.split(':')) console.log(p);\n" });
     const r = run(dir);

@@ -7,7 +7,7 @@
  * inspector opens it. Back and Forward bring each placement's category back as the visitor left it in that history entry,
  * a Foundation Page list's too (#1912).
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
@@ -21,8 +21,8 @@ import { installComponent, makeInstance } from '@engine/install';
 import { RUNTIME_DIR, defFile, generateProject } from '@generator/index';
 import { P } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR as FOUNDATION } from './fixtures/packs';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://filters.test';
 const SESSION = 'so-test';

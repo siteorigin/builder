@@ -14,8 +14,9 @@ export { SessionRoom } from './session-room';
 
 /**
  * The relay's front door. It allocates rooms, sends each room's traffic to that room's SessionRoom object, and turns
- * away anything malformed before an object is woken. It holds no state of its own: rooms live in their objects, and
- * nothing about a project, a person or an account is stored anywhere. On HTTPS, a page asked for over plain HTTP is
+ * away anything malformed before an object is woken. It holds no state of its own: rooms live in their objects, which
+ * keep a room's record (its project's name and its guests' names among it) only while its session runs. No project
+ * content and no account is stored anywhere. On HTTPS, a page asked for over plain HTTP is
  * sent to HTTPS (toHttps), and no HTML it serves may be rewritten on its way out (untransformed).
  *
  * Its refusals are a line of text for the app and the viewer's script, and a page (pages.ts) for a browser opening the

@@ -3,7 +3,7 @@ import { hasLocks, lockableOwner, lockedAt, lockedInside, parentMap } from '@eng
 import { displayName } from '@engine/tree';
 import { applyOps, getState, toast } from '../store';
 import { editLabel } from './edit-label';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 import { contentMode } from './content-mode';
 import { isRemoteShell } from './remote-session';
 

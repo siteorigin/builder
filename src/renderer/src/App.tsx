@@ -16,7 +16,7 @@ import { runWriterHistory } from './lib/post-draft';
 import { pasteAndMatchStyle } from './lib/plain-paste';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
 import { RenderFailure, renderFailed } from './components/RenderFailure';
-import { keepViewValid } from './lib/model';
+import { keepViewValid } from '@shared/model';
 import { keepSeoSubject } from './lib/seo-view';
 import { placeOn, readPlaces } from './lib/page-place';
 import { readAltReviews } from './lib/alt-review-saved';
@@ -28,7 +28,7 @@ import { followRemote, syncRemotePresence } from './lib/remote-session';
 import { aiFeaturesOn } from './lib/ai-features';
 import { followNotes } from './lib/notes-feed';
 import { JoinLiveDialog } from './components/JoinLive';
-import { isRemoteOpening } from './lib/remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import { dockWaitsAtOpening } from './lib/layout';
 import { projectDisplayName, windowTitle } from '@shared/project-name';
 import { perfMarkAtCommit, perfOn, perfWork } from './lib/perf';
@@ -473,13 +473,14 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
 }
 
 /**
- * Paste style reviews what was copied in one opening, onto it, a removal review the placements of one opening, and a
- * record import a file read for one opening: another opening never shows any of them, nor keeps what they hold.
+ * Paste style reviews what was copied in one opening, onto it, a removal review the placements of one opening, a
+ * record import a file read for one opening, and Import (#3695) reads into one opening: another opening never shows any
+ * of them, nor keeps what they hold.
  */
 function openingModalsClosed(): { modal?: null } {
   const kind = getState().modal?.kind;
   // So is the handover card: another opening's, not yet shown, still greets its owner when that project opens again.
-  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' || kind === 'handover' ? { modal: null } : {};
+  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' || kind === 'import' || kind === 'handover' ? { modal: null } : {};
 }
 
 /** The main process's requests to leave the project that this page has not answered yet. */

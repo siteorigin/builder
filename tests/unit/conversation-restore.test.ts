@@ -63,3 +63,12 @@ describe('restoring a conversation after a reload (#1123)', () => {
     expect(waitingQuestion(s.conversation, s.activeRunId, s.runStatus)).toMatchObject({ runId: 'r_live', question: { id: 'q_1', text: 'Which photos?' } });
   });
 });
+
+describe('what another opening closes', () => {
+  it('closes Import, which reads into the project it was opened in, so the next Import opens (#3695)', () => {
+    const s = store as unknown as { setState(p: Record<string, unknown>): void; getState(): { modal: unknown } };
+    s.setState({ modal: { kind: 'import', id: 7, opening: 'w1', target: { collectionId: null }, opener: null } });
+    app.openSnapshot({ state: createStarterState('business', 'Other', false), workspaceKey: 'w2', revision: 1, localState: {}, runtime: { status: 'stopped' } } as unknown as ProjectSnapshot);
+    expect(s.getState().modal).toBeNull();
+  });
+});

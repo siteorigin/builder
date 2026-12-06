@@ -7,7 +7,7 @@ import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { starterCollectionOps } from '../../src/renderer/src/lib/content';
+import { starterCollectionOps } from '@shared/content';
 import { emptyCollectionNote, emptyCollectionTitle, entryListAnnouncement, entryListCountLine, entryListNoMatch, entryListSort, entryListView, firstEntryLabel } from '../../src/renderer/src/lib/entry-list';
 
 const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops).state;

@@ -27,6 +27,13 @@ export const NPM_STALLED = 'ESTALLED';
  */
 export const NPM_LIMITS = { stallMs: 6 * 60_000, graceMs: 3000, drainMs: 1500 };
 
+/**
+ * Node's own options for npm, before its script. A packaged app ignores NODE_EXTRA_CA_CERTS (its EnableNodeOptions
+ * fuse, build/fuses.cjs), so npm trusts the system's certificate authorities as well as Node's own: a proxy's or an
+ * intranet registry's root that the computer trusts works for installs too, as it does for the Git worker.
+ */
+export const NPM_NODE_ARGS = ['--use-system-ca'];
+
 /** How many of the run's last lines a failure reports, and how long a line may be. */
 const TAIL_LINES = 6;
 const MAX_LINE = 500;
@@ -39,7 +46,7 @@ const HTTP = /^npm http /;
 export interface NpmRunOptions {
   /** Node to run npm with (Electron's own, as Node). */
   execPath: string;
-  /** npm's script, then its arguments. */
+  /** npm's script, then its arguments (NPM_NODE_ARGS go before them). */
   args: string[];
   cwd: string;
   env: Record<string, string>;
@@ -101,7 +108,7 @@ export function runNpmProcess(opts: NpmRunOptions): Promise<void> {
     };
     const out = lines(take(false));
     const err = lines(take(true));
-    const child = spawn(opts.execPath, opts.args, { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'], detached: platform !== 'win32', windowsHide: true });
+    const child = spawn(opts.execPath, [...NPM_NODE_ARGS, ...opts.args], { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'], detached: platform !== 'win32', windowsHide: true });
     let settled = false;
     let stopping: 'cancel' | 'stall' | null = null;
     // Once npm has exited, it can no longer stall: its exit code is how the run ended.

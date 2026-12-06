@@ -4,7 +4,7 @@ import type { ProjectState, TokenDef, TokenGroup } from '@shared/types';
 import { effectiveTokens } from '@generator/index';
 import { cssVarTexts, darkBlocksKeep, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from '@engine/tokens';
 import { followedText, linkOf, textMetrics, tokenVar } from '@shared/styles';
-import { applyOps, commitOps, toast, undoAction } from '../store';
+import { applyOps, commitOps, toast, undoAction, useStore } from '../store';
 import { ColorPick, opacityWords, type ColorPreset } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { colorFieldProblem } from '@shared/color';
@@ -597,9 +597,11 @@ export function StyleRow({ t, fresh, uses: used, propUses, where, written, token
 /** `onEditText` opens a text style in the Text styles list, where all of its metrics are edited. */
 /** `whereUsed` names the pages, shared parts, components and styles that use a style, for the remove step. */
 export function CustomTokens({ state, whereUsed, say = () => {}, onEditText }: { state: ProjectState; whereUsed?: (id: string) => string[]; say?: (text: string) => void; onEditText: (id: string) => void }) {
-  const tokens = useMemo(() => effectiveTokens(state), [state]);
-  const counts = useMemo(() => perfTimed('tokenUses', () => tokenUsageCounts(state)), [state]);
-  const propUses = useMemo(() => perfTimed('tokenUses', () => tokenPropUsageCounts(state)), [state]);
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
+  const tokens = useMemo(() => effectiveTokens(state), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const counts = useMemo(() => perfTimed('tokenUses', () => tokenUsageCounts(state)), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const propUses = useMemo(() => perfTimed('tokenUses', () => tokenPropUsageCounts(state)), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Only the project's own styles can be removed, so only theirs are looked for.
   const written = useMemo(() => {
     const texts = cssVarTexts(state);

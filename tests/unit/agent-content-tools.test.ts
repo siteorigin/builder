@@ -17,7 +17,7 @@ import { asksToFindText, executeTool, toolsForRun, type ToolHost } from '@agent/
 import { MAX_RESULT_CHARS } from '@agent/result';
 import { MAX_REPLACE_MATCHES } from '@agent/content-tools';
 import { selectionTarget } from '@agent/selection';
-import { contentSearch, findContent, planReplace } from '../../src/renderer/src/lib/find-content';
+import { contentSearch, findContent, planReplace } from '@shared/find-content';
 import { ProjectSession } from '../../src/main/project/session';
 
 const dirs: string[] = [];

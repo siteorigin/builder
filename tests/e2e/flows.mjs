@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, createProject, eventually, launch, sampleAsset, scratch, step, showRightPanel, clickPreview } from './harness.mjs';
+import { MOD, createProject, defKey, eventually, launch, sampleAsset, scratch, step, showRightPanel, clickPreview } from './harness.mjs';
 
 const READING = sampleAsset('reading');
 
@@ -745,7 +745,7 @@ const headingRow = win.locator(`[role="treeitem"][data-owner="component:${fork.d
 const selectedHeading = headingRow.and(win.locator('[aria-selected="true"]'));
 // The copy's heading as the preview shows it once the copy is built (its class names the copy), not the
 // original's, which a click while the preview catches up would miss.
-const gridHeading = frame.locator(`[data-so-ctx$="|${gridId}"] h2[class*="so-${fork.defId.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase()}__"]`).first();
+const gridHeading = frame.locator(`[data-so-ctx$="|${gridId}"] h2[class*="so-${defKey(fork.defId)}__"]`).first();
 await gridHeading.waitFor({ timeout: 30000 });
 const clickGridHeading = async () => {
   await gridHeading.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));

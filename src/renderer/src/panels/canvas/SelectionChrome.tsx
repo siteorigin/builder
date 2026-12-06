@@ -2,11 +2,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Lock, ArrowDown, ArrowUp, Box, Check, ChevronLeft, ChevronRight, LocateFixed, Component, Copy, Ellipsis, GripVertical, Image, Link2, PanelRight, Pencil, Rows3, Sparkles, Type, Users } from 'lucide-react';
 import { findParent } from '@engine/tree';
-import { treeFor } from '../../lib/model';
+import { treeFor } from '@shared/model';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refKey } from '@shared/types';
 import { getState, setState, useStore } from '../../store';
-import { boundaryOf, itemStep, refLabel, resolveRef, stepItem } from '../../lib/model';
+import { boundaryOf, itemStep, refLabel, resolveRef, stepItem } from '@shared/model';
 import { CHIP_H, chipLeft } from '../../lib/chip-place';
 import { askAiAbout, duplicateLayers, heldByLock, liveGroup, structuralTarget } from '../../lib/actions';
 import { lockCommand, selectionLock } from '../../lib/locks';
@@ -15,7 +15,7 @@ import { Tooltip } from '../../components/Tooltip';
 import { focusInspector } from '../../lib/inspector-focus';
 import { editWithAiOffered, structureOffered } from '../../lib/remote-session';
 import { aiAimedAtSelection } from '../../lib/right-rail';
-import { shownView } from '../../lib/template-view';
+import { shownView } from '@shared/template-view';
 import { ariaKeys, keys } from './shortcut-text';
 
 /** The width of `text` in the type of the canvas's labels (12px semibold, the app's font), measured once per string. */
@@ -99,10 +99,11 @@ export function siblings(state: ProjectState, t: ElementRef | null): { index: nu
 
 /** Whether an Add list opened on `list` (its project, revision and page) still stands for the editor as `s` has it:
  *  editing that page, outside Component Studio, with the project writable and the AI not working. */
-export function addListHolds(list: { opening: string; revision: number; view: string }, s: ReturnType<typeof getState>): boolean {
+export function addListHolds(list: { opening: string; revision: number; view: string; packs: object }, s: ReturnType<typeof getState>): boolean {
   const snap = s.snapshot;
   const shown = snap ? shownView(snap.state, s.pageId, s.templateMode) : null;
-  return !!snap && s.mode === 'edit' && !s.definitionMode && !snap.aiBusy && !snap.readOnly && snap.workspaceKey === list.opening && snap.revision === list.revision && shown?.key === list.view;
+  // The themes reloaded (#3781) change what the list offers at the same revision.
+  return !!snap && s.mode === 'edit' && !s.definitionMode && !snap.aiBusy && !snap.readOnly && snap.workspaceKey === list.opening && snap.revision === list.revision && shown?.key === list.view && s.packs === list.packs;
 }
 
 /** The name the canvas chrome uses: the shared header and footer say so, since the green alone cannot. */

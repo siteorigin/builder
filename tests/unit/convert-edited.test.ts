@@ -6,7 +6,7 @@ import { applyOperations } from '@engine/apply';
 import { usesAppear } from '@generator/appear';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { takesComponent } from '@engine/slots';
-import { defFile, generateProject } from '@generator/index';
+import { defFile, defKey, generateProject } from '@generator/index';
 import { repeatedPartList } from '@shared/item-styles';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { relocateSource, textOfBytes } from '../../src/main/project/edited-design';
@@ -155,7 +155,8 @@ describe('placements of a converted design file (#737)', () => {
    */
   const asDesigns = (text: string, after: ProjectState, ids: Record<string, string>) => {
     let out = text;
-    const ident = (id: string) => new RegExp(`\\bC_${id.replace(/[^a-zA-Z0-9]+/g, '_')}_[a-z0-9]+\\b`, 'g');
+    // The generator's import name: the definition's key, `_` doubled and `-` as `_`, then a hash.
+    const ident = (id: string) => new RegExp(`\\bC_${defKey(id).replace(/[_-]/g, (c) => (c === '_' ? '__' : '_'))}_[a-z0-9]+\\b`, 'g');
     for (const [design, code] of Object.entries(ids)) {
       const file = after.components[code].sourcePath!.split('/').pop()!;
       const designFile = defFile(after.components[design]).split('/').pop()!;
@@ -184,7 +185,7 @@ describe('placements of a converted design file (#737)', () => {
     const home = now.get('src/routes/+page.svelte')!;
     const call = (page: string, name: RegExp) => page.match(new RegExp(`<${name.source}[^<>]*>`))![0];
     const was = call(before.get('src/routes/+page.svelte')!, /C_foundation_test_hero_split_[a-z0-9]+/);
-    const is = call(home, /C_code_split_hero_[a-z0-9_]+/);
+    const is = call(home, /C_code_split__hero__[a-z0-9_]+/);
     for (const c of [was, is]) {
       expect(c).toContain('so_eager={true}');
       expect(c).toMatch(/variant_layout=\{?"media-start"\}?/);
@@ -245,7 +246,7 @@ describe('placements of a converted design file (#737)', () => {
     const now = generateProject(after, { instrument: false });
     // Without the link it is called as any code component is: each axis in the prop its manifest declares (the one
     // the design's file took, which the code still reads), no entrance passed.
-    const call = now.get('src/routes/+page.svelte')!.match(/<C_code_split_hero[^<>]*>/)![0];
+    const call = now.get('src/routes/+page.svelte')!.match(/<C_code_split__hero__[^<>]*>/)![0];
     expect(call).toContain('variant_tone=');
     expect(call).toContain('variant_layout=');
     expect(call).not.toMatch(/\bvariant=/);

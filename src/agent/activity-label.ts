@@ -221,7 +221,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
       const name = found?.ok ? collectionName(state, found.value.collectionId) : undefined;
       return `Opening the source settings of ${name ?? 'a collection'}`;
     }
-    if (a.view === 'import_posts') return a.importKind === 'markdown' ? 'Opening the import of Markdown posts' : a.importKind === 'wordpress' ? 'Opening the import of a WordPress export' : 'Opening the import of posts';
+    if (a.view === 'import') return 'Opening Import';
     return `Opening ${typeof a.view === 'string' ? (own(EDITOR_VIEW_NAMES, a.view) ?? 'the editor view') : 'the editor view'}`;
   },
   save_version: (a) => `${a.when === 'after_changes' ? 'Queuing' : 'Saving'} the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),

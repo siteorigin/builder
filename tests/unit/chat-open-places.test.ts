@@ -163,14 +163,17 @@ describe('external sources and imported posts Chat opens (#1964)', () => {
     expect(lastToast()).toMatch(/project's own computer/);
   });
 
-  it("starts the import of posts as Content's Import posts does, and none for a request no longer followed", async () => {
-    const asked: string[] = [];
-    const project = (globalThis as unknown as { window: { builder: { project: Record<string, unknown> } } }).window.builder.project;
-    project.reviewPostImport = async (kind: string) => (asked.push(kind), { ok: false });
-    openFromChat({ kind: 'postImport', importKind: 'wordpress' }, () => true);
-    await vi.waitFor(() => expect(asked).toEqual(['wordpress']));
-    openFromChat({ kind: 'postImport', importKind: 'markdown' }, () => false);
+  it("opens Import as Content's Import… does, for the collection asked, and none for a request no longer followed", async () => {
+    store.setState({ modal: null });
+    openFromChat({ kind: 'import', collectionId: 'journal' }, () => true);
+    await vi.waitFor(() => expect(store.getState().modal).toMatchObject({ kind: 'import', target: { collectionId: 'journal' } }));
+    store.setState({ modal: null });
+    openFromChat({ kind: 'import' }, () => false);
     for (let i = 0; i < 5; i++) await settle();
-    expect(asked).toEqual(['wordpress']);
+    expect(store.getState().modal).toBeNull();
+    // Posts, when no collection is named.
+    openFromChat({ kind: 'import' }, () => true);
+    await vi.waitFor(() => expect(store.getState().modal).toMatchObject({ kind: 'import', target: { collectionId: null } }));
+    store.setState({ modal: null });
   });
 });

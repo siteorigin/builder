@@ -21,10 +21,10 @@ import { markArrival } from './arrival';
 import { isRemoteShell } from './remote-session';
 import { isVersionOf, originOf, themeCopyHere, themeCopyRefusal } from '@shared/component-lineage';
 import { catalogueDefinition } from '@engine/install';
-import { insertAt, insertOps, insertRole, insertSelection, listPlace, placementOf, slotRefusal } from './insert-at';
+import { insertAt, insertOps, insertRole, insertSelection, listPlace, placementOf, slotRefusal } from '@shared/insert-at';
 import { layerRef } from './layer-set';
-import type { InsertSpec } from './insert-search';
-import { refLabel, treeFor } from './model';
+import type { InsertSpec } from '@shared/insert-search';
+import { refLabel, treeFor } from '@shared/model';
 import { newId } from '@shared/ids';
 import { findParent } from '@engine/tree';
 

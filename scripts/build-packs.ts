@@ -42,7 +42,7 @@ async function stage(authored: AuthoredPack, fontRoot: string, dir: string): Pro
   const disagree = await packManifestProblems(pack.components);
   if (disagree.length) throw new Error(`The ${pack.id} pack's code does not match its manifest. ${disagree.join(' ')}`);
   const unknown = packTokenProblems(pack);
-  if (unknown.length) throw new Error(`The ${pack.id} pack's code names CSS variables its theme does not define:\n${unknown.join('\n')}`);
+  if (unknown.length) throw new Error(`The ${pack.id} pack's code reads CSS variables the theme contract refuses:\n${unknown.join('\n')}`);
   // A committed release ships in every package, so it always carries its thumbnails.
   const { previews, bytes, drawn } = await renderPreviews(pack, files, join(root, '.tmp', 'pack-previews'), { require: true, media: mediaBytes });
   // Named after the pack, as the loader requires, inside a folder the app skips.

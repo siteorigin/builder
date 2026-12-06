@@ -801,12 +801,12 @@ export interface HostingLiveDeployment {
 export type HostingBindings = Record<HostingPublishMode, HostingBinding | null>;
 
 /** The stages of a publish run, in order. */
-export type HostingStage = 'prepare' | 'build' | 'verify' | 'upload' | 'restart' | 'smoke' | 'finalize';
+export type HostingStage = 'prepare' | 'tools' | 'build' | 'verify' | 'upload' | 'restart' | 'smoke' | 'finalize';
 /**
- * `restart`: a web server's Node.js app asked to restart again, with nothing built or sent (#3340). `smoke`: a full
+ * `tools`: a host's build tools being added to the project before its first build for that host (#3820). `restart`: a web server's Node.js app asked to restart again, with nothing built or sent (#3340). `smoke`: a full
  * site, live at the host, being checked there (#2524).
  */
-export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'build', 'verify', 'upload', 'restart', 'smoke', 'finalize'];
+export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'tools', 'build', 'verify', 'upload', 'restart', 'smoke', 'finalize'];
 
 /** A `hosting:progress` event: a stage of the publish run asked for with `id`; the browser check and the upload count. */
 export interface HostingProgress {

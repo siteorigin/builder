@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { runSeoAudit } from '@engine/seo-audit';
 import { withTypedSeo } from '../../src/renderer/src/lib/seo-preview';
-import { archiveHandoff, diagnosticHandoff, findingHandoff, guestCanSend, previewHandoff, seoFieldActionLabel, type SeoHandoff } from '../../src/renderer/src/lib/seoHandoff';
+import { archiveHandoff, diagnosticHandoff, findingHandoff, guestCanSend, previewHandoff, seoFieldActionLabel, type SeoHandoff } from '@shared/seoHandoff';
 import { validateState } from '@engine/validate';
 
 const newConversation = vi.fn();

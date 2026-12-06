@@ -1,3 +1,4 @@
+import { MAX_HOST_GRACE_MS } from '../../src/shared/live/limits';
 import type { SessionRoom } from './session-room';
 
 /** What the Worker and its SessionRoom objects are given: wrangler.toml's bindings and vars, and the signing secret. */
@@ -22,7 +23,10 @@ export interface Env {
 }
 
 export interface RelayConfig {
-  /** How long a room waits for its host to prove itself again after its socket drops, before the room closes. */
+  /**
+   * How long a room waits for its host to prove itself again after its socket drops, before the room closes. Each room
+   * keeps the value it opened with and tells its host (room:ready), so the host tries for exactly as long.
+   */
   hostGraceMs: number;
   /** How long a guest's place is kept after its socket drops, for it to resume with its token. */
   guestGraceMs: number;
@@ -46,7 +50,7 @@ function millis(raw: string | undefined, fallback: number, max: number): number 
 
 export function relayConfig(env: Env): RelayConfig {
   return {
-    hostGraceMs: millis(env.HOST_RECONNECT_GRACE_MS, 2 * MINUTE, 15 * MINUTE),
+    hostGraceMs: millis(env.HOST_RECONNECT_GRACE_MS, 2 * MINUTE, MAX_HOST_GRACE_MS),
     guestGraceMs: millis(env.GUEST_RECONNECT_GRACE_MS, 2 * MINUTE, 15 * MINUTE),
     handshakeTimeoutMs: millis(env.HANDSHAKE_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE),
     previewHeadTimeoutMs: millis(env.PREVIEW_HEAD_TIMEOUT_MS, 30 * SECOND, 5 * MINUTE),

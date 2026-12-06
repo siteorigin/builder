@@ -1,7 +1,7 @@
 import { listItemImage, listRowTitle } from '@shared/fields';
 import { effectiveItem } from '@shared/page-teasers';
 import { placedItemIndex } from '@engine/install';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 import type { ListItem, OwnerRef, ProjectState } from '@shared/types';
 
 // What a repeatable list says about its limits and about an item that was just moved. Plain functions, so the

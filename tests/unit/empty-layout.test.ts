@@ -15,7 +15,7 @@ import { isEmptyLayout } from '@engine/tree';
 import { generateProject } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { generateComponentPreview } from '@generator/preview';
-import { descOf, selectionFromChain } from '../../src/renderer/src/lib/model';
+import { descOf, selectionFromChain } from '@shared/model';
 import { ProjectSession } from '../../src/main/project/session';
 
 const HOME = 'src/routes/+page.svelte';

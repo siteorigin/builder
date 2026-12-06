@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { toBase64Url } from '../../src/shared/live/crypto';
-import { MAX_PREVIEW_REQUESTS_IN_FLIGHT, PREVIEW_CHUNK_BYTES } from '../../src/shared/live/limits';
+import { MAX_PREVIEW_REQUESTS_IN_FLIGHT, PREVIEW_CHUNK_BYTES, PREVIEW_RESPONSE_WINDOW } from '../../src/shared/live/limits';
 import { PREVIEW_CACHE_CONTROL, PREVIEW_REQUEST_HEADERS } from '../../src/shared/live/preview';
 import { PREVIEW_ADMISSION_PATH } from '../../src/shared/live/relay-url';
-import { admitGuest, admittedGuest, answerPreview, joinGuest, openRoom, ORIGIN, previewStatus, randomBytes, reconnectHost, redeemTicket, startRelay, wait, type Relay } from './relay-harness';
+import { admitGuest, admittedGuest, answerPreview, joinGuest, openRoom, ORIGIN, previewStatus, randomBytes, reconnectHost, redeemTicket, startRelay, streamPreview, wait, type Relay } from './relay-harness';
 
 /** The preview tunnel: a guest's browser asks the relay, the relay asks the host's socket, the answer streams back. */
 
@@ -69,6 +69,55 @@ describe('tunnelled responses', () => {
     expect(Buffer.from(received).equals(Buffer.from(body))).toBe(true);
     room.host.close();
   });
+
+  it('holds a host back while its guest is not reading, and streams a response far past the relay’s window once it reads', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room);
+    // Over the real port and uncompressed, so the guest's own connection is what drains the relay.
+    const responding = relay.http(`${room.previewOrigin}/video.mp4`, { headers: { cookie: ann.cookie, 'accept-encoding': 'identity' } });
+    const request = await room.host.next('preview:request');
+    const body = randomBytes(30 * 1024 * 1024);
+    const sender = streamPreview(room.host, request, { headers: [['content-type', 'video/mp4'], ['content-length', String(body.length)]], body }, 20_000);
+    const response = await responding;
+    expect(response.status).toBe(200);
+    // The guest takes nothing for a while: once the relay's window and the connection's buffers are full, the host
+    // stops, well short of the end, and nothing is aborted.
+    // Settled means no progress across three looks in a row.
+    let last = -1;
+    let still = 0;
+    for (const deadline = Date.now() + 20_000; still < 3 && Date.now() < deadline; ) {
+      await wait(300);
+      still = sender.sent === last ? still + 1 : 0;
+      last = sender.sent;
+    }
+    expect(still).toBe(3);
+    expect(sender.sent).toBeLessThan(body.length);
+    // Still waiting for credit, not stopped by the relay or a closed socket.
+    expect(await Promise.race([sender.done.then(() => 'done'), wait(0).then(() => 'waiting')])).toBe('waiting');
+    // Then it reads, slowly, and every byte arrives.
+    const reader = response.body!.getReader();
+    const parts: Uint8Array[] = [];
+    let read = 0;
+    let pauses = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      read += value.byteLength;
+      if (Math.floor(read / (256 * 1024)) > pauses) {
+        pauses++;
+        await wait(25);
+      }
+    }
+    await sender.done;
+    expect(room.host.has('preview:abort')).toBe(false);
+    const received = Buffer.concat(parts);
+    expect(received.byteLength).toBe(body.byteLength);
+    expect(received.equals(Buffer.from(body))).toBe(true);
+    // The host never held more permission to send than one response's window, however fast it could have sent.
+    expect(sender.mostOwed).toBeLessThanOrEqual(PREVIEW_RESPONSE_WINDOW);
+    room.host.close();
+  }, 60_000);
 
   it('keeps two responses apart when the host interleaves their chunks', async () => {
     const room = await openRoom(relay);

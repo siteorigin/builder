@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createProject, eventually, launch, scratch, step, openAppSettings } from './harness.mjs';
+import { createProject, defKey, eventually, launch, scratch, step, openAppSettings } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('convert-edited');
 const { app, win, errors } = await launch(WORK);
@@ -47,7 +47,7 @@ await apply([
   { type: 'node.insert', owner: { kind: 'page', id: home }, definitionId, index: 0 }
 ], 'Place the managed component');
 const dir = (await snapshot()).dir;
-const HERO = `src/lib/siteorigin/generated/${definitionId.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase()}.svelte`;
+const HERO = `src/lib/siteorigin/generated/${defKey(definitionId)}.svelte`;
 await eventually(() => assert.equal(existsSync(join(dir, HERO)), true, 'the managed component file is generated'));
 const ABOUT = 'src/routes/about/+page.svelte';
 const generated = readFileSync(join(dir, HERO), 'utf8');

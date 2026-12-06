@@ -18,7 +18,7 @@
 import type { Collection, CollectionFieldSchema, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, ReferenceFieldSchema } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
-import { archiveRouteOwner, assignedTermIds, isSyncedCollection, orderedEntries, pagesPrefix, routeOwners, termIdFor } from '@shared/collections';
+import { archiveRouteOwner, assignedTermIds, collectionKind, isSyncedCollection, orderedEntries, pagesPrefix, routeOwners, termIdFor } from '@shared/collections';
 import { addressSlug, isDeviceName, normalizeRoute, numberedSlug, validateSegment } from '@shared/routes';
 import { DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkToTarget, richTextToMarkdown } from '@shared/richtext';
 import { linkCount } from '@shared/link-count';
@@ -525,12 +525,14 @@ export interface RecordImportPlan {
 }
 
 /**
- * Why a table can't go into collection `collectionId` at all, or null: one gone, or synced from a source that writes
- * its entries.
+ * Why a table can't go into collection `collectionId` at all, or null: one gone, one of articles rather than records,
+ * or one synced from a source that writes its entries.
  */
 export function recordImportTargetProblem(state: ProjectState, collectionId: string): string | null {
   const c = own(state.collections, collectionId);
   if (!c) return 'That collection is no longer in the project.';
+  // Articles come from a WordPress export or a folder of Markdown posts; a spreadsheet's rows are records (#3695).
+  if (collectionKind(c.settings) !== 'structured') return `The ${c.settings.name} collection holds articles rather than records, so a spreadsheet’s rows can’t be imported into it. Import them into a collection of records.`;
   if (isSyncedCollection(c.settings)) return `The ${c.settings.name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
   return null;
 }

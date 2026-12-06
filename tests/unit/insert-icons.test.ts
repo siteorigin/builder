@@ -10,7 +10,7 @@ import ts from 'typescript';
 import * as lucide from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import { getTheme, listThemes } from '@catalogue/index';
-import { BASICS } from '../../src/renderer/src/lib/insert-search';
+import { BASICS } from '@shared/insert-search';
 
 // Renderer code, outside this test project's types: loaded by a path the type checker does not follow.
 const ICONS = '../../src/renderer/src/components/InsertIcon';

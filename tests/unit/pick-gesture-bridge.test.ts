@@ -4,13 +4,12 @@
  * keyboard back from the page for the selection; Enter on a link reached with Tab, or a click the page's own code makes,
  * is not. Enter or Escape ending an edit of the page's text says so too. Delete and Backspace stay the page's.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { inputReachesFrame } from './frame-input';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';

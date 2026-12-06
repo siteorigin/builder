@@ -20,7 +20,7 @@ import { PAGE_CHANGES_JS } from '@generator/runtime-files';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
 import { projectSummary } from '../../src/agent/context';
-import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '@shared/held';
 
 const LAYOUT = 'src/routes/+layout.svelte';
 const SITE_CSS = `${STYLES_DIR}/site.css`;

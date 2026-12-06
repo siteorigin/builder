@@ -27,8 +27,8 @@ import { effectiveItem, inheritedValue } from '@shared/page-teasers';
 import { propJsonSchema } from '@agent/propschema';
 import { withStoredFields } from '@agent/macros';
 import { describeOps, pagesTouched } from '@agent/report';
-import { readField, shownField } from '../../src/renderer/src/lib/held';
-import { followsPageAt, shownValue } from '../../src/renderer/src/lib/model';
+import { readField, shownField } from '@shared/held';
+import { followsPageAt, shownValue } from '@shared/model';
 import { pagesToAdd, teaserFieldNote } from '../../src/renderer/src/lib/page-teasers';
 import { planPageRemoval, reviewPageRemoval } from '../../src/renderer/src/lib/page-removal';
 

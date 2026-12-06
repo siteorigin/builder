@@ -1039,7 +1039,8 @@ describe('a packaged build, with a cache shipped for this platform', () => {
     expect(await starterTools(starter)).toBe('local');
     await install();
     expect(modes()).toEqual([['--offline']]);
-    expect(npm.runs[0][0]).toBe(join(resources, 'npm', 'bin', 'npm-cli.js'));
+    // The system's certificate authorities for Node (a packaged app ignores NODE_EXTRA_CA_CERTS), then the shipped npm.
+    expect(npm.runs[0].slice(0, 2)).toEqual(['--use-system-ca', join(resources, 'npm', 'bin', 'npm-cli.js')]);
     expect(npm.runs[0]).toContain(`--cache=${userCache()}`);
     expect(npm.trace.at(-1)).toMatch(/Nothing was downloaded/);
   });

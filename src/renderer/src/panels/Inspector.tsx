@@ -8,7 +8,7 @@ import { effectiveTokens } from '@generator/index';
 import { selectionLock } from '../lib/locks';
 import { useStore } from '../store';
 import { copyGrant } from '../lib/copy-only';
-import { resolveRef, definitionView, isCodePart, placedSlot, withoutSlot, refLabel } from '../lib/model';
+import { resolveRef, definitionView, isCodePart, placedSlot, withoutSlot, refLabel } from '@shared/model';
 import { LayoutOverview, PostOverview, WorkspaceNote } from './inspector/post-layout';
 import { CopyInspector } from './inspector/copy';
 import { DefinitionNodeInspector } from './inspector/definition-node';
@@ -66,7 +66,9 @@ function InspectorBody() {
   const definitionMode = useStore((s) => s.definitionMode);
   const templateMode = useStore((s) => s.templateMode);
   const workspace = useStore(activeWorkspace);
-  const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
+  const tokens = useMemo(() => (snap ? effectiveTokens(snap.state) : []), [snap?.state.tokens, snap?.state.site.themeId, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!snap) return null;
   const st = snap.state;
   // The SEO view, Site settings and the post writer cover the canvas and edit what they show themselves: nothing here is

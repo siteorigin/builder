@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { estimateRequestTokens } from '@agent/budget';
-import { estimateTokens, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, estimateTokens, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import type { CanonicalModelRequest, ModelCapabilities } from '@agent/types';
 import { runCase, ScriptedAdapter, type EvalCase } from '../../scripts/eval/harness';
 import type { ChatMessage } from '@shared/api';
@@ -38,7 +38,8 @@ const warn = (draft: string, o: Partial<Parameters<typeof headroomWarning>[0]> =
 describe('composer headroom for a local model', () => {
   const MODES: Array<[keyof typeof LOCAL_OVERHEAD_TOKENS, Partial<ModelCapabilities>]> = [
     ['constrained', { toolCalling: 'constrained-json', contextWindowTokens: 32_768 }],
-    ['focused', { toolCalling: 'native', contextWindowTokens: 32_768 }]
+    ['focused', { toolCalling: 'native', contextWindowTokens: 32_768 }],
+    ['compactPage', { toolCalling: 'native', contextWindowTokens: 12_288 }]
   ];
   /** Home has the most sections of the starter's pages, so the most editor context. */
   const ROUTES = ['/', '/about/'];
@@ -53,6 +54,8 @@ describe('composer headroom for a local model', () => {
 
   it('reserves at least what the instructions, tools and editor context take, and not much more', async () => {
     await reserves('constrained');
+    // A This page request in a small native window, with the page tool's compact form (#3862).
+    await reserves('compactPage');
     // The full native set, from the focused cutoff up, leaves the half of the window and a reply free.
     for (const route of ROUTES) {
       const full = await overhead({ toolCalling: 'native', contextWindowTokens: FOCUSED_WINDOW_TOKENS }, route);
@@ -98,6 +101,16 @@ describe('composer headroom for a local model', () => {
     expect(messageRoom(12_288, 'native', false)).toBe(6144);
     expect(messageRoom(6144, 'auto', false)).toBe(6144 - 3728 - 1024);
     expect(messageRoom(1024, 'native', false)).toBe(0);
+    // This page in a small native window: its page tool's compact form leaves a draft room (#3862), where a request
+    // that may reach the whole site still has the small set's reserve.
+    expect(messageRoom(12_288, 'native', true, true)).toBe(12_288 - 9216 - 1024);
+    expect(messageRoom(COMPACT_PAGE_TOOL_WINDOW_TOKENS, 'native', true, true)).toBe(COMPACT_PAGE_TOOL_WINDOW_TOKENS - 9216 - 1024);
+    expect(messageRoom(16_384, 'native', true, true)).toBe(16_384 - 9216 - 1024);
+    expect(messageRoom(16_385, 'native', true, true)).toBe(16_385 - 11_264 - 1024);
+    expect(messageRoom(20_000, 'native', true, true)).toBe(messageRoom(20_000, 'native'));
+    expect(messageRoom(12_288, 'constrained-json', true, true)).toBe(messageRoom(12_288, 'constrained-json'));
+    expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native', pageOnly: true })).toBeNull();
+    expect(warn('Change the hero heading to Welcome', { contextWindow: 12_288, toolMode: 'native' })?.kind).toBe('setup');
   });
 
   it('charges the page tools only to a request that may build pages', () => {

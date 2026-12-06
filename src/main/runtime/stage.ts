@@ -1,7 +1,8 @@
 /**
  * Private copies of a project for a preview this app may not write to (spec 16.6, 18.1). A project's own build tools
- * write where they run (node_modules/.vite-temp, node_modules/.vite, .svelte-kit), so a project open read-only is
- * previewed from a copy this app owns: its source, the editor's dev variants and its own copy of the installed tools.
+ * write where they run (Vite's config bundle beside its installed packages, .svelte-kit and Vite's cache in it), so a
+ * project open read-only is previewed from a copy this app owns: its source, the editor's dev variants and its own copy
+ * of the installed tools, from wherever the project's are (project-tools.ts) to where the copy's are.
  * Nothing here depends on Electron, so it is unit tested directly.
  */
 import { type BigIntStats, existsSync, lstatSync, mkdtempSync, readlinkSync, realpathSync, promises as fs } from 'node:fs';
@@ -12,9 +13,10 @@ import { stampOf, statTrusted } from '../project/stable-read';
 import { realFileInside } from '../../runtime/policy';
 import { ISOLATED_DIR } from '@shared/component-preview';
 import { shareNatives } from './native-store';
+import { toolsLocation } from './project-tools';
 
 const DEV_CACHE = ['.siteorigin', 'cache', 'dev'];
-/** Caches the copy builds for itself instead of carrying them over. */
+/** Caches Vite has written among the tools (its config bundle; its cache, before it had a place of its own), which the copy builds for itself instead of carrying them over. */
 const OWN_CACHES = new Set(['.vite', '.vite-temp']);
 /**
  * Build configuration runs as code. The copy keeps the version that was checked against what the user trusted when it
@@ -54,9 +56,10 @@ export async function createPreviewStage(project: string, root: string, natives:
  * are, so macOS does not check a copy of each again (#3436).
  */
 export async function copyProjectTools(project: string, dest: string, natives: string | null = null): Promise<void> {
-  const from = await fs.realpath(join(project, 'node_modules'));
-  await copyTree(from, join(dest, 'node_modules'), toolsKept(from));
-  if (natives) await shareNatives(dest, natives);
+  const from = await fs.realpath(toolsLocation(project).modules);
+  const to = toolsLocation(dest);
+  await copyTree(from, to.modules, toolsKept(from));
+  if (natives) await shareNatives(to.root, natives);
 }
 
 /** The entries of the tools in `from` (a real path) that a copy of them carries. */
@@ -99,8 +102,8 @@ export class KeptTools {
 
   /** The project's installed tools in `dest` (a staging copy of the project), as copyProjectTools copies them. */
   async take(project: string, dest: string, settleMs: number): Promise<BuildTools> {
-    const from = await fs.realpath(join(project, 'node_modules'));
-    const to = join(dest, 'node_modules');
+    const from = await fs.realpath(toolsLocation(project).modules);
+    const to = toolsLocation(dest).modules;
     const kept = this.kept;
     this.kept = null;
     let reused: Map<string, string> | null = null;

@@ -12,7 +12,7 @@ import { applyOperations } from '@engine/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { cellWords } from '@shared/table-cells';
 import { toolDefinitions } from '@agent/tools';
-import { fieldKey, readField, savedRowName, shownField, tableRowNameEdit, tableStep, typedText } from '../../src/renderer/src/lib/held';
+import { fieldKey, readField, savedRowName, shownField, tableRowNameEdit, tableStep, typedText } from '@shared/held';
 import { tableDefaultKey, tableDefaultOp, tableMarkOp, tableSnippet } from '../../src/renderer/src/lib/default-table';
 import { retype } from '../../src/renderer/src/lib/prop-schema';
 

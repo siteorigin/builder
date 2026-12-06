@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
 import type { ComponentThumb as Thumb } from '@shared/component-thumbs';
+import { packsGeneration } from '@catalogue/index';
 import { api, useStore } from '../store';
 
 /**
@@ -12,11 +13,11 @@ import { api, useStore } from '../store';
 const shown = new Map<string, { key: string; url: string }>();
 const failed = new Set<string>();
 /**
- * The revision each tile's picture was last given for: main worked it out from the project at that revision, so a
- * tile shown again before the next change has nothing to ask. A failure is not kept here: main tries one that may not
+ * The revision each tile's picture was last given for, with the themes loaded then (#3781): main worked it out from
+ * the project at that revision, so a tile shown again before the next change has nothing to ask. A failure is not kept here: main tries one that may not
  * have been the component's doing again on another preview server, so a tile that failed asks whenever it is shown.
  */
-const checked = new Map<string, number>();
+const checked = new Map<string, string>();
 /** The opening the pictures above are of: another one starts afresh. */
 let shownOpening: string | null = null;
 
@@ -91,13 +92,16 @@ function useComponentThumb(definitionId: string, active: boolean, variants?: Rec
   const opening = useStore((s) => s.snapshot?.workspaceKey);
   const revision = useStore((s) => s.snapshot?.revision);
   const ready = useStore((s) => s.runtime.state === 'ready');
+  // The themes reloaded (#3781) can change how a component looks at the same revision: it is asked for again.
+  const loadedPacks = useStore((s) => s.packs);
   const [, redraw] = useState(0);
   const selection = selectionOf(variants);
   const { id, picture, failed: broken } = thumbState(opening, definitionId, selection);
   useEffect(() => {
     if (!active || !ready || !opening || revision === undefined) return;
+    const asOf = `${revision} ${packsGeneration()}`;
     // Given for the project as it is now already: scrolled back into view, or the panel shown again, it asks nothing.
-    if (checked.get(id) === revision && picture) return;
+    if (checked.get(id) === asOf && picture) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let retries = 0;
@@ -111,7 +115,7 @@ function useComponentThumb(definitionId: string, active: boolean, variants?: Rec
             if (!url) return;
             shown.set(id, { key: r.key, url });
             failed.delete(id);
-            checked.set(id, revision);
+            checked.set(id, asOf);
           } else if (r.state === 'failed') {
             // The sketch, rather than a picture of an earlier version that no longer shows what it does.
             shown.delete(id);
@@ -134,7 +138,7 @@ function useComponentThumb(definitionId: string, active: boolean, variants?: Rec
       clearTimeout(timer);
     };
     // `variants` is named by `selection`, which `id` carries.
-  }, [active, ready, opening, revision, definitionId, id]);
+  }, [active, ready, opening, revision, definitionId, id, loadedPacks]);
   return { url: picture?.url ?? null, failed: broken };
 }
 

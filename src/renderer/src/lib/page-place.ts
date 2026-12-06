@@ -11,7 +11,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { refKey } from '@shared/types';
 import { isShellPart, showsPart } from '@shared/page-shell';
 import { findParent } from '@engine/tree';
-import { placedSlot, resolveRef, treeFor } from './model';
+import { placedSlot, resolveRef, treeFor } from '@shared/model';
 
 export type PagePlaces = Record<string, ElementRef>;
 

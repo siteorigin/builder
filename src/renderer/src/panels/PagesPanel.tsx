@@ -18,7 +18,7 @@ import { PAGE_ADD_DRAFT } from '../lib/pending';
 import { previewAddress, previewPlace } from '../lib/preview-place';
 import { limitNote } from '../lib/kept-drafts';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { DraftInput, Field, SwitchRow, keepRefusedText, rovingKeys, useMenu, type MenuItem } from '../components/ui';
+import { DraftInput, Field, SwitchRow, dialogOpener, keepRefusedText, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip, TOOLTIP_DELAY } from '../components/Tooltip';
 import { isImeComposing } from '../lib/ime';
 import { openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
@@ -41,7 +41,7 @@ import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { saveOpenPost } from '../lib/post-draft';
 import { ancestorsOf, blockOf, dropOn, moved, outline, stepped, visiblePages, type Outline } from '../lib/page-outline';
 import { routeWithin } from '@shared/page-tree';
-import { reviewPostImport } from './PostImportReview';
+import { openImport } from './ImportDialog';
 import { StorefrontTemplates } from './Storefront';
 import { aiHandoffOffered, guestReaches, isRemoteShell, shellRole } from '../lib/remote-session';
 import { BlockedNote, readOnlyBlock } from '../components/BlockedNote';
@@ -209,7 +209,6 @@ export function PagesPanel() {
   const aiOffered = useStore(aiHandoffOffered);
   const role = useStore(shellRole);
   /** The WordPress export is being read: one at a time, held from before the post being written is saved. */
-  const [importing, setImporting] = useState(false);
   const importHeld = useRef(false);
   const optionsShown = useRef<MenuItem[]>([]);
   const optionsButton = useRef<HTMLButtonElement>(null);
@@ -1025,27 +1024,18 @@ export function PagesPanel() {
 
   // The files a site is imported from are the project's own computer's (#1964).
   const canImport = !snap.readOnly && !guest;
-  /**
-   * A menu opened again during the read holds focus until it is gone, so it goes before the review takes focus, and
-   * the review then gives focus back to the options button.
-   */
-  const closeMenuForReview = () => {
-    const inMenu = !!document.activeElement?.closest('[role="menu"]');
-    flushSync(() => menu.close());
-    if (inMenu) optionsButton.current?.focus();
-  };
-  /** Review importing a WordPress export, as Content's import does, once the post being written is saved (#2155). */
+  /** Open Import for the site's pages (#3695), as Content's Import does, once the post being written is saved (#2155). */
   const importPages = async () => {
     const opening = snap.workspaceKey;
+    // What focus goes back to: the options button the menu was opened from, captured before the menu goes.
+    const opener = dialogOpener();
     if (importHeld.current) return;
     importHeld.current = true;
-    setImporting(true);
     try {
       if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
-      await reviewPostImport('wordpress', null, opening, closeMenuForReview);
+      openImport({ collectionId: null, pages: true }, opening, opener);
     } finally {
       importHeld.current = false;
-      setImporting(false);
     }
   };
   /**
@@ -1063,11 +1053,10 @@ export function PagesPanel() {
   const importItems: MenuItem[] = canImport
     ? [
         {
-          id: 'import-wordpress',
-          label: importing ? 'Reading the export…' : 'Import from WordPress…',
+          id: 'import',
+          label: 'Import…',
           icon: <FileDown />,
-          description: 'Its pages come in as pages of the site, and any posts into Posts',
-          disabled: importing,
+          description: 'A WordPress export’s pages come in as pages of the site, and its posts into Posts',
           onSelect: () => void importPages()
         }
       ]

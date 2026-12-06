@@ -4,14 +4,13 @@
  * be), page-width styles are measured against the width a percentage is taken of, a drag's preview takes only the
  * values a drag can write, and a column preview stays until the page's own stylesheet shows every column as it did.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { gutters } from '../../src/renderer/src/lib/layout-drag';
 import { layoutOf } from '../../src/renderer/src/lib/payload';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 const FRAME = `<!doctype html><html><head><style>

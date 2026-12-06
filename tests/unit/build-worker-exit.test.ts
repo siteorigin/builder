@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toolsRun } from '../../src/main/runtime/project-tools';
 
 const links = vi.hoisted(() => ({ allowed: 0 }));
 vi.mock('../../src/runtime/windows-links', async (real) => {
@@ -42,7 +43,7 @@ describe('the build worker', () => {
       const { BUILT_EXIT_MS } = await import('../../src/runtime/worker');
       vi.useFakeTimers({ toFake: ['setTimeout'] });
       // No Vite in this folder: the build fails, and says so, as any finished build reports.
-      deliver({ data: { type: 'build', dir: root } });
+      deliver({ data: { type: 'build', dir: root, tools: toolsRun(root) } });
       // Polled on setImmediate, which is not faked: vi.waitFor would move the faked clock on.
       for (let i = 0; i < 20_000 && !posted.some((m) => m.type === 'built'); i++) await new Promise((r) => setImmediate(r));
       expect(posted.some((m) => m.type === 'built')).toBe(true);

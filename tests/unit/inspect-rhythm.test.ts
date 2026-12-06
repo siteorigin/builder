@@ -5,7 +5,7 @@
  * marked up as the generator marks them: hand-written pages that change one thing at a time, and the real Business
  * starter and worked eval pages rendered from the generator, which must stay quiet.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
@@ -17,8 +17,8 @@ import type { InstanceNode, LinkValue, PageDoc, ProjectState } from '@shared/typ
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { generateProject } from '@generator/index';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://rhythm.test';
 

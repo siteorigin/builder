@@ -3,12 +3,11 @@
  * frame: a pick shows on a code placement's part at once, stays until the page's own stylesheet shows the same, and
  * never outlives a refused save, a later revision, Preview, or a page that never catches up.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 const FRAME = `<!doctype html><html><head><style>

@@ -20,8 +20,8 @@ import { linkFromTarget, linkToTarget, richTextToMarkdown } from '@shared/richte
 import { blocksFromDom } from '@shared/richtext-tree';
 import { inlineLinkProblem } from '../../src/renderer/src/lib/link-problems';
 import { articleLinks } from '../../src/renderer/src/lib/article-links';
-import { describeLink } from '../../src/renderer/src/lib/find-content';
-import { starterCollectionOps } from '../../src/renderer/src/lib/content';
+import { describeLink } from '@shared/find-content';
+import { starterCollectionOps } from '@shared/content';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const site = () => createStarterState('business', 'Riverside Studio', false);

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
+import { toolsRun } from '../../src/main/runtime/project-tools';
 import { guardProjectFolder, within } from '../../src/runtime/folder-guard';
 
 const dirs: string[] = [];
@@ -142,7 +143,7 @@ describe('the preview worker', () => {
     try {
       await import('../../src/runtime/worker');
       // This folder has no Vite to load: the start fails after the guard is in place, as a server that started would.
-      deliver({ data: { type: 'start', dir: root } });
+      deliver({ data: { type: 'start', dir: root, tools: toolsRun(root) } });
       await expect.poll(() => posted.find((m) => m.type === 'start-failed')).toBeTruthy();
       // What the start threw is what the editor hears.
       expect(posted.find((m) => m.type === 'start-failed')?.message).toMatch(/vite/i);

@@ -16,7 +16,7 @@ import { makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { blocksSaving, introducedDiagnostics, validateState, type Diagnostic } from '@engine/validate';
 import { REUSABILITY_CODES } from '@engine/reusability';
-import { CHOICE_GROUP_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, STATE_OFF_CLASS, defFile, generateProject, nodeClass } from '@generator/index';
+import { CHOICE_GROUP_CLASS, CHOICE_OFF_CLASS, SCRIPTS_CLASS, STATE_OFF_CLASS, defFile, defKey, generateProject, nodeClass } from '@generator/index';
 import { notFoundSectionRoutes, publicationPlan, renderedContent } from '@generator/checks';
 import { UTIL_JS } from '@generator/runtime-files';
 import { getTheme } from '@catalogue/index';
@@ -630,7 +630,7 @@ describe('the generated site', () => {
     expect(html).toContain('Read the terms');
     // The small print its button discloses is in the page, hidden on screen until the button opens it.
     expect(openTag(html, nodeClass(def, 'details'))).toContain(STATE_OFF_CLASS);
-    const period = (p: string) => `so-${price.id.replace(/[^a-zA-Z0-9]/g, '-')}--period-${p}`;
+    const period = (p: string) => `so-${defKey(price.id)}--period-${p}`;
     const priceRoot = openTag(html, nodeClass(price, 'price-root'));
     expect(priceRoot).toContain(period('annual'));
     expect(priceRoot).not.toContain(period('monthly'));

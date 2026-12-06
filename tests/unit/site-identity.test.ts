@@ -20,7 +20,7 @@ import { documentGraph, searchPageUrl } from '@generator/structured-data';
 import { validateOperation } from '@shared/ops';
 import { SITE_SEO_ARGS } from '../../src/agent/seo-tools';
 import { checkAreaList, checkCoordinates, checkEmail, checkHoursList, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, openingHoursText, sitePublisher } from '@shared/site-identity';
-import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '@shared/held';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { ProjectSession } from '../../src/main/project/session';
 import { copy, image, run, seoSite } from './fixtures/seo-site';

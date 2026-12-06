@@ -12,7 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { commitOps, getState, setState, showLayer, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
 import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
-import { treeFor } from '../lib/model';
+import { treeFor } from '@shared/model';
 import { openEditorDestination } from '../lib/open-destination';
 import { componentRemovalReview, planSlotRemoval, type PlacementRow } from '../lib/removal-review';
 import { Badge, Details, FormStatus, GONE_ID, GoneClose, GoneNotice, SafeButton, ScrollList, Subject, type Detail } from './Dialogs';

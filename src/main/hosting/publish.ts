@@ -32,6 +32,7 @@ export const MAX_DEPLOY_FILES = 20_000;
 export function hostingStageOf(stage: ExportStage): { stage: HostingStage; done?: number; total?: number } | null {
   switch (stage.phase) {
     case 'prepare':
+    case 'tools':
     case 'build':
     case 'verify':
       return { stage: stage.phase };

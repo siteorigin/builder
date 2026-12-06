@@ -31,6 +31,11 @@ export interface ProjectTestOptions {
   execPath: string;
   /** The environment the run starts from (the preview's: projectEnv), to which its PATH and Node are added. */
   env: Record<string, string>;
+  /**
+   * The commands of the website tools that serve the project, wherever they are (project-tools.ts: toolsLocation().bin),
+   * found on the PATH by the script's own commands (`vitest`) as npm finds those of the project's own node_modules.
+   */
+  toolsBin?: string;
   /** Told the output so far, at most every `updateMs`, and once more at the end. */
   onOutput: (lines: string[]) => void;
   signal: AbortSignal;
@@ -164,7 +169,7 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
   const pathKey = platform === 'win32' ? (Object.keys(opts.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH') : 'PATH';
   const env: Record<string, string> = {
     ...opts.env,
-    [pathKey]: [shim, opts.env[pathKey]].filter(Boolean).join(platform === 'win32' ? ';' : ':'),
+    [pathKey]: [shim, opts.toolsBin, opts.env[pathKey]].filter(Boolean).join(platform === 'win32' ? ';' : ':'),
     ELECTRON_RUN_AS_NODE: '1',
     CI: '1',
     FORCE_COLOR: '0',

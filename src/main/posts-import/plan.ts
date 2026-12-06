@@ -5,7 +5,7 @@
  * before anything changes, and turns into one batch of operations: one change in the project's history, undone in one
  * step.
  */
-import type { AssetRecord, CollectionTaxonomy, EntryDoc, EntryImport, LinkValue, PageDoc, ProjectState, PropSchema, RichBlock, RichSpan, RichText } from '@shared/types';
+import type { AssetRecord, CollectionFieldSchema, CollectionTaxonomy, EntryDoc, EntryImport, LinkValue, PageDoc, ProjectState, PropSchema, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 export { postImportTargetProblem } from '@shared/collections';
 import { POSTS_COLLECTION_ID, archiveFolders, archiveRouteOwner, postImportTargetProblem, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
@@ -21,6 +21,8 @@ import { DEFAULT_TEXT_MAX, MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_R
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
+import { customFieldSchema, customFieldValue, offerCustomFields, type CustomFieldOffer } from './custom-fields';
+import { fieldValue } from '@engine/collections';
 import { parentFirstOrder } from '@shared/page-tree';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm, type SourceWidget } from './source';
 import { redirectRecords, redirectSourceProblem, redirectTargetKey } from '@shared/redirects';
@@ -48,16 +50,19 @@ const importedGalleryNodeId = (i: number) => `n_wpgallery${i + 1}`;
 /** The theme's section an imported page's text goes in, under the page's introduction with its title. */
 const PAGE_TEXT_SECTION = 'content.text';
 const PAGE_INTRO_SECTION = 'intro.page';
-/** A text, gallery or Page Builder section a posts import named, which updating its page takes for its own. */
-const IMPORTED_NODE = /^n_wp(text|gallery|so)\d+$/;
+/** A text, gallery, Page Builder or block-editor section a posts import named, which updating its page takes for its own. */
+const IMPORTED_NODE = /^n_wp(text|gallery|so|gb)\d+$/;
 /** The theme's section an imported page's pictures go in, between its text (#2230). */
 const PAGE_GALLERY_SECTION = 'media.gallery';
 /** The most galleries an imported page's pictures fill, beside its text sections. */
 const MAX_PAGE_GALLERIES = 8;
 /** The most sections an imported page's Page Builder widgets fill (#2154), beside its text sections and galleries. */
 const MAX_PAGE_WIDGETS = 24;
-/** The node an imported page's `i`th Page Builder section is (#2154). */
-const importedWidgetNodeId = (i: number) => `n_wpso${i + 1}`;
+/**
+ * The node an imported page's `i`th Page Builder section is (#2154), or its `i`th block-editor section (#3874): numbered
+ * apart, so a page with both finds each one's again when the other's change.
+ */
+const importedWidgetNodeId = (i: number, blocks = false) => `n_wp${blocks ? 'gb' : 'so'}${i + 1}`;
 
 /**
  * A section of the site's design a Page Builder widget of a new page fills (#2154), placed before the page's text or
@@ -68,6 +73,10 @@ export interface PlannedWidget {
   at: number;
   componentId: string;
   props: Record<string, unknown>;
+  /** One of a block-editor layout (#3874), numbered apart from Page Builder's (see importedWidgetNodeId). */
+  blocks?: true;
+  /** Its options by axis (#3874), each one the design has. */
+  variants?: Record<string, string>;
 }
 
 export interface PlannedPost {
@@ -93,6 +102,8 @@ export interface PlannedPost {
   terms: Partial<Record<TaxonomyId, string[]>>;
   /** Pictures carry media keys; links to other imported posts already go to their entries. */
   body: RichText;
+  /** The values of the custom fields the author chose to bring (#3879), by the collection field's name. */
+  values?: Record<string, unknown>;
   /** Its text links to entries of this import, so it is set once they all exist. */
   linksEntries: boolean;
   featured?: string;
@@ -217,6 +228,11 @@ export interface PostImportPlan {
   collection: { id: string; name: string; route: string; create: boolean };
   /** The collection's whole set of groupings after the import, when the import changes it. */
   taxonomies: Record<string, CollectionTaxonomy> | null;
+  /**
+   * The custom fields of a WordPress export's posts (#3879), as the review offers them, the ticked ones `chosen`; and
+   * the fields the collection has already, which a field the import adds goes beside.
+   */
+  customFields?: { offers: CustomFieldOffer[]; existing: Record<string, unknown> };
   /** Every category's and tag's name by ID, as they will be: what the review shows. */
   termLabels: Record<TaxonomyId, Record<string, string>>;
   newTerms: Record<TaxonomyId, string[]>;
@@ -265,8 +281,8 @@ export interface PostImportPlan {
    */
   postAddresses: Record<string, { to: string; pending?: true; entryId: string }>;
   /**
-   * The old site's category and tag archive addresses (`/category/<slug>/`, `/tag/<slug>/`, and any other the posts
-   * link to), kept working by sending visitors to the new archive: `pending` while no published post is filed under
+   * The old site's category, tag and author archive addresses (`/category/<slug>/`, `/tag/<slug>/`, `/author/<slug>/`, and
+   * any other the posts link to), kept working by sending visitors to the new archive (an author's to the collection's index): `pending` while no published post is filed under
    * it, so its archive is not there yet.
    */
   archiveRedirects: Array<{ from: string; to: string; pending?: true }>;
@@ -644,6 +660,9 @@ function termLinksFor(plan: PostImportPlan, posts: PlannedPost[], pages: Planned
   return { posts: posts.map((p) => ({ ...p, body: p.body.map(settle) })), pages: pages.map((p) => ({ ...p, sections: p.sections.map((section) => section.map(settle)) })) };
 }
 
+/** What a value of each kind of custom field is, as a note saying one wasn't names it (#3879). */
+const FIELD_KINDS: Record<CustomFieldOffer['type'], string> = { string: 'text', number: 'a number', boolean: 'yes or no', date: 'a date', link: 'a web address' };
+
 /**
  * Plans `source` into `state`'s collection `collectionId` (absent or null: Posts, made when the project has none; one
  * named must be a collection of articles the project has, edited here rather than synced). Never changes `state`. With
@@ -651,7 +670,7 @@ function termLinksFor(plan: PostImportPlan, posts: PlannedPost[], pages: Planned
  * read's posts and their plan are never both held whole. With `check: false`, what the engine would refuse is left
  * for checkPlan to find, against the same state.
  */
-export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home'; replaceStarter?: readonly string[] } = {}): PostImportPlan {
+export function planPostImport(state: ProjectState, source: ParsedSource, today = todayDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null; frontPage?: 'home'; replaceStarter?: readonly string[]; customFields?: readonly string[] } = {}): PostImportPlan {
   const problems: string[] = [];
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
@@ -754,6 +773,15 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   if (pagesIn.length && !textSection) skipped.push(`${pagesIn.length === 1 ? 'A page' : `${pagesIn.length} pages`}: the site’s design has no text section to hold ${pagesIn.length === 1 ? 'its' : 'their'} text.`);
   const sourcePages = textSection ? pagesIn : [];
   const pageIds = new Map<string, string>();
+  /**
+   * Whether page `p`'s block-editor layouts (#3874) come as its text: when, as sections of their own, they would part its
+   * text so that some of it is left out, where read as text it all fits.
+   */
+  const blocksAsText = (p: SourcePage) => {
+    if (!p.widgets?.some((w) => w.blocks)) return false;
+    const cut = (asText: boolean) => planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn), headingMax, asText).cut;
+    return cut(false) && !cut(true);
+  };
   // A page imported before, still in the project, is left as it is: links to it go to it where it now is.
   const pagesHere = new Set<string>();
   // The pages an earlier import filled that have an ID of their own (Home), by the ID the import knows them by.
@@ -772,7 +800,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const homePage = state.pages[state.site.homePageId];
   const front =
     homePage && !homePage.importedFrom && !homePage.id.startsWith('pg_wp') && ![...pageIds.values()].includes(homePage.id) && !Object.keys(homePage.nodes).some((id) => IMPORTED_NODE.test(id))
-      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn)).cut)
+      ? sourcePages.find((p) => p.frontPage && !p.draft && !p.unread && !pagesHere.has(p.key) && wordpressId(p) && p.oldPath && onWebsite(mount, p.oldPath) === '/' && !planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn), null, blocksAsText(p)).cut)
       : undefined;
   const intoHome = opts.frontPage === 'home' ? front : undefined;
   if (intoHome) pageIds.set(intoHome.key, homePage!.id);
@@ -796,7 +824,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // A link to one of its sections would lose its place once they go.
     if (pageLinkUses(state, held.pageId).some((u) => !!u.link.anchor)) return [];
     // Its text cut short would make it a draft, which can't stand where a published page did.
-    if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn)).cut) return [];
+    if (planPageText(p, pageIds, entryIds, [], gallerySection ? { media, missing: [], picturesIn, ...gallerySection } : null, false, widgetPlacer(state, p, media, [], picturesIn), null, blocksAsText(p)).cut) return [];
     // Known by the imported page and the starter page both: a choice made for one starter page never falls to another.
     return [{ p, id, key: `${id}>${held.pageId}`, starter: state.pages[held.pageId] }];
   });
@@ -913,7 +941,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // A page already here takes the source's text alone, planned as a new page's is, so it parts where that page's
     // galleries would be: its pictures are as the author has them (#2230).
     const here = pagesHere.has(p.key);
-    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, picturesIn, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing, picturesIn, here ? state.pages[pageIds.get(p.key)!] : undefined), headingMax);
+    const asText = !here && blocksAsText(p);
+    if (asText) notes.push('Its block editor layouts came as its text: as sections of their own, they would part its text into more sections than a page is given.');
+    const planned = planPageText(p, pageIds, entryIds, notes, gallerySection ? { media, missing: here ? [] : missing, picturesIn, ...gallerySection } : null, here, widgetPlacer(state, p, media, here ? [] : missing, picturesIn, here ? state.pages[pageIds.get(p.key)!] : undefined), headingMax, asText);
     const text = here ? { ...planned, sections: planned.sections.filter((x) => !isGallerySection(x)) } : planned;
     const { linkedPosts, linkedEntries } = entryLinksOf(read);
     if (opts.consume) {
@@ -1032,6 +1062,13 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     }
     return out;
   };
+  // The posts' own custom fields (#3879): each offered, and those the author ticked brought into the collection's fields.
+  const ownFields = existing?.settings.fields ?? {};
+  // A post already here whose text could not be read this time brings none of its values, so it says nothing of them.
+  const fieldOffers = source.kind === 'wordpress' ? offerCustomFields(source.posts.map((p) => (already.has(p.key) && p.unread ? undefined : p.customFields)), ownFields, new Set(opts.customFields ?? [])) : [];
+  const chosenFields = fieldOffers.filter((o) => o.chosen);
+  // Each value is checked as the field it goes in keeps it: the collection's own field, with its limits, or the new one.
+  const fieldSchemas = new Map(chosenFields.map((o) => [o.name, (o.existing ? ownFields[o.name] : customFieldSchema(o)) as CollectionFieldSchema]));
   const posts: PlannedPost[] = source.posts.map((p, i) => {
     const notes = [...p.notes];
     // A published post linking to one that arrives as a draft: the website can't be exported until one of them changes.
@@ -1091,6 +1128,23 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const { terms } = termsOf[i];
     notes.push(...termsOf[i].notes);
     if (was && p.unread) notes.push('Its text could not be read this time, so updating leaves the post already here as it is.');
+    const values: Record<string, unknown> = {};
+    for (const o of was && p.unread ? [] : chosenFields) {
+      const f = p.customFields && Object.hasOwn(p.customFields, o.key) ? p.customFields[o.key] : undefined;
+      if (!f) continue;
+      const v = customFieldValue(o, f);
+      let kept: unknown;
+      try {
+        kept = v === undefined ? undefined : fieldValue(state, fieldSchemas.get(o.name)!, v, o.label);
+      } catch {
+        kept = undefined;
+      }
+      const said = `Its ${o.label} (“${clip(f.value, 60).text}”) was left out`;
+      if (v === undefined) notes.push(`${said}: it is not ${FIELD_KINDS[o.type]}.`);
+      // Text the field would keep otherwise (run onto one line, say) is never changed on the way in.
+      else if (kept === undefined || (typeof v === 'string' && kept !== v)) notes.push(`${said}: the ${name} collection’s ${o.label} field doesn’t take it as it is.`);
+      else values[o.name] = kept;
+    }
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
     // A post already here keeps its own address and old addresses.
@@ -1184,6 +1238,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(excerpt ? { excerpt: excerpt.text } : {}),
       terms,
       body,
+      ...(Object.keys(values).length ? { values } : {}),
       linksEntries,
       ...(featured ? { featured } : {}),
       ...(featuredAlt ? { featuredAlt } : {}),
@@ -1470,17 +1525,30 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const listed = (p: PlannedPost, tax: TaxonomyId, id: string) => !p.draft && !!p.terms[tax]?.includes(id);
     const liveSkipping = (tax: TaxonomyId, id: string) => posts.some((p) => !p.existing && listed(p, tax, id)) || filed.some((e) => hasTerm(e, tax, id));
     const liveUpdating = (tax: TaxonomyId, id: string) => posts.some((p) => (!p.existing || !p.existing.unread) && listed(p, tax, id)) || filed.some((e) => !updated.has(e.id) && hasTerm(e, tax, id));
+    // Whether the collection has an index page for an author's archive address to go to.
+    const indexed = existing ? Object.hasOwn(collectionIndexRoutes(state), collectionId) : withPosts && archived && route !== '/';
+    // Each author the posts are by, by the slug their archive's address spells, with the posts that bring them.
+    const byAuthor = new Map<string, { id: string; keys: string[] }>();
+    source.posts.forEach((sp, i) => {
+      if (!sp.authorSlug || sp.authorSlug.includes('/') || !posts[i]) return;
+      const slug = normalizeRoute(`/${sp.authorSlug}/`, { oldAddress: true });
+      const found = byAuthor.get(slug) ?? { id: sp.authorSlug, keys: [] };
+      if (!found.keys.includes(sp.key)) found.keys.push(sp.key);
+      byAuthor.set(slug, found);
+    });
     const kept = new Map((Array.isArray(state.site.redirects) ? state.site.redirects : []).flatMap((r) => (typeof r?.from === 'string' ? [[lower(r.from), r] as const] : [])));
     // Each old address once, by where it sends visitors (null: it can't be kept, or needs nothing).
     const sent = new Map<string, string | null>();
     // `address` is the old site's, as it spelled it from its host's root.
-    const keep = (address: string, tax: TaxonomyId, term: { id: string; keys: string[] }): string | null => {
+    // `tax` is null for an author's archive, which goes to the collection's index (an author has no archive page here)
+    // and needs no published post, as the index is there whatever it lists.
+    const keep = (address: string, tax: TaxonomyId | null, term: { id: string; keys: string[] }): string | null => {
       const from = websiteRoute(mount, address);
       // Once by the website's route; one outside the folder (matched as it is spelled) by its own spelling.
       const asked = from === null ? `\0${address}` : lower(from);
       if (sent.has(asked)) return sent.get(asked)!;
       sent.set(asked, null);
-      const to = archiveRoute(route, { taxonomy: tax, id: term.id }, 1);
+      const to = tax ? archiveRoute(route, { taxonomy: tax, id: term.id }, 1) : route;
       // The review names it as the old site spelled it.
       const lose = (reason: string) => {
         archiveRedirectsLost.push({ from: address, to, reason });
@@ -1497,7 +1565,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       // Every part of it is a folder of the website, which some systems can't make with a device's name.
       const device = from.slice(1, -1).split('/').find(isDeviceName);
       if (device) return lose(`“${device}” can’t be the name of a folder on every computer`);
-      if (!termsOn) return lose(`the ${name} collection has no category and tag pages`);
+      if (tax ? !termsOn : !indexed) return lose(tax ? `the ${name} collection has no category and tag pages` : `the ${name} collection has no index page`);
       // One kept already that leads there (by an earlier import, or by hand) needs nothing; one leading elsewhere stays so.
       const was = kept.get(k);
       if (was) {
@@ -1509,18 +1577,21 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         return lose(holder ? heldBy(holder) : 'it already sends visitors somewhere else');
       }
       if (planned.has(k)) return lose('it is the address of an imported post');
+      if (!tax && aliases.has(k)) return lose('it is the address of a post or page already here');
       if (lower(to) === k) return null;
       const reserved = underArchiveFolder(route, from, folders) && archivePathTail(route, from, folders) !== null;
       const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
       sent.set(asked, to);
-      archiveRedirects.push({ from, to, ...(liveSkipping(tax, term.id) ? {} : { pending: true as const }) });
-      archiveSources[k] = { keys: term.keys, ...(liveUpdating(tax, term.id) ? {} : { updatePending: true as const }) };
+      archiveRedirects.push({ from, to, ...(tax && !liveSkipping(tax, term.id) ? { pending: true as const } : {}) });
+      archiveSources[k] = { keys: term.keys, ...(tax && !liveUpdating(tax, term.id) ? { updatePending: true as const } : {}) };
       return to;
     };
     // Every category's and tag's own archive on the old site, under its installation.
     for (const tax of taxes) for (const [slug, term] of bySlug[tax]) keep(`${home}/${tax === 'categories' ? 'category' : 'tag'}${slug}`, tax, term);
+    // And each author's, which goes to the collection's index.
+    for (const [slug, author] of byAuthor) keep(`${home}/author${slug}`, null, author);
     // Then any other archive address the posts link to (a category under another: `/category/farming/soil/`).
     for (const row of oldSiteLinks) {
       const old = oldTermAddress(row.url, home, mount);
@@ -1536,7 +1607,6 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     // published (#2278): to the term's own archive when it is there however the posts already here are imported, else
     // to the collection's index. Only while the website has that index; otherwise they stay the old site's.
     // Each chosen way (skipping the posts already here or updating them) narrows those to its own: see selectPlan.
-    const indexed = existing ? Object.hasOwn(collectionIndexRoutes(state), collectionId) : withPosts && archived && route !== '/';
     const local = new Map<string, LinkValue | null>();
     const live = { skip: new Set<string>(), update: new Set<string>() };
     // The term an earlier import of this very site sends this address to, while a post it brought is filed under it
@@ -1637,6 +1707,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}), ...(source.postTypes ? { postTypes: source.postTypes } : {}) },
     collection: { id: collectionId, name, route, create: !existing && withPosts },
     taxonomies: taxChanged ? taxonomies : null,
+    ...(fieldOffers.length ? { customFields: { offers: fieldOffers, existing: structuredClone(ownFields) as Record<string, unknown> } } : {}),
     termLabels: Object.fromEntries(Object.keys(TAXONOMIES).map((tax) => [tax, Object.fromEntries(Object.entries(taxonomies[tax]?.terms ?? {}).map(([id, v]) => [id, v.label]))])) as PostImportPlan['termLabels'],
     newTerms,
     newTermIds,
@@ -1692,7 +1763,7 @@ function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, tex
       if (previous === 'gallery') galleries[galleries.length - 1].push(id);
       else galleries.push([id]);
       previous = 'gallery';
-    } else if (/^n_wpso\d+$/.test(id)) previous = null; // A Page Builder section (#2154) parts the galleries either side.
+    } else if (/^n_wp(?:so|gb)\d+$/.test(id)) previous = null; // A Page Builder or block-editor section parts the galleries either side.
   }
   // Names for more of them, none any node of the page has: as many as the source's text has more of between two runs.
   const wanted = (sections: number[], gap: number) => sections.filter((g) => Math.min(g, galleries.length) === gap).length;
@@ -2140,7 +2211,9 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
       } catch {
         return null;
       }
-      out.push({ componentId, props: whole });
+      // Its options the design has: one it lacks leaves the design's own.
+      const variants = Object.fromEntries(Object.entries(section.variants ?? {}).filter(([axis, option]) => !!def.variantAxes && Object.hasOwn(def.variantAxes, axis) && Object.hasOwn(def.variantAxes[axis].options, option)));
+      out.push({ componentId, props: whole, ...(Object.keys(variants).length ? { variants } : {}), ...(w.blocks ? { blocks: true as const } : {}) });
     }
     if (record && out.length) {
       missing.push(...lost);
@@ -2155,13 +2228,19 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
   // turn, so each widget's are found by their names. One whose sections the page no longer has at all came as text, or
   // its sections were removed: its words come as text.
   let made = 0;
+  const numbered = { so: 0, gb: 0 };
+  // A page with no block-editor section had its layouts come as its text (#3874): they take none of its allowance.
+  const blockSections = !!here?.rootIds.some((id) => /^n_wpgb\d+$/.test(id));
   // One past the most sections a page is given was left out then, and is again (see planPageText).
   const keep = (w: SourceWidget): 'kept' | 'text' | 'over' => {
+    if (w.blocks && !blockSections) return 'text';
     const would = place(w, false);
     if (!would) return 'text';
     if (made + would.length > MAX_PAGE_WIDGETS) return 'over';
-    const ids = would.map((_, i) => importedWidgetNodeId(made + i));
+    const from = numbered[w.blocks ? 'gb' : 'so'];
+    const ids = would.map((_, i) => importedWidgetNodeId(from + i, !!w.blocks));
     made += would.length;
+    numbered[w.blocks ? 'gb' : 'so'] += would.length;
     return here && ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id)) ? 'kept' : 'text';
   };
   return { place, keep, noted };
@@ -2293,7 +2372,8 @@ function planPageText(
   gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; picturesIn: string; max: number; min: number; captions: number; headingMax: number } | null,
   updating = false,
   place: WidgetPlacer | null = null,
-  headingMax: number | null = null
+  headingMax: number | null = null,
+  blocksAsText = false
 ): { sections: RichText[]; gaps: number[]; cut: boolean; textCut: boolean; sectionsCut: boolean; widgets: PlannedWidget[] } {
   const relinkPages = pageRelinker(pageIds, notes);
   // A page's text links to the imported posts' entries as a post's does (#2278).
@@ -2355,6 +2435,11 @@ function planPageText(
           runs.push({ widgets: [] });
         } else if (kept === 'over') overAgain += w.sections.length;
         else w.fallback.forEach(take);
+        continue;
+      }
+      // A block-editor layout comes as text when its sections would cut the page's text short (see blocksAsText).
+      if (blocksAsText && w.blocks) {
+        w.fallback.forEach(take);
         continue;
       }
       const filled = place ? place.place(w, true) : null;
@@ -2685,8 +2770,11 @@ function fitBlock(b: RichBlock): RichBlock[] {
 export function planOperations(plan: PostImportPlan, assetIds: Map<string, string>, assets: AssetRecord[] = [], { addToNavigation = false }: { addToNavigation?: boolean } = {}): EditOperation[] {
   const ops: EditOperation[] = assets.map((asset) => ({ type: 'asset.add', asset }) as EditOperation);
   const c = plan.collection;
-  if (c.create) ops.push({ type: 'collection.create', collectionId: c.id, ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}), ...(addToNavigation ? { addToNavigation } : {}) } as EditOperation);
-  else if (plan.taxonomies) ops.push({ type: 'collection.update', collectionId: c.id, taxonomies: plan.taxonomies } as EditOperation);
+  // The custom fields the author chose that a post brings a value for (#3879), beside the collection's own.
+  const added = (plan.customFields?.offers ?? []).filter((o) => o.chosen && !o.existing && plan.posts.some((p) => p.values && Object.hasOwn(p.values, o.name)));
+  const fields = added.length ? { fields: { ...plan.customFields!.existing, ...Object.fromEntries(added.map((o) => [o.name, customFieldSchema(o)])) } } : {};
+  if (c.create) ops.push({ type: 'collection.create', collectionId: c.id, ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}), ...fields, ...(addToNavigation ? { addToNavigation } : {}) } as EditOperation);
+  else if (plan.taxonomies || added.length) ops.push({ type: 'collection.update', collectionId: c.id, ...(plan.taxonomies ? { taxonomies: plan.taxonomies } : {}), ...fields } as EditOperation);
   // The pages, each with its introduction and search settings, before any text that links to them; their text comes
   // once the entries it may link to are made too (#2278), each section named so a later update finds it (#2276).
   const pages = plan.pages.filter((p) => !p.existing);
@@ -2736,6 +2824,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       ...(p.excerpt ? { excerpt: p.excerpt } : {}),
       ...(featured ? { featuredImage: featured, ...(p.featuredAlt ? { featuredImageAlt: p.featuredAlt } : {}) } : {}),
       terms: p.terms,
+      ...(p.values ? { values: p.values } : {}),
       ...(p.linksEntries ? {} : { body: body(p) }),
       ...seoFields(p.seo),
       ...(socialImage ? { socialImage } : {}),
@@ -2764,6 +2853,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         // The source's description goes with its picture; one it doesn't describe goes back to the library's suggestion.
         ...(featured ? { featuredImage: featured, featuredImageAlt: p.featuredAlt ?? null } : p.featured || p.keepFeatured ? {} : { featuredImage: null }),
         terms: p.terms,
+        ...(p.values ? { values: p.values } : {}),
         body: body(p),
         ...seoFields(p.seo, true),
         ...(socialImage ? { socialImage } : {})
@@ -2777,12 +2867,12 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
     let texts = 0;
     let galleries = 0;
     // Its Page Builder sections (#2154) where they are among them, each picture the library's, or none when it could not be added.
-    let filled = 0;
+    const filled = { so: 0, gb: 0 };
     const widgetsAt = (at: number) => {
       for (const w of p.widgets ?? []) {
         if (w.at !== at) continue;
         const props = mapPropValues(w.props, { image: (img) => ({ assetId: assetIds.get(img.assetId) ?? null, alt: assetIds.has(img.assetId) ? img.alt : '' }) });
-        ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(filled++), owner, componentId: w.componentId, props } as EditOperation);
+        ops.push({ type: 'node.insert', newNodeId: importedWidgetNodeId(w.blocks ? filled.gb++ : filled.so++, !!w.blocks), owner, componentId: w.componentId, props, ...(w.variants ? { variants: w.variants } : {}) } as EditOperation);
       }
     };
     let carried: string | null = null;

@@ -3,14 +3,13 @@
  * on another origin, as the editor's preview is. The host page stands in for the editor: it answers the bridge's
  * check of each destination, as Canvas does with inlineLinkProblem, and says when it kept nothing of an edit.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { inlineLinkProblem, linkFieldProblem } from '../../src/renderer/src/lib/link-problems';
 import { createStarterState } from '@catalogue/starters';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 

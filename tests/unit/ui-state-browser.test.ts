@@ -5,8 +5,7 @@
  * every panel with its own layout, under its tab's label. In the editor, with the real preview bridge, a click on a
  * tab in Edit selects it and changes nothing, nor do the arrow keys, while Preview runs the tabs as visitors do.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProjectState, UiStateSchema } from '@shared/types';
@@ -16,8 +15,8 @@ import { generateProject } from '@generator/index';
 import { eq, uiState } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR as FOUNDATION } from './fixtures/packs';
 import { bundle, removeRendered, serverHtml } from './generated-site';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://tabs.test';
 const SESSION = 'so-test';

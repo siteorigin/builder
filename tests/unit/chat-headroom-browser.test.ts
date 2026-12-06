@@ -22,14 +22,14 @@ const ENTRY = [
   `import { Chat } from ${src('renderer/src/panels/Chat')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   "const provider = { id: 'local', label: 'Local', configured: true, source: 'stored', storage: 'local-file', models: [{ id: 'local-a', label: 'Local A' }] };",
-  'window.mount = (state) => {',
-  "  const settings = { ai: { provider: 'local', models: { openai: '', anthropic: '', local: 'local-a' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow: 8192, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: true }, developerMode: false };",
+  "window.mount = (state, contextWindow = 8192, scope = 'selection') => {",
+  "  const settings = { ai: { provider: 'local', models: { openai: '', anthropic: '', local: 'local-a' }, local: { baseURL: 'http://127.0.0.1:9/v1', allowRemote: false, toolMode: 'native', contextWindow, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: true }, developerMode: false };",
   '  window.bridge.settings = settings;',
   '  window.bridge.providers = [provider];',
   '  flushSync(() => useStore.setState({',
   "    screen: 'editor', snapshot: { workspaceKey: 'w', dir: '/project', state, revision: 1, history: { canUndo: false, canRedo: false, entries: [] } }, pageId: state.site.homePageId, selection: null,",
   "    settings, providers: [provider], conversation: { id: 'c_1', title: 'Home', createdAt: '2026-11-29T00:00:00.000Z', messages: [] },",
-  "    chatMode: 'edit', aiOpen: true, mode: 'edit', chatContextEnabled: { page: true, scope: 'selection' }",
+  "    chatMode: 'edit', aiOpen: true, mode: 'edit', chatContextEnabled: { page: true, scope }",
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
@@ -107,6 +107,35 @@ describe.skipIf(!browserInstalled)('headroom warning for layers selected togethe
     const state = applyOperations(made, ['One', 'Two'].map((text) => ({ type: 'node.insert' as const, owner, parentId, primitive: 'heading' as const, text }))).state;
     return { state, definitionId: def.id };
   };
+
+  // This page in a small native window takes the page tool's compact form (#3862), which leaves a message room; the
+  // whole site does not.
+  it.each([
+    ['page', 0],
+    ['site', 1]
+  ] as const)('warns a %s request in a 12,288-token native window as its tools leave room', async (scope, warned) => {
+    const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    try {
+      context.setDefaultTimeout(5_000);
+      const page = await context.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (e) => errors.push(e.message));
+      await page.route(`${SITE}/**`, (route) =>
+        new URL(route.request().url()).pathname === '/app.js'
+          ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+          : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+      );
+      await page.goto(`${SITE}/`);
+      await page.evaluate(([s, sc]) => (globalThis as unknown as { mount(s: unknown, w: number, sc: string): void }).mount(s, 12_288, sc), [project().state as unknown, scope] as const);
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Tighten the wording of the hero');
+      const warning = page.locator('.composer .headroom-note, .headroom-live .headroom-note');
+      await expect.poll(() => warning.count()).toBe(warned);
+      if (warned) expect(await warning.textContent()).toContain("fill most of the local model's 12,288-token context");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 
   it.each(['page sections', "layers of a component's design"])('says the window is too small for %s selected together, not for one of them', async (where) => {
     const context = await browser.newContext({ viewport: { width: 1000, height: 800 } });

@@ -1,7 +1,8 @@
 /**
- * Pages' options menu (#2609, #2719), in a real browser: where editing the header menu and importing a WordPress export
- * live, reached by pointer and by keyboard, the import busy while the export is being read, each gone where it isn't
- * allowed, in a header that still fits. The Command menu's Edit header menu… does what the options' own does.
+ * Pages' options menu (#2609, #2719), in a real browser: where editing the header menu and Import (#3695) live, reached
+ * by pointer and by keyboard, Import busy while what was chosen is being read and its review taking its place, each gone
+ * where it isn't allowed, in a header that still fits. The Command menu's Edit header menu… does what the options' own
+ * does.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -32,9 +33,11 @@ const ENTRY = [
   'const state = window.__project;',
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'pages', pageId: state.site.homePageId, snapshot: { state, dir: window.__dir, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { id: 'editor-sidebar', className: 'side-panel', style: { width: 280, height: '100vh' } }, h('div', { className: 'side-panel-view' }, h(PagesPanel)))));",
-  // Stands in for the import review: the app's own dialog, shown while the store holds the review.
-  `import { Modal } from ${renderer('components/ui')};`,
-  'const Review = () => useStore((s) => s.modal?.kind) === "post-import" ? h(Modal, { title: "Import review", onClose: () => useStore.setState({ modal: null }) }, "Posts") : null;',
+  // Import itself, and a stand-in for the review that takes its place: the app's own dialog, shown while the store holds
+  // the review, with the focus handoff the editor gives it.
+  `import { DialogHandoff, Modal } from ${renderer('components/ui')};`,
+  `import { ImportDialog } from ${renderer('panels/ImportDialog')};`,
+  'const Review = () => { const m = useStore((s) => s.modal); return m?.kind === "import" ? h(ImportDialog, { key: m.id, id: m.id, opening: m.opening, target: m.target, opener: m.opener }) : m?.kind === "post-import" ? h(DialogHandoff.Provider, { value: m.opener ?? null }, h(Modal, { title: "Import review", onClose: () => useStore.setState({ modal: null }) }, "Posts")) : null; };',
   `import { CommandMenu } from ${renderer('panels/CommandMenu')};`,
   'const Commands = () => useStore((s) => s.modal?.kind) === "cmdk" ? h(CommandMenu) : null;',
   "flushSync(() => createRoot(document.body.appendChild(document.createElement('div'))).render(h(Commands)));",
@@ -47,20 +50,23 @@ const ENTRY = [
 ].join('\n');
 
 /**
- * The preload bridge: every call answers nothing, but reading a WordPress export is held until the test answers it
- * (with a choice the author cancelled, or with a review to show).
+ * The preload bridge: every call answers nothing, but each read Import asks for is held until the test answers it
+ * (with a choice the author cancelled, or with a review to show: the latest read unless another is named), and the
+ * reviews let go of are recorded.
  */
 const BRIDGE = `
   window.reads = [];
+  window.held = [];
+  window.cancelled = [];
+  window.cancelRead = (i = window.held.length - 1) => window.held[i]({ ok: false });
+  window.finishRead = (i = window.held.length - 1) => window.held[i]({ ok: true, kind: 'posts', preview: { id: 'preview-' + (i + 1) } });
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => {
-      if (path !== 'project.reviewPostImport') return any('');
+      if (path === 'project.cancelPostImport') return void window.cancelled.push(args[0]);
+      if (path !== 'project.reviewContentImport') return any('');
       window.reads.push(args);
-      return new Promise((answer) => {
-        window.cancelRead = () => answer({ ok: false });
-        window.finishRead = () => answer({ ok: true, preview: { id: 'preview-1' } });
-      });
+      return new Promise((answer) => window.held.push(answer));
     }
   });
   window.builder = any('');
@@ -95,7 +101,7 @@ const noHeaderMenu = { ...state, site: { ...state.site, shell: { ...state.site.s
 /** Stands in for the Inspector's links list, which Edit header menu… focuses. */
 const LINKS = '<div id="dock-panel-inspect"><div data-list="links"><div class="list-editor-head"><button class="title">First link</button></div></div></div>';
 
-const IMPORT = /^Import from WordPress…/;
+const IMPORT = /^Import…/;
 const options = (p: Page) => p.getByRole('button', { name: 'Pages options' });
 const headerItem = (p: Page) => p.getByRole('menuitem', { name: /^Edit header menu…/ });
 const onLinks = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.closest('[data-list="links"]')`);
@@ -106,14 +112,18 @@ const elsewhere = (p: Page) => p.evaluate("window.store.setState({ rightTab: 'st
 const openCommands = (p: Page) => p.evaluate("window.store.setState({ modal: { kind: 'cmdk' } })");
 const search = (p: Page) => p.getByRole('combobox', { name: 'Search pages, sections, content and commands' });
 const headerCommand = (p: Page) => p.getByRole('option', { name: /Edit header menu/ });
-const item = (p: Page) => p.getByRole('menuitem', { name: /WordPress|Reading the export/ });
+const item = (p: Page) => p.getByRole('menuitem', { name: IMPORT });
+const importDialog = (p: Page) => p.getByRole('dialog', { name: 'Import', exact: true });
+const chooseFile = (p: Page) => importDialog(p).getByRole('button', { name: 'Choose a file…' });
+const chooseFolder = (p: Page) => importDialog(p).getByRole('button', { name: 'Choose a folder…' });
+const PAGES = { collectionId: null, pages: true };
 const reads = (p: Page) => p.evaluate<unknown[][]>('window.reads');
 /** The focused menu item's words (the menu itself holds the same words while no item has focus yet). */
 const focusedItem = (p: Page) => p.evaluate<string>(`document.activeElement?.getAttribute('role') === 'menuitem' ? document.activeElement.textContent : ''`);
 /** Focus is on the options button itself (its menu has the same name). */
 const onButton = (p: Page) => p.evaluate<boolean>(`!!document.activeElement?.matches('button.pages-head-options')`);
 const setReadOnly = (p: Page, readOnly: { reason: string; canUnlock: boolean } | null) => p.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, readOnly: ${JSON.stringify(readOnly)} } }))`);
-const anyImport = (p: Page) => p.getByText(/Import from WordPress/).count();
+const anyImport = (p: Page) => p.getByText(IMPORT).count();
 
 interface Head {
   scroll: number;
@@ -170,34 +180,41 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
     }
   }
 
-  it('holds Import from WordPress, with what it brings, in place of a button under the list', () =>
+  it('holds Import…, with what it brings, in place of a button under the list, and opens Import for the site’s pages', () =>
     withPanel(async (page) => {
-      expect(await page.getByRole('button', { name: /Import from WordPress/ }).count()).toBe(0);
+      expect(await page.getByRole('button', { name: IMPORT }).count()).toBe(0);
       await options(page).click();
       // No page here is under another, so there is nothing to expand or collapse.
       expect(await page.getByRole('menuitem', { name: /Expand all|Collapse all/ }).count()).toBe(0);
       // By class: the open menu hides the rest of the page from role queries.
       expect(await page.locator('.pages-head-options').getAttribute('aria-expanded')).toBe('true');
-      expect(await item(page).textContent()).toContain('Import from WordPress…');
-      expect(await item(page).textContent()).toContain('Its pages come in as pages of the site, and any posts into Posts');
+      expect(await item(page).textContent()).toContain('Import…');
+      expect(await item(page).textContent()).toContain('A WordPress export’s pages come in as pages of the site, and its posts into Posts');
       await item(page).click();
-      await expect.poll(() => reads(page)).toEqual([['wordpress', 'w1', null, expect.stringMatching(/^post-read-/)]]);
+      await importDialog(page).waitFor();
+      expect(await importDialog(page).getByText('Into the site’s pages, with any posts into Posts').count()).toBe(1);
+      // Nothing is read until a file or folder is chosen or dropped.
+      expect(await reads(page)).toEqual([]);
+      await chooseFile(page).click();
+      // With an ID of its own, which names its progress and its Cancel (#3691).
+      await expect.poll(() => reads(page)).toEqual([['w1', PAGES, { choose: 'file' }, expect.stringMatching(/^post-read-/)]]);
     }));
 
-  it('says it is reading while the export is read, and cannot start it twice', () =>
+  it('says it is reading while what was chosen is read, and cannot start another', () =>
     withPanel(async (page) => {
       await options(page).click();
       await item(page).click();
+      await chooseFolder(page).click();
       await expect.poll(async () => (await reads(page)).length).toBe(1);
-      await options(page).click();
-      expect(await item(page).textContent()).toContain('Reading the export…');
-      expect(await item(page).getAttribute('aria-disabled')).toBe('true');
-      await item(page).click({ force: true });
+      await expect.poll(() => importDialog(page).getByRole('status').textContent()).toContain('Reading…');
+      expect(await chooseFile(page).isDisabled()).toBe(true);
+      expect(await chooseFolder(page).isDisabled()).toBe(true);
+      await chooseFile(page).click({ force: true });
       expect((await reads(page)).length).toBe(1);
-      // The menu left open follows the read to its end.
+      // The author closed the chooser: the dialog is as it was, saying nothing.
       await page.evaluate('window.cancelRead()');
-      await expect.poll(() => item(page).textContent()).toContain('Import from WordPress…');
-      expect(await item(page).getAttribute('aria-disabled')).toBeNull();
+      await expect.poll(() => chooseFile(page).isEnabled()).toBe(true);
+      expect(await importDialog(page).getByRole('alert').count()).toBe(0);
     }));
 
   it('works by keyboard, and gives focus back to its button', () =>
@@ -215,28 +232,96 @@ describe.skipIf(!browserInstalled)('the Pages options menu (#2609, #2719)', { ti
       await page.keyboard.press('ArrowDown');
       await expect.poll(() => focusedItem(page)).toMatch(IMPORT);
       await page.keyboard.press('Enter');
-      await expect.poll(async () => (await reads(page)).length).toBe(1);
-      await expect.poll(() => onButton(page)).toBe(true);
+      await importDialog(page).waitFor();
       expect(await page.getByRole('menu').count()).toBe(0);
+      // Focus in the dialog, on its first chooser; Escape closes it and gives focus back to the options button.
+      await expect.poll(() => page.evaluate<string>(`document.activeElement?.textContent ?? ''`)).toContain('Choose a file…');
+      await page.keyboard.press('Escape');
+      await expect.poll(() => importDialog(page).count()).toBe(0);
+      await expect.poll(() => onButton(page)).toBe(true);
     }));
 
-  it('gives way to the review when it was opened again during the read, and the review gives focus back to its button', () =>
+  it('gives way to the review when the read ends, and the review gives focus back to its button', () =>
     withPanel(async (page) => {
       await options(page).click();
       await item(page).click();
+      await chooseFile(page).click();
       await expect.poll(async () => (await reads(page)).length).toBe(1);
-      await options(page).click();
-      await item(page).waitFor();
       await page.evaluate('window.finishRead()');
       const review = page.getByRole('dialog', { name: 'Import review' });
       await review.waitFor();
-      await expect.poll(() => page.getByRole('menu').count()).toBe(0);
-      // Past the closing menu's own, deferred, return of focus.
+      expect(await importDialog(page).count()).toBe(0);
+      expect(await page.evaluate('window.store.getState().modal.target')).toEqual(PAGES);
+      // Past the closing dialog's own, deferred, return of focus.
       await page.waitForTimeout(100);
       expect(await page.evaluate<boolean>(`!!document.activeElement?.closest('[role="dialog"]')`)).toBe(true);
       await page.keyboard.press('Escape');
       await expect.poll(() => review.count()).toBe(0);
       await expect.poll(() => onButton(page)).toBe(true);
+      expect(await page.evaluate('window.cancelled')).toEqual([]);
+    }));
+
+  it('lets go of a read whose Import was closed, even one that ends after the next Import’s', () =>
+    withPanel(async (page) => {
+      // Import A reads, and is closed before it is done.
+      await options(page).click();
+      await item(page).click();
+      await chooseFile(page).click();
+      await expect.poll(async () => (await reads(page)).length).toBe(1);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => importDialog(page).count()).toBe(0);
+      // Import B reads, and its review opens.
+      await options(page).click();
+      await item(page).click();
+      await chooseFolder(page).click();
+      await expect.poll(async () => (await reads(page)).length).toBe(2);
+      await page.evaluate('window.finishRead(1)');
+      await page.getByRole('dialog', { name: 'Import review' }).waitFor();
+      // A's read ends last: its review is let go of, and B's stays.
+      await page.evaluate('window.finishRead(0)');
+      await expect.poll(() => page.evaluate('window.cancelled')).toEqual(['preview-1']);
+      expect(await page.evaluate('window.store.getState().modal.preview.id')).toBe('preview-2');
+      expect(await page.getByRole('dialog', { name: 'Import review' }).count()).toBe(1);
+    }));
+
+  it('lets go of a closed Import’s read that ends while the next Import is still reading', () =>
+    withPanel(async (page) => {
+      await options(page).click();
+      await item(page).click();
+      await chooseFile(page).click();
+      await expect.poll(async () => (await reads(page)).length).toBe(1);
+      await page.keyboard.press('Escape');
+      await expect.poll(() => importDialog(page).count()).toBe(0);
+      await options(page).click();
+      await item(page).click();
+      await chooseFolder(page).click();
+      await expect.poll(async () => (await reads(page)).length).toBe(2);
+      // A ends first, while B is still Import, reading: B goes on as it was.
+      await page.evaluate('window.finishRead(0)');
+      await expect.poll(() => page.evaluate('window.cancelled')).toEqual(['preview-1']);
+      expect(await page.evaluate('window.store.getState().modal.kind')).toBe('import');
+      expect(await importDialog(page).getByRole('status').textContent()).toContain('Reading…');
+      await page.evaluate('window.finishRead(1)');
+      await page.getByRole('dialog', { name: 'Import review' }).waitFor();
+      expect(await page.evaluate('window.store.getState().modal.preview.id')).toBe('preview-2');
+    }));
+
+  it('goes on from nothing read while the project was being left, and is ready again if the author stays', () =>
+    withPanel(async (page) => {
+      await options(page).click();
+      await item(page).click();
+      await chooseFile(page).click();
+      await expect.poll(async () => (await reads(page)).length).toBe(1);
+      // Leaving is asked for while the export is read, and the read ends before the author answers.
+      await page.evaluate('window.store.setState({ leaving: true })');
+      await page.evaluate('window.finishRead()');
+      await expect.poll(() => page.evaluate('window.cancelled')).toEqual(['preview-1']);
+      expect(await page.evaluate('window.store.getState().modal.kind')).toBe('import');
+      // The author chose to stay: Import is as it was, and takes another file.
+      await page.evaluate('window.store.setState({ leaving: false })');
+      await expect.poll(() => chooseFile(page).isEnabled()).toBe(true);
+      await chooseFile(page).click();
+      await expect.poll(async () => (await reads(page)).length).toBe(2);
     }));
 
   it('offers Edit header menu… first, which selects the header’s menu and lands on its links', () =>

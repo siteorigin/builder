@@ -2,7 +2,7 @@ import { axesOf } from '@shared/variants';
 import { useId, useMemo } from 'react';
 import { Component, MousePointerClick, Sparkles, PanelBottom, PanelTop, FileText, LayoutTemplate, FileCode2 } from 'lucide-react';
 import type { ProjectState, ComponentDefinition } from '@shared/types';
-import { studioVariants, studioChoices } from '../../lib/studio';
+import { studioVariants, studioChoices } from '@shared/studio';
 import { overviewPlaces, codeParents, componentLineage, showOverviewPlace } from '../../lib/component-overview';
 import { useStore, toast, setState } from '../../store';
 import { Tooltip } from '../../components/Tooltip';

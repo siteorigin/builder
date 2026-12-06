@@ -17,7 +17,7 @@ import { normalizeColorText } from '@shared/color-names';
 import { codeImportantProps, codeTakesOverrides } from '@engine/tree';
 import { designCalled, effectiveTokens } from '@generator/index';
 import { repeatedPartList } from '@shared/item-styles';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 
 /**
  * The properties shown before their save: colour and type, whose CSS is plain declarations that follow the site's

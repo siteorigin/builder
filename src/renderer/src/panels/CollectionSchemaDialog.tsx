@@ -19,7 +19,7 @@ import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
 import { DisclosureMark } from '../components/Disclosure';
 import { Tooltip } from '../components/Tooltip';
-import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFeedNote, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleChoices, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '../lib/content';
+import { ADDABLE_CELL_TYPES, FIELD_TYPE_LABELS, addCell, cellProblems, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFeedNote, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldRow, normalizePrefix, retypeCell, retypeRow, rowCells, rowTitleKey, rowWithCells, titleChoices, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CellRow, type CollectionFieldType, type FieldRow, type ListCellType, type SchemaDraft } from '@shared/content';
 import { isImeComposing } from '../lib/ime';
 import { collectionLanguage, collectionTranslationMembers, inheritedCollectionLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';

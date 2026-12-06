@@ -4,12 +4,11 @@
  * there a moment later. The bridge loads such a page again until the server has it; a visitor's broken link stays
  * missing. Runs the real bridge in a real browser frame on another origin, as the editor's preview is.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';

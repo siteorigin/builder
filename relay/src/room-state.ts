@@ -3,14 +3,11 @@ import type { GuestRole } from '../../src/shared/live/limits';
 import type { Participant } from '../../src/shared/live/messages';
 
 /**
- * A room as the relay holds it. It lives in the SessionRoom's memory and, so it survives hibernation, as a copy in
- * every one of the room's socket attachments: never in Durable Object storage, which holds only the alarm. When the
- * session ends every copy is dropped with its socket. The copy is bounded (at most eight guests, short fields) so it
- * fits well inside the 16 KiB a socket attachment may hold.
+ * A room as the relay holds it: in the SessionRoom's memory, and written to its Durable Object storage (ROOM_KEY) with
+ * every change, so the room outlives the object being evicted, hibernating or restarted by a deployment. When the
+ * session ends, expires or its host stays away too long, the stored copy is deleted with the alarm.
  */
 export interface RoomSnapshot {
-  /** Bumped on every change, so the newest copy wins when the room is rebuilt from its sockets. */
-  revision: number;
   roomId: string;
   /** The host's Ed25519 public key, base64url: what a reconnecting host must prove it holds. */
   publicKey: string;
@@ -20,13 +17,18 @@ export interface RoomSnapshot {
   locked: boolean;
   /** The connection the host is on, or null while it is away. */
   hostConnectionId: string | null;
+  /**
+   * How long the room waits for its host to prove itself again after its connection drops: the relay's setting when
+   * the room opened, told to the host in room:ready, so a deployment that changes the setting never changes it for a
+   * room already open.
+   */
+  hostGraceMs: number;
   /** While the host is away: when the room closes unless it proves itself again. */
   hostGraceUntil: number | null;
   /**
    * The page the host's latest presence was on, without its selection, so a guest let in or back later can follow the
    * host before it next moves; null until the host has said. It changes only when the host goes to another page or
-   * width, never with each selection, and it is bounded (an ID, a width and one preview path of at most 2 KiB of
-   * ASCII), so every socket's copy of the room stays inside its attachment limit. A host that reconnects keeps it.
+   * width, never with each selection, so it costs a storage write only then. A host that reconnects keeps it.
    */
   hostPage: HostPage | null;
   /** In the order they asked to join. */
@@ -89,9 +91,10 @@ export interface SocketAttachment {
   nonce?: string;
   /** Whose socket a `guest` socket is. */
   guestId?: string;
-  /** The room's latest copy (see RoomSnapshot); null once retired or before the room exists. */
-  room: RoomSnapshot | null;
 }
+
+/** The storage key the room is kept under (see RoomSnapshot). */
+export const ROOM_KEY = 'room';
 
 /** Where the host is: what of its presence a guest needs to follow it. */
 export interface HostPage {
@@ -115,24 +118,37 @@ export function readAttachment(ws: AttachmentHolder): SocketAttachment | null {
   }
 }
 
-/** Write a socket's own state with the room's latest copy. A socket that has already gone away is skipped. */
-export function writeAttachment(ws: AttachmentHolder, attachment: Omit<SocketAttachment, 'room'>, room: RoomSnapshot | null): void {
+/** Write a socket's own state onto it. A socket that has already gone away is skipped. */
+export function writeAttachment(ws: AttachmentHolder, attachment: SocketAttachment): void {
   try {
-    ws.serializeAttachment({ ...attachment, room: attachment.phase === 'retired' ? null : room });
+    ws.serializeAttachment(attachment);
   } catch {
     // Closed sockets can no longer hold anything, and nothing needs to be kept on them.
   }
 }
 
-/** The newest copy of the room any of its sockets holds, after the object woke from hibernation. */
-export function restoreRoom(sockets: AttachmentHolder[]): RoomSnapshot | null {
-  let best: RoomSnapshot | null = null;
-  for (const ws of sockets) {
-    const attachment = readAttachment(ws);
-    if (!attachment || attachment.phase === 'retired' || !attachment.room) continue;
-    if (!best || attachment.room.revision > best.revision) best = attachment.room;
+/**
+ * A room read back from storage after a restart names the connections its host and guests were on, but a restart
+ * (a deployment, a reset) drops every socket without the object hearing of it. Whoever was on a connection that is no
+ * longer open is away from `now`, as if its socket had just dropped: the host with its grace to prove itself again, a
+ * guest with its kept place. Grace already running is left as it is. Says whether anything changed, and whether the
+ * host was among them.
+ */
+export function releaseVanished(room: RoomSnapshot, isOpen: (connectionId: string) => boolean, now: number, guestGraceMs: number): { changed: boolean; host: boolean } {
+  let changed = false;
+  let host = false;
+  if (room.hostConnectionId !== null && !isOpen(room.hostConnectionId)) {
+    room.hostConnectionId = null;
+    room.hostGraceUntil = now + room.hostGraceMs;
+    changed = host = true;
   }
-  return best;
+  for (const guest of room.guests) {
+    if (guest.connectionId === null || isOpen(guest.connectionId)) continue;
+    guest.connectionId = null;
+    guest.reconnectUntil = now + guestGraceMs;
+    changed = true;
+  }
+  return { changed, host };
 }
 
 /** When an admitted guest's access ends, by its own grant or the session's end. */
@@ -153,16 +169,6 @@ export function nextDeadline(room: RoomSnapshot | null, handshakeDeadlines: Iter
     }
   }
   return Number.isFinite(next) ? next : null;
-}
-
-/**
- * Until when the object must be held in memory, or null when it need not be. A room whose host is away and that has
- * no live socket left exists only in memory, so it is held until the host's grace runs out (or the session ends,
- * whichever is first), however soon anything else in it is due.
- */
-export function holdUntil(room: RoomSnapshot | null, hasLiveSockets: boolean): number | null {
-  if (!room || hasLiveSockets || room.hostConnectionId !== null || room.hostGraceUntil === null) return null;
-  return Math.min(room.hostGraceUntil, room.expiresAt);
 }
 
 type AdmittedParticipant = Extract<Participant, { status: 'admitted' }>;

@@ -8,12 +8,15 @@
 //    machine's platform and architecture, so a first project copies them and encodes nothing (#3833).
 // 5. macOS: adds the app icon's asset catalog (build/Assets.car), which macOS 26 draws with Liquid Glass. It is
 //    compiled by scripts/app-icon/build.mjs, so the build machines need no Xcode 26; electron-builder.yml names it.
+// 6. Flips the Electron fuses (build/fuses.cjs) and reads them back, before any signature: electron-builder's own
+//    `electronFuses` would flip them after this hook, breaking the ad-hoc signature below on a build with no identity.
 const { cpSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { dirname, join, relative, sep } = require('node:path');
 const { tmpdir } = require('node:os');
 const { listPackage, extractFile } = require('@electron/asar');
 const notices = require('./notices.cjs');
+const { fuseConfig, packagedProblems } = require('./fuses.cjs');
 const { copyNpm } = require('./copy-npm.cjs');
 const { findMachO, macOnlyPackages, stripMacOnly } = require('./strip-mac-cache.cjs');
 
@@ -74,6 +77,17 @@ exports.default = async function afterPack(context) {
     if (!existsSync(catalog)) throw new Error('build/Assets.car is missing: run node scripts/app-icon/build.mjs on a Mac with Xcode 26.');
     cpSync(catalog, join(resources, 'Assets.car'));
   }
+
+  // Both the signatures below and the one electron-builder makes with a real identity cover the flipped binary. The
+  // embedded app.asar hash is checked too, but a macOS app's only on a Mac, which reads its Info.plist.
+  await context.packager.addElectronFuses(context, fuseConfig());
+  const platform = context.electronPlatformName;
+  const binary = join(
+    context.appOutDir,
+    platform === 'darwin' ? `${context.packager.appInfo.productFilename}.app` : platform === 'win32' ? `${context.packager.appInfo.productFilename}.exe` : context.packager.executableName
+  );
+  const problems = await packagedProblems(binary, platform, { integrity: platform !== 'darwin' || process.platform === 'darwin' });
+  if (problems.length) throw new Error(`The packaged app is not hardened as build/fuses.cjs says: ${problems.join('; ')}`);
 
   // macOS: give every build a valid (ad-hoc) signature, sealing the resources added above. When a
   // Developer ID certificate is available, electron-builder signs again afterwards with the real identity.

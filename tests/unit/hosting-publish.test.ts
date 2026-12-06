@@ -285,12 +285,12 @@ describe('connecting to a hosting provider', () => {
     const c = new Controller(() => null);
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
     // The app builds a full site with the host's own adapter (#2524): Vercel takes it and its variables (#2527).
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } }]) });
     // No builder for a full site: static only, and no variables.
     c.hostingServerBuilder = null;
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static'], env: false, domains: false } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static'], env: false, domains: true } } } }]) });
     c.hostingServerBuilder = fixtureServerBuilder();
-    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: false } } } }]) });
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, accounts: [], capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } } }]) });
   });
 
   it('has Netlify’s own adapter, which takes a full site and its variables when the app can build one', async () => {
@@ -1903,6 +1903,38 @@ describe('publishing a full site (#2522, #2524)', () => {
     expect(await publish(c, 'full-htaccess')).toMatchObject({ ok: false, message: 'The website has its own static/.htaccess, which only Apache and LiteSpeed read and Netlify would serve as a public file, so nothing was published. Delete it or move it out of static/, then publish again.' });
     expect(host.servers).toEqual([]);
     expect(host.deploys).toEqual([]);
+  });
+
+  it('adds the host’s build tools before the first full build, said as their own stage, and stops before the build when they can’t be added (#3820)', async () => {
+    const { c, host, builder, progress } = await boundAt('vercel');
+    const asked: Array<{ provider: string; signal: boolean }> = [];
+    let answer: string | null = null;
+    vi.spyOn(c, 'ensureHostTools').mockImplementation(async (_s, provider, opts) => {
+      asked.push({ provider, signal: !!opts?.signal });
+      opts?.onSetup?.();
+      return answer;
+    });
+    const stagesOf = (id: string) => progress.filter((p) => p.id === id).map((p) => p.stage).filter((st, i, all) => st !== all[i - 1]);
+    answer = 'The build tools for Vercel couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.';
+    expect(await publish(c, 'offline')).toMatchObject({ ok: false, code: 'build-failed', message: answer });
+    expect(asked).toEqual([{ provider: 'vercel', signal: true }]);
+    expect(stagesOf('offline')).toEqual(['prepare', 'tools']);
+    expect(builder.calls).toEqual([]);
+    expect(host.servers).toEqual([]);
+    // Publishing again retries: once they are there, the build goes on from copying the project.
+    answer = null;
+    const r = await publish(c, 'again');
+    if (!r.ok) throw new Error(r.message);
+    expect(stagesOf('again').slice(0, 4)).toEqual(['prepare', 'tools', 'prepare', 'build']);
+    expect(builder.calls).toEqual([{ provider: 'vercel', projectDir: expect.any(String) }]);
+  });
+
+  it('asks for no host’s build tools for a static site', async () => {
+    const { c } = await bound();
+    const spy = vi.spyOn(c, 'ensureHostTools');
+    const r = await publish(c, 'static');
+    if (!r.ok) throw new Error(r.message);
+    expect(spy).not.toHaveBeenCalled();
   });
 
   for (const provider of ['netlify', 'vercel', 'cloudflare'] as const) {

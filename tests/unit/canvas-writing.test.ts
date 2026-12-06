@@ -4,13 +4,12 @@
  * formatting the text can hold (Paste and Match Style brings words alone), and Shift+Enter is a line break inside
  * the paragraph, all the way to the blocks the editor stores. The browser's clipboard is its own, never the system's.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type CDPSession, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { blocksFromDom, richDom } from '../../src/renderer/src/lib/richtext';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 // Both are secure contexts, so the host page can put HTML on the browser's clipboard; they are different sites.

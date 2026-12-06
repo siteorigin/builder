@@ -82,4 +82,22 @@ describe('Project health as a live session’s guests are sent it', () => {
     expect(after.diagnostics!.some((d) => key(d) === key(sample!))).toBe(false);
     expect(after.diagnostics!.length).toBe(before.diagnostics!.length - before.diagnostics!.filter((d) => keptSampleKey(d) === keptSampleKey(sample!)).length);
   });
+
+  it('is worked out again when the themes are reloaded at the same revision (#3781)', async () => {
+    const { c, session, opening } = await opened();
+    const before = c.guestSnapshot(opening)!;
+    const { getTheme, listThemes, registerPacks } = await import('@catalogue/index');
+    const shipped = getTheme('foundation');
+    expect(Object.keys(before.shipped ?? {}).length).toBeGreaterThan(0);
+    try {
+      // Foundation rebuilt in a development folder is no longer the release the app ships: guests are told so.
+      registerPacks(listThemes().map((t) => (t.id === 'foundation' ? { ...shipped, source: 'dev' as const, digest: 'rebuilt' } : t)));
+      const after = c.guestSnapshot(opening)!;
+      expect(after).not.toBe(before);
+      expect(after.revision).toBe(session.revision);
+      expect(after.shipped).toEqual({});
+    } finally {
+      registerPacks(listThemes().map((t) => (t.id === 'foundation' ? shipped : t)));
+    }
+  });
 });

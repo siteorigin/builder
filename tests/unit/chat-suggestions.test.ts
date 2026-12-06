@@ -9,7 +9,7 @@ import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { headerMenu, shellMenu } from '@engine/tree';
 import { assetUsages } from '@engine/apply';
-import { chatSuggestions, countChatStarters, type ChatSuggestion, type SuggestionInput } from '../../src/renderer/src/lib/chatSuggestions';
+import { chatSuggestions, countChatStarters, type ChatSuggestion, type SuggestionInput } from '@shared/chatSuggestions';
 import type { SeoFinding } from '@shared/seo';
 import { runSeoAudit } from '@engine/seo-audit';
 import { sectionDesign } from './fixtures/unlinked-buttons-designs';

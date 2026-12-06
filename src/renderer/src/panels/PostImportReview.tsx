@@ -1,49 +1,29 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
-import type { PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import type { ContentImportTarget, PostImportDestination, PostImportExisting, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { RSS_HREF } from '@shared/rss-files';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, openPage, setState, toast, undoAction, useStore } from '../store';
 import { openSiteSettings } from '../lib/site-settings';
 import { Modal, Spinner } from '../components/ui';
+import { Tooltip } from '../components/Tooltip';
 import { flushOpenPost, saveOpenPost } from '../lib/post-draft';
-import { postReadProgressText, withPostRead } from '../lib/post-read';
+import { postReadProgressText } from '../lib/post-read';
 import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './ImportReview';
+import { openImport } from './ImportDialog';
 import './ImportReview.css';
-
-/**
- * Choose a WordPress export or a folder of Markdown posts and show what importing it into collection `collectionId` of
- * the project open as `opening` would do (null: Posts, made by the import when the project has no collection). Nothing
- * changes until the author imports from the review (PostImportReviewModal). `beforeShow` runs just before the review
- * opens, for the caller to put away what would otherwise hold focus over it.
- */
-export async function reviewPostImport(kind: PostImportKind, collectionId: string | null, opening: string, beforeShow?: () => void): Promise<void> {
-  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
-  // The status bar says how far the read has got, with a Cancel, wherever it was asked from (#3691).
-  const r = await withPostRead(opening, kind, (requestId) => api.project.reviewPostImport(kind, opening, collectionId, requestId));
-  // Cancelled: nothing more to say.
-  if (!r) return;
-  const current = getState().snapshot?.workspaceKey === opening && !getState().leaving;
-  if (!r.ok) {
-    if (r.message && current) toast(r.message, 'error');
-    return;
-  }
-  if (!current) return void api.project.cancelPostImport(r.preview.id);
-  // Another dialog opened while the posts were being read keeps what the author was doing in it.
-  if (getState().modal) {
-    void api.project.cancelPostImport(r.preview.id);
-    toast('The posts were read, but another dialog is open. Choose Import posts again once it is closed.', 'info');
-    return;
-  }
-  beforeShow?.();
-  setState({ modal: { kind: 'post-import', opening, preview: r.preview } });
-}
 
 /** The post types a review brings, in the order it lists them (#2132). */
 const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type);
 /** `types` in the order the review lists them, so the same choice always reads the same. */
 const ordered = (p: PostImportPreview, types: string[]) => (p.postTypes ?? []).map((t) => t.type).filter((t) => types.includes(t));
+/** The custom fields a review brings, by meta key, in the order it lists them (#3879). */
+const chosenFields = (p: PostImportPreview) => (p.customFields ?? []).filter((f) => f.chosen).map((f) => f.key);
+/** `keys` in the order the review lists its custom fields. */
+const orderedFields = (p: PostImportPreview, keys: string[]) => (p.customFields ?? []).map((f) => f.key).filter((k) => keys.includes(k));
+/** What each kind of custom field holds, as the review names it. */
+const FIELD_KINDS: Record<NonNullable<PostImportPreview['customFields']>[number]['type'], string> = { string: 'Text', number: 'Number', boolean: 'Yes or no', date: 'Date', link: 'Link' };
 /** A post type as the review names it: WordPress's own posts by their name, a custom type by its key read as words. */
 const typeLabel = (type: string) => (type === 'post' ? 'Posts' : type.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()));
 
@@ -304,12 +284,14 @@ const sourceOf = (p: PostImportPreview) => `${p.kind === 'markdown' ? `The folde
  * author can undo; any other way out imports nothing. When some pictures could not be added, the dialog stays to list
  * each one, over the first imported post.
  */
-export function PostImportReviewModal({ preview: first, opening }: { preview: PostImportPreview; opening: string }) {
+export function PostImportReviewModal({ preview: first, opening, target }: { preview: PostImportPreview; opening: string; target?: ContentImportTarget }) {
   // The review shown: the first, or one read again with other post types chosen (#2132).
   const [preview, setPreview] = useState(first);
   const [busy, setBusy] = useState(false);
   // The post types ticked, which the review shown brings once it is read again with them.
   const [types, setTypes] = useState(() => chosenTypes(first));
+  // The custom fields ticked (#3879), which the review brings once it is read again with them.
+  const [fields, setFields] = useState(() => chosenFields(first));
   const [reading, setReading] = useState(false);
   // Read again for the ticked post types, rather than for a page choice or a download: only then does Post types say so.
   const [readingTypes, setReadingTypes] = useState(false);
@@ -337,6 +319,9 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     };
   };
   const typesChanged = types.join('\n') !== chosenTypes(preview).join('\n');
+  const fieldsChanged = fields.join('\n') !== chosenFields(preview).join('\n');
+  // Either waits for Update review.
+  const choiceChanged = typesChanged || fieldsChanged;
   // The latest review this dialog holds, for a read that comes back after it closed.
   const shown = useRef(preview.id);
   shown.current = preview.id;
@@ -346,12 +331,15 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     return () => void (mounted.current = false);
   }, []);
   const typesRef = useRef<HTMLSpanElement>(null);
+  const fieldsRef = useRef<HTMLSpanElement>(null);
   const frontRef = useRef<HTMLSpanElement>(null);
   const startersRef = useRef<HTMLDivElement>(null);
   // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take
   // it. A starter page's choice is named by its page's key (#3097).
   const refocus = useRef<'types' | 'front' | 'download' | `starter:${string}` | null>(null);
   const typesApplyRef = useRef<HTMLButtonElement>(null);
+  // Update review was for the custom fields alone: focus goes back to them, not the post types.
+  const fieldsApplied = useRef(false);
   // Where each page of its own came in, by its old address: kept when a choice puts it at that address instead, so
   // the way back still says what it costs.
   const landed = useRef(new Map<string, string>());
@@ -372,7 +360,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     // it goes to the option that stands, which a failed read leaves as it was.
     const at = document.activeElement as HTMLElement | null;
     const own = was === 'front' ? frontRef.current : was.startsWith('starter:') ? startersRef.current : was === 'download' ? downloadRef.current : typesRef.current;
-    if (at && at !== document.body && !(at as HTMLInputElement).disabled && !own?.contains(at) && at !== typesApplyRef.current) return;
+    if (at && at !== document.body && !(at as HTMLInputElement).disabled && !own?.contains(at) && !(was === 'types' && fieldsRef.current?.contains(at)) && at !== typesApplyRef.current) return;
     if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
     // Not read again: focus goes back to the button pressed, which stays.
     if (was === 'download') return downloadRef.current?.focus();
@@ -383,7 +371,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       // Its choice gone from the new review, focus goes to the first choice that is left.
       return (group ?? startersRef.current)?.querySelector<HTMLInputElement>('input:checked')?.focus();
     }
-    const boxes = typesRef.current;
+    const boxes = (fieldsApplied.current ? fieldsRef.current : typesRef.current) ?? fieldsRef.current ?? typesRef.current;
     (boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();
   }, [preview.id, reading]);
   const [done, setDone] = useState<PostImportResult | null>(null);
@@ -413,13 +401,9 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const offer = { header: toHeader, footer: toFooter };
   const [toMenu, setToMenu] = useState(true);
   const offersMenu = preview.collection.create && (toHeader || toFooter);
+  // Focus goes back to what asked for Import (#3695), handed over from the dialog this one took the place of.
   const close = () => {
     if (getState().modal === own) setState({ modal: null });
-    // Opened from a button that was disabled while the export was read, the dialog has nothing to give focus back to:
-    // it goes to the panel's Import, where the author started.
-    requestAnimationFrame(() => {
-      if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('[data-testid="posts-import"]')?.focus();
-    });
   };
   const cancel = () => {
     // Reading again is no reason to stay: the review goes, and the one read for it is canceled when it comes.
@@ -482,8 +466,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     </ul>
   );
   /**
-   * Read the export again with the post types ticked, and the old front page on Home or not: its review takes this
-   * one's place, or this one stays. With `download`, the missing pictures this review offers for that way of importing
+   * Update the review with the post types ticked, and the old front page on Home or not, from what was read of the
+   * export (#3699): its review takes this one's place, or this one stays. With `download`, the missing pictures this review offers for that way of importing
    * are downloaded first (#2131). `from` is the choice focus goes back to.
    */
   const reread = async ({
@@ -499,11 +483,18 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     // Only Update review applies the ticked post types: any other read again keeps this review's, and the ticks wait.
     const asked = !download && from === 'types' ? types : chosenTypes(preview);
     const pending = !download && from !== 'types' && typesChanged ? types : null;
+    // The ticked custom fields go with Update review alone, sent only when they changed; any other read keeps the
+    // review's (#3879), and the ticks wait.
+    const sendFields = !download && from === 'types' && fieldsChanged;
+    const pendingFields = !download && from !== 'types' && fieldsChanged ? fields : null;
+    fieldsApplied.current = sendFields && !typesChanged;
     let r: PostImportReviewResult;
     try {
       // The starter pages chosen to be replaced (#3097) stay chosen through every read again.
       const replacing = replaceStarter.length > 0;
-      r = download
+      r = sendFields
+        ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, intoHome, replaceStarter, fields)
+        : download
         ? replacing
           ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, intoHome, replaceStarter)
           : await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, ...(intoHome ? [true] : []))
@@ -513,7 +504,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             ? await api.project.refreshPostImport(preview.id, opening, asked, undefined, true)
             : await api.project.refreshPostImport(preview.id, opening, asked);
     } catch {
-      r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The export could not be read again. Try again.' };
+      r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The review could not be updated. Try again.' };
     } finally {
       following.current?.();
       setReading(false);
@@ -532,6 +523,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     }
     setPreview(r.preview);
     setTypes(pending ? ordered(r.preview, pending) : chosenTypes(r.preview));
+    setFields(pendingFields ? orderedFields(r.preview, pendingFields) : chosenFields(r.preview));
     // The choice made for what is already here stands, while the new review still offers it.
     setExisting((was) => (was === 'update' && r.preview.update ? 'update' : 'skip'));
     if (download) refocusDownload.current = true;
@@ -550,8 +542,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     if (getState().snapshot?.workspaceKey !== opening) return close();
     if (!r.ok) {
       close();
-      // The review is used up by trying: the way back in is choosing the export or folder again, offered beside the reason.
-      const again = { label: 'Try again…', run: () => void reviewPostImport(preview.kind, preview.collection.create ? null : preview.collection.id, opening), opening };
+      // The review is used up by trying: the way back in is Import again, where it was opened, offered beside the reason.
+      const again = { label: 'Import…', run: () => void openImport(target ?? { collectionId: preview.collection.create ? null : preview.collection.id }, opening), opening };
       return toast(r.message ?? 'The posts were not imported.', 'error', again);
     }
     // Pictures that could not be added are each listed in the dialog, which stays over the first post; otherwise the
@@ -997,6 +989,32 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
         <span className="post-import-types-where">{`The ticked types come in as posts, in ${where}.`}</span>
       </div>
     ),
+    !!preview.customFields?.length && (
+      // The posts' own custom fields (#3879): none comes in until ticked.
+      <div key="fields" className="post-import-choice">
+        <h4 className="post-import-choice-title" id={`post-import-fields-title-${preview.id}`}>
+          Custom fields
+        </h4>
+        <span className="post-import-types" role="group" aria-labelledby={`post-import-fields-title-${preview.id}`} data-testid="post-import-fields" ref={fieldsRef}>
+          {preview.customFields.map((f) => (
+            // The meta key it is kept by in WordPress, in the app's tooltip (#2973).
+            <Tooltip key={f.key} state={`Meta key: ${f.key}`}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={fields.includes(f.key)}
+                  disabled={busy || reading}
+                  onChange={(e) => setFields(orderedFields(preview, e.target.checked ? [...fields, f.key] : fields.filter((x) => x !== f.key)))}
+                  onKeyDown={(e) => enterToggles(e, () => setFields(orderedFields(preview, fields.includes(f.key) ? fields.filter((x) => x !== f.key) : [...fields, f.key])))}
+                />{' '}
+                {f.label} <span className="muted">{`${FIELD_KINDS[f.type]}${f.existing ? ', fills its field' : ''} · ${f.count.toLocaleString()}`}</span>
+              </label>
+            </Tooltip>
+          ))}
+        </span>
+        <span className="post-import-types-where">{`Each ticked field becomes a field of ${preview.collection.name}, filled in from each post that has it.`}</span>
+      </div>
+    ),
     !blocked && preview.frontPage && (
       <div key="front" className="post-import-choice">
         <h4 className="post-import-choice-title" id={`post-import-front-title-${preview.id}`}>{`The old front page, “${preview.frontPage.title}”`}</h4>
@@ -1067,10 +1085,10 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       ? `Downloading the pictures from ${hosts.join(', ')}…`
       : reading
         ? readProgress
-          ? `Reading ${fromSource} again: ${postReadProgressText(readProgress, preview.kind)}…`
+          ? `Updating the review: ${postReadProgressText(readProgress, preview.kind)}…`
           : readDone
             ? `${postReadProgressText(null, preview.kind)}…`
-            : `Reading ${fromSource} again…`
+            : 'Updating the review…'
         : '';
   const statusLine = (
     <span className="post-import-status" role="status" data-testid="post-import-status">
@@ -1093,7 +1111,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       {missing.length > 0 && (missing.length <= 3 ? missingList : <ReviewDisclosure className="post-import-missing-all" summary={lostCount === 1 ? 'Show where the picture goes' : `Show the ${plural(lostCount, 'picture', 'pictures')}`}>{missingList}</ReviewDisclosure>)}
       {downloads && offered > 0 && (
         <div className="post-import-download-apply">
-          <button className="btn btn-sm" ref={downloadRef} data-testid="post-import-download-apply" onClick={() => void reread({ download: existing })} disabled={busy || reading || typesChanged}>
+          <button className="btn btn-sm" ref={downloadRef} data-testid="post-import-download-apply" onClick={() => void reread({ download: existing })} disabled={busy || reading || choiceChanged}>
             <Download aria-hidden="true" /> {downloading ? 'Downloading…' : `Download ${plural(offered, 'picture', 'pictures')}`}
           </button>
           <span className="post-import-download-what">
@@ -1132,10 +1150,10 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               <button className="btn" onClick={cancel}>
                 Close
               </button>
-            {(typesChanged || readingTypes) && (
+            {(choiceChanged || readingTypes) && (
               // Ticked post types wait for the review to be read again: that is the one way on, so it is the primary.
-              <button className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
-                {readingTypes ? 'Reading…' : 'Update review'}
+              <button className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !choiceChanged}>
+                {readingTypes ? 'Updating…' : 'Update review'}
               </button>
             )}
             </span>
@@ -1147,11 +1165,11 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
             <button className="btn" onClick={cancel} disabled={busy}>
               Cancel
             </button>
-            {typesChanged || readingTypes ? (
+            {choiceChanged || readingTypes ? (
               // Ticked post types wait for the review to be read again: that is the one way on, so it is the primary.
               // Keyed apart from Import, so focus never carries over to it: the new review is read before it imports.
-              <button key="types-apply" className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
-                {readingTypes ? 'Reading…' : 'Update review'}
+              <button key="types-apply" className="btn btn-primary" ref={typesApplyRef} data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !choiceChanged}>
+                {readingTypes ? 'Updating…' : 'Update review'}
               </button>
             ) : (
               <button key="confirm" className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading}>
@@ -1309,7 +1327,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           ]
         )}
       >
-        {busy ? `You can undo this ${!n && !newPages.length ? 'update' : 'import'} in one step once it is done.` : typesChanged && !readingTypes ? <span className="import-summary-stale">These counts are for the post types as they were. Update the review to see the ticked ones.</span> : blocked ? 'Nothing has been imported.' : nothing ? `Nothing new to import. ${offersTypes && preview.postTypes!.some((t) => !t.chosen && t.count) ? 'Tick another post type, or choose' : 'Choose'} to update what is already here to bring in its changes.` : `Nothing changes until you ${!n && !newPages.length ? 'update' : 'import'}, and you can undo it in one step.`}
+        {busy ? `You can undo this ${!n && !newPages.length ? 'update' : 'import'} in one step once it is done.` : typesChanged && !readingTypes ? <span className="import-summary-stale">These counts are for the post types as they were. Update the review to see the ticked ones.</span> : fieldsChanged && !readingTypes ? <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span> : blocked ? 'Nothing has been imported.' : nothing ? `Nothing new to import. ${offersTypes && preview.postTypes!.some((t) => !t.chosen && t.count) ? 'Tick another post type, or choose' : 'Choose'} to update what is already here to bring in its changes.` : `Nothing changes until you ${!n && !newPages.length ? 'update' : 'import'}, and you can undo it in one step.`}
       </ReviewSummary>
       {choices.length > 0 && (
         <section className="import-review-group post-import-choices" aria-labelledby="post-import-choices">

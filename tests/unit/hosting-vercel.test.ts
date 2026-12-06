@@ -1057,7 +1057,7 @@ function serverRequest(artifact: ServerBuildArtifact, over: Partial<ServerDeploy
 
 describe('Vercel: a full site', () => {
   it('declares full sites and their variables for a project', () => {
-    expect(adapterFor(fakeVercel()).capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: false } } });
+    expect(adapterFor(fakeVercel()).capabilities).toEqual({ targets: { site: { modes: ['static', 'full'], env: true, domains: true } } });
   });
 
   it('deploys the build as a prebuilt Build Output API folder, uploads what is missing, follows it to READY and returns the live address', async () => {

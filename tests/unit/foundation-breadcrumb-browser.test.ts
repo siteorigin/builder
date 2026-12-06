@@ -3,7 +3,7 @@
  * it, measured by the preview's own readability checks (bridge.client.js): every tone is inspected at phone and desktop
  * widths with no contrast, tap-target or overlap finding, left to right and right to left, and nothing scrolls sideways.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
@@ -16,10 +16,10 @@ import type { InspectionChecks, InspectionIssue } from '../../src/shared/inspect
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
+import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://crumbs.test';
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const TONES = ['default', 'muted', 'inverse'] as const;
 type Tone = (typeof TONES)[number];
 /** Each tone's ground, from Foundation's tokens, as the browser computes it. */

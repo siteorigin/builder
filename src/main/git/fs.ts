@@ -61,8 +61,11 @@ export interface RepoFs {
   reset(): void;
 }
 
-/** The repository's files, confined to `gitdir`. `fault` is for tests only. */
-export function repoFs(gitdir: string, fault?: Fault): RepoFs {
+/**
+ * The repository's files, confined to `gitdir`. `packed` says whether a published pack holds an object already, which
+ * is then never staged again as a loose one (#3895). `fault` is for tests only.
+ */
+export function repoFs(gitdir: string, fault?: Fault, packed?: (oid: string) => Promise<boolean>): RepoFs {
   const inside = (path: string) => {
     const rel = relative(gitdir, path);
     if (rel === '' || (!rel.startsWith('..') && !rel.startsWith(sep) && !/^[a-zA-Z]:/.test(rel))) return path;
@@ -110,6 +113,9 @@ export function repoFs(gitdir: string, fault?: Fault): RepoFs {
     inside(path);
     if (syncFailed) throw syncFailed.error;
     if (pending.has(path)) return;
+    const rel = relative(gitdir, path);
+    // One a pack holds is there already: writing it loose again would undo the pack's compaction at every save.
+    if (packed && OBJECT_PATH.test(rel) && (await packed(rel.slice(8, 10) + rel.slice(11)))) return;
     const dir = dirname(path);
     await realDir(dir);
     await fs.mkdir(dir, { recursive: true });

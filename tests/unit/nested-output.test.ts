@@ -18,11 +18,11 @@ import { applyOperations } from '@engine/apply';
 import { blocksSaving, validateState } from '@engine/validate';
 import { formNameWarnings, runtimeFontWarnings } from '../../src/main/export';
 import { choosesFontAtRunTime, installedFonts } from '@catalogue/fonts';
-import { generateProject, nodeClass, pageFile } from '@generator/index';
+import { defFile, generateProject, nodeClass, pageFile } from '@generator/index';
 import { structuredContent } from '@generator/checks';
 import { GenerationCache } from '@generator/cache';
 import { codeImportantProps } from '@engine/tree';
-import { definitionPick, descOf, selectionFromChain, shownValue, type BridgeDesc } from '../../src/renderer/src/lib/model';
+import { definitionPick, descOf, selectionFromChain, shownValue, type BridgeDesc } from '@shared/model';
 import { P, item, prop, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { withEditorStructure } from './fixtures/nested-output-designs';
@@ -740,7 +740,7 @@ describe('a component placed in a repeated list, in the editor', () => {
     expect([...generateProject(s, { instrument: true }).entries()].find(([k]) => k.includes('project-wrap'))![1]).toContain('__so_at={__so_at}');
     delete s.components[wrap.id];
     const dev = generateProject(s, { instrument: true });
-    const team_ = dev.get(`src/lib/siteorigin/generated/${def.id.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase()}.svelte`) ?? [...dev.entries()].find(([k]) => k.includes('project-team'))![1];
+    const team_ = dev.get(defFile(def)) ?? [...dev.entries()].find(([k]) => k.includes('project-team'))![1];
     // Item IDs are escaped as the rest of the editor's item paths are, so one with a comma stays one item.
     const at = "[(item.id + '').replaceAll('%', '%25').replaceAll(',', '%2C')].join(',')";
     expect(team_).toContain(`__so_at={${at}}`);

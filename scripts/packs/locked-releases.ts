@@ -12,6 +12,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { BUNDLED_PACKS, PACK_ID_RE, PACK_MANIFEST, type AuthoredPack, type ThemePack } from '@catalogue/pack';
 import { loadPackDir, loadPacks } from '../../src/main/packs/loader';
 import { packManifestProblems } from '../../src/main/codecheck';
+import { packTokenProblems } from '../../src/main/packs/build';
 
 /** The folders the committed releases live in: shipped themes, which packaging copies whole, and development fixtures, which never ship. */
 export const RELEASE_FOLDERS = ['resources/packs', 'resources/packs-dev'] as const;
@@ -89,7 +90,7 @@ export function missingPreviews(pack: ThemePack): string[] {
  * What is wrong with the committed releases under `root`: each must load as the app loads it, be the release the
  * lock pins (its ID, version and digest), sit where the app looks for it, carry every thumbnail, hold nothing its
  * pack.json doesn't list (the loader reads only what it lists, but packaging copies the whole folder), and have code
- * that takes exactly what its manifests declare (the loader holds a bundled pack to that only when it is built).
+ * that takes exactly what its manifests declare and reads the theme's CSS variables as the theme contract allows (the loader holds a bundled pack to that only when it is built).
  */
 export async function committedReleaseProblems(root: string, releases: readonly LockedRelease[] = LOCKED_RELEASES): Promise<string[]> {
   let lock: PackLock;
@@ -120,6 +121,8 @@ export async function committedReleaseProblems(root: string, releases: readonly 
     if (Boolean(pack.devOnly) !== r.devOnly) problems.push(`${where} ${r.devOnly ? 'must' : 'must not'} be a development fixture.`);
     const disagree = await packManifestProblems(pack.components);
     if (disagree.length) problems.push(`${where}: its code does not match its manifest. ${disagree.join(' ')}`);
+    const reads = packTokenProblems(pack);
+    if (reads.length) problems.push(`${where}: its code reads CSS variables the theme contract refuses. ${reads.join(' ')}`);
     const missing = missingPreviews(pack);
     if (missing.length) problems.push(`${where} has no thumbnail for ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` and ${missing.length - 5} more` : ''}.`);
   }

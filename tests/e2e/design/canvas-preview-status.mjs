@@ -12,7 +12,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { createProject, launch, openAppSettings } from '../harness.mjs';
+import { createProject, defKey, launch, openAppSettings } from '../harness.mjs';
 
 if (process.env.DESIGN_CAPTURE !== '1') {
   console.log('canvas preview status capture: set DESIGN_CAPTURE=1 to run');
@@ -77,7 +77,7 @@ const s0 = await snapshot();
 const home = s0.state.pages[s0.state.site.homePageId];
 const heroNode = home.nodes[home.rootIds[0]];
 const heroDef = s0.state.components[heroNode.definitionId];
-const defKey = heroDef.id.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
+const heroKey = defKey(heroDef.id);
 const [[prop]] = Object.entries(heroNode.props).filter(([, v]) => typeof v === 'string' && v.trim());
 // Long enough for the page to count as working, so the edit after it is what the problem is put down to.
 await pause(2200);
@@ -86,7 +86,7 @@ const edit = await win.evaluate(
   [home.id, heroNode.id, prop]
 );
 if (!edit.ok) throw new Error(`the edit was refused: ${edit.error?.message}`);
-await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', file: `http://127.0.0.1:5173/src/lib/siteorigin/generated/${defKey}.svelte?t=1`, revision: edit.revision });
+await bridge('runtimeError', { message: 'Cannot read properties of undefined (reading "title")', file: `http://127.0.0.1:5173/src/lib/siteorigin/generated/${heroKey}.svelte?t=1`, revision: edit.revision });
 await issue.getByRole('button', { name: /^Revert/ }).waitFor({ timeout: 10000 });
 await issue.getByRole('button', { name: 'Open source' }).waitFor({ timeout: 10000 });
 await pause(500);

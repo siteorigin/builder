@@ -11,7 +11,7 @@ import { useTransitionAnnouncement } from '../lib/announce';
 import { afterLanding, appliesLanded, isLeaving, isSettling, registerUnsent, reportRefused, retainRefused, type Refocusable } from '../lib/pending';
 import { holdsCredential, unkeptKey } from '@shared/draft-copies';
 import { fieldLabel } from '../lib/edit-label';
-import { heldHeading, heldPrompt, type HeldAction } from '../lib/held';
+import { heldHeading, heldPrompt, type HeldAction } from '@shared/held';
 import { dropKeptDraft, goneReport, grouped as groupedCount, keepDraft, keptDraft, keptDraftKey, keptField, keptOnLeave, keptRefusal, limitNote, notSentReport, tooLongReport, unsavedReport } from '../lib/kept-drafts';
 import { dropDraftCopy, dropDraftCopyLater, keepDraftCopy, onDraftCopiesChange, orphanDraftCopy, recoveredDraftCopy, returnDraftCopy, reviewDraftCopy, settleDraftCopy, takeDraftCopy, type CopyCard, type CopyState } from '../lib/draft-copies';
 import { useDraftCopyCards } from '../lib/draft-recovery';
@@ -200,13 +200,13 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
  */
 export const DialogHandoff = createContext<HTMLElement | null>(null);
 
-export function Modal({ title, icon, onClose, children, footer, wide, describedBy, busy, onBusyEscape, dismissOnBackdrop = true, actions, closeLabel = 'Close' }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string; busy?: boolean; onBusyEscape?: () => void; dismissOnBackdrop?: boolean; /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode; closeLabel?: string }) {
+export function Modal({ title, icon, onClose, children, footer, wide, describedBy, busy, onBusyEscape, dismissOnBackdrop = true, actions, closeLabel = 'Close', opener }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string; busy?: boolean; onBusyEscape?: () => void; dismissOnBackdrop?: boolean; /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode; closeLabel?: string; /** What focus goes back to, when it was captured as the dialog was asked for (after which focus may have moved, as a menu closing moves it): otherwise what has focus as it opens. */ opener?: HTMLElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // While busy (creating a project, opening a trusted one), only the dialog's own buttons can end it.
   const close = () => !busy && onClose();
   const handoff = useContext(DialogHandoff);
-  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : onClose()), handoff);
+  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : onClose()), handoff ?? opener);
   // A dialog is on screen whatever opened it: one opened from a hidden panel (lib/hideable) still reads the store as
   // it is now.
   return createPortal(

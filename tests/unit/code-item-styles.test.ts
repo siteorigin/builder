@@ -20,7 +20,7 @@ import { validateState } from '@engine/validate';
 import { authorityFor, checkAuthority } from '@agent/scope';
 import { generateProject } from '@generator/index';
 import { checkSvelteSource, codeContractNames } from '../../src/main/codecheck';
-import { descOf, isCodePart, itemStep, refExists, selectionFromChain } from '../../src/renderer/src/lib/model';
+import { descOf, isCodePart, itemStep, refExists, selectionFromChain } from '@shared/model';
 import { chainOf } from '../../src/renderer/src/lib/payload';
 
 const SOURCE = `<script>

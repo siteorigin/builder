@@ -8,9 +8,9 @@
  * width of its own is laid out as wide as a bare image beside it, and the preview's contrast check reads the moving
  * band's picture and scrim as the band's own.
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix, resolve } from 'node:path';
+import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compile } from 'svelte/compiler';
 import { build, type Rolldown } from 'vite';
@@ -20,6 +20,7 @@ import type { AssetRecord, ElementNode, ImageNode, ProjectState, TextNode } from
 import { createStarterState } from '@catalogue/starters';
 import { STYLES_DIR, generateProject, pageFile } from '@generator/index';
 import type { InspectionIssue } from '../../src/shared/inspection';
+import { bridge } from './bridge-script';
 
 const GEN = '\0gen:';
 const VIEW = { width: 1280, height: 720 };
@@ -305,7 +306,6 @@ describe.runIf(ready)('parallax in Chromium', { timeout: 30_000 }, () => {
 
   it('has the preview’s contrast check read the moving band’s picture and scrim as the band’s own', async () => {
     const origin = 'http://parallax.test';
-    const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style></head><body style="margin:0"><main id="main">${body}</main><script type="module" src="/bridge.js"></script></body></html>`;
     const context = await browser.newContext({ viewport: VIEW });
     const page = await context.newPage();

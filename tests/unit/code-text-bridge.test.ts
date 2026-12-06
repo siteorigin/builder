@@ -5,13 +5,12 @@
  * just inside its placement; the edit is of the occurrence double-clicked, as the property's kind of text; and an edit
  * of a row the page reuses for another item is handed back as text the update took away.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { inputReachesFrame } from './frame-input';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 const HOST = 'http://host.test';

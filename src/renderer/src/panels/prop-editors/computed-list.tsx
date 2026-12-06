@@ -8,7 +8,7 @@ import { announcementText } from '../../lib/announce';
 import { feedLimit, entryQuery, ENTRY_QUERY_PROPS, feedCollection, listedEntries, publishedEntries, termsNamed, type EntryQuery, pinState, type PinState, hasCollections } from '@shared/entry-feed';
 import { findEntry } from '@shared/collections';
 import { openPost } from '../../lib/actions';
-import { resolveRef, placedFeedRows, sampleQuery } from '../../lib/model';
+import { resolveRef, placedFeedRows, sampleQuery } from '@shared/model';
 
 /** Open the Content panel, where a collection's entries are written and published, or a blog is started. */
 function openContentPanel() {

@@ -1,7 +1,7 @@
 import { Agent, request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http';
-import { MAX_GUESTS, MAX_PREVIEW_HEADERS, MAX_PREVIEW_REQUESTS_IN_FLIGHT, MAX_PREVIEW_RESPONSE_BYTES, PREVIEW_CHUNK_BYTES } from '@shared/live/limits';
+import { MAX_GUESTS, MAX_PREVIEW_HEADERS, MAX_PREVIEW_REQUESTS_IN_FLIGHT, MAX_PREVIEW_RESPONSE_BYTES, PREVIEW_CHUNK_BYTES, PREVIEW_CHUNK_OVERHEAD_BYTES } from '@shared/live/limits';
 import type { Frame } from '@shared/live/messages';
-import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewLocation, isPreviewTarget, PREVIEW_METHODS, PreviewStream, type PreviewAbortCode, type PreviewMethod } from '@shared/live/preview';
+import { isPreviewHeaderName, isPreviewHeaderValue, isPreviewLocation, isPreviewTarget, PREVIEW_METHODS, previewChunkCost, PreviewStream, type PreviewAbortCode, type PreviewMethod } from '@shared/live/preview';
 import { LIVE_GUEST_HEADER } from '../../runtime/policy';
 
 /**
@@ -12,9 +12,14 @@ import { LIVE_GUEST_HEADER } from '../../runtime/policy';
  * guest cannot reach another host, another port or anything outside the preview. Each room's preview is its own
  * origin with the site at its root, so nothing in a response needs rewriting except a redirect's `Location`, which is
  * resolved against the target and kept only while it stays in the preview.
+ *
+ * A body goes out only as far as the relay's credit for its request lets it (shared/live/limits.ts), which the relay
+ * gives back as the guest reads: a response whose guest reads slowly waits here, its preview server paused, rather
+ * than filling the relay.
  */
 
 export type PreviewRequestFrame = Frame<'relay-to-host', 'preview:request'>;
+export type PreviewCreditFrame = Frame<'relay-to-host', 'preview:credit'>;
 export type PreviewReplyFrame = Frame<'host-to-relay', 'preview:response-head' | 'preview:response-chunk' | 'preview:response-end' | 'preview:abort'>;
 
 /** The loopback preview server to ask: always 127.0.0.1, on the open project's port. */
@@ -46,6 +51,8 @@ export interface PreviewProxyOptions {
   preview(): LoopbackPreview | null;
   /** Bytes waiting to go out on the host's socket. A response pauses while there are too many. */
   buffered(): number;
+  /** How long the preview server may go without sending anything: UPSTREAM_IDLE_MS unless a test says otherwise. */
+  upstreamIdleMs?: number;
 }
 
 /** The most preview requests the host serves at once: every guest a room holds, each with its own share in flight. */
@@ -74,11 +81,28 @@ interface Pending {
   stream: PreviewStream;
   req: ClientRequest | null;
   res: IncomingMessage | null;
+  /** The preview server's deadline: it runs while the server is being asked or read, and stops while it is paused. */
+  idle: ReturnType<typeof setTimeout> | null;
   drain: ReturnType<typeof setTimeout> | null;
   flush: ReturnType<typeof setTimeout> | null;
   /** The guest has its whole answer; what is left is the preview server's message ending on its own connection. */
   answered: boolean;
   done: boolean;
+  /** What the relay lets this response send: the body's chunks spend it (previewChunkCost), and the relay gives more. */
+  credit: number;
+  /** The body is being streamed: what the pump sends from. */
+  body: {
+    seq: number;
+    /** Body bytes read from the preview server so far. */
+    total: number;
+    /** Read from the preview server and not sent yet. */
+    held: Buffer[];
+    heldBytes: number;
+    /** What is held goes out now, without waiting to fill a chunk. */
+    flushDue: boolean;
+    /** The preview server has sent the whole body. */
+    ended: boolean;
+  } | null;
 }
 
 /**
@@ -159,7 +183,7 @@ export class PreviewProxy {
     // The relay has checked all of this already; the host checks again, since only it knows what it would reach. The
     // target is asked exactly as written, so it must be printable ASCII (a guest's address reaches the relay
     // percent-encoded): nothing reaches the request line that Node would refuse or read another way.
-    if (!(PREVIEW_METHODS as readonly string[]).includes(frame.method) || !isPreviewTarget(frame.target) || /[^\x21-\x7e]/.test(frame.target)) return this.refuse(requestId);
+    if (!(PREVIEW_METHODS as readonly string[]).includes(frame.method) || !isPreviewTarget(frame.target) || /[^\x21-\x7e]/.test(frame.target)) return this.refuse(frame);
 
     const headers: Record<string, string> = {};
     for (const [rawName, value] of frame.headers) {
@@ -175,7 +199,7 @@ export class PreviewProxy {
     // another server (src/runtime/policy.ts).
     headers[LIVE_GUEST_HEADER] = '1';
 
-    const pending: Pending = { requestId, guestId, stream: new PreviewStream(frame.method as PreviewMethod), req: null, res: null, drain: null, flush: null, answered: false, done: false };
+    const pending: Pending = { requestId, guestId, stream: new PreviewStream(frame.method as PreviewMethod), req: null, res: null, idle: null, drain: null, flush: null, answered: false, done: false, credit: frame.credit, body: null };
     this.pending.set(requestId, pending);
     let req: ClientRequest;
     try {
@@ -184,7 +208,9 @@ export class PreviewProxy {
       return this.fail(pending, 'UNAVAILABLE');
     }
     pending.req = req;
-    req.setTimeout(UPSTREAM_IDLE_MS, () => this.fail(pending, 'TIMEOUT'));
+    // Kept by the request rather than its socket, so it runs while the request waits for a connection, and a server
+    // sending only interim answers (103 Early Hints) still has to answer in time.
+    this.watch(pending, true);
     req.on('error', () => this.fail(pending, 'UNAVAILABLE'));
     // A switch to another protocol is nothing the tunnel can carry; Node hands the connection over instead of a response.
     req.on('upgrade', (_res, socket) => {
@@ -196,6 +222,14 @@ export class PreviewProxy {
     });
     req.on('response', (res) => this.respond(pending, frame, preview.port, res));
     req.end();
+  }
+
+  /** The relay gave a response more credit: the guest read some of what was sent. */
+  grant(frame: PreviewCreditFrame): void {
+    const pending = this.pending.get(frame.requestId);
+    if (!pending) return;
+    pending.credit += frame.bytes;
+    this.pump(pending);
   }
 
   /** The relay stopped a request: the guest went away, timed out, or its access ended. Nothing more is sent for it. */
@@ -221,17 +255,23 @@ export class PreviewProxy {
     this.agent = new Agent({ keepAlive: true, maxSockets: MAX_PROXY_REQUESTS });
   }
 
-  /** A request the host will not pass on: answered as not found, with nothing asked of the preview server. */
-  private refuse(requestId: string): void {
-    const body = Buffer.from('Not found.');
+  /**
+   * A request the host will not pass on: answered as not found, with nothing asked of the preview server. A HEAD has no
+   * body, and nor does a GET the relay gave no credit for one.
+   */
+  private refuse(frame: PreviewRequestFrame): void {
+    const { requestId } = frame;
+    const text = Buffer.from('Not found.');
+    const body = frame.method === 'GET' && frame.credit >= previewChunkCost(text.length) ? text : null;
     if (!this.options.send({ type: 'preview:response-head', requestId, status: 404, headers: [['content-type', 'text/plain; charset=utf-8']] })) return;
-    if (!this.options.send({ type: 'preview:response-chunk', requestId, seq: 0, data: body.toString('base64url') })) return;
-    this.options.send({ type: 'preview:response-end', requestId, totalBytes: body.length });
+    if (body && !this.options.send({ type: 'preview:response-chunk', requestId, seq: 0, data: body.toString('base64url') })) return;
+    this.options.send({ type: 'preview:response-end', requestId, totalBytes: body?.length ?? 0 });
   }
 
   private respond(pending: Pending, frame: PreviewRequestFrame, port: number, res: IncomingMessage): void {
     if (pending.done) return void res.destroy();
     pending.res = res;
+    this.watch(pending, true);
     const { requestId } = pending;
     const status = res.statusCode ?? 0;
     if (status < 200 || status > 599) return this.fail(pending, 'INVALID_RESPONSE');
@@ -259,6 +299,7 @@ export class PreviewProxy {
       // a connection it keeps busy is never left to the next request, and is closed if it never ends.
       if (!this.send(pending, { type: 'preview:response-end', requestId, totalBytes: 0 })) return;
       pending.answered = true;
+      this.watch(pending, false);
       res.on('end', () => this.finish(pending, true));
       // A body where none belongs (a streamed 205), or a message that never ends, gives its connection up.
       res.on('data', () => this.finish(pending));
@@ -267,49 +308,87 @@ export class PreviewProxy {
       return;
     }
 
-    let seq = 0;
-    let total = 0;
-    let held: Buffer[] = [];
-    let heldBytes = 0;
-    const flush = (all: boolean): boolean => {
-      while (heldBytes >= PREVIEW_CHUNK_BYTES || (all && heldBytes > 0)) {
-        const joined = held.length === 1 ? held[0] : Buffer.concat(held, heldBytes);
-        const chunk = joined.subarray(0, PREVIEW_CHUNK_BYTES);
-        const rest = joined.subarray(chunk.length);
-        held = rest.length ? [rest] : [];
-        heldBytes = rest.length;
-        if (!this.send(pending, { type: 'preview:response-chunk', requestId, seq: seq++, data: chunk.toString('base64url') })) return false;
-      }
-      return true;
-    };
+    const body: NonNullable<Pending['body']> = { seq: 0, total: 0, held: [], heldBytes: 0, flushDue: false, ended: false };
+    pending.body = body;
     res.on('data', (data: Buffer) => {
       if (pending.done) return;
-      total += data.length;
-      if (total > MAX_PREVIEW_RESPONSE_BYTES) return this.fail(pending, 'TOO_LARGE');
-      held.push(data);
-      heldBytes += data.length;
-      if (!flush(false)) return;
-      // What is left of a chunk goes out soon even if no more comes for a while.
-      if (heldBytes > 0 && !pending.flush)
-        pending.flush = setTimeout(() => {
-          pending.flush = null;
-          if (!pending.done) flush(true);
-        }, FLUSH_MS);
-      if (this.options.buffered() > SOCKET_HIGH_WATER_BYTES) this.waitForDrain(pending, res);
+      pending.idle?.refresh();
+      body.total += data.length;
+      if (body.total > MAX_PREVIEW_RESPONSE_BYTES) return this.fail(pending, 'TOO_LARGE');
+      body.held.push(data);
+      body.heldBytes += data.length;
+      this.pump(pending);
     });
     res.on('end', () => {
       if (pending.done) return;
-      if (pending.flush) clearTimeout(pending.flush);
-      pending.flush = null;
-      if (!flush(true)) return;
-      if (this.send(pending, { type: 'preview:response-end', requestId, totalBytes: total })) this.finish(pending, true);
+      body.ended = true;
+      this.watch(pending, false);
+      this.pump(pending);
     });
   }
 
+  /**
+   * Send what is held of a body as far as the response's credit goes, while the socket is moving: whole chunks, or as
+   * much as the credit allows, and a shorter one only once the flush is due or the body has ended, then the end. The
+   * preview server is read on only while less than a chunk is held and the socket is moving, so a response waiting for
+   * credit or for its socket holds at most about a chunk here.
+   */
+  private pump(pending: Pending): void {
+    const body = pending.body;
+    if (pending.done || !body) return;
+    while (body.heldBytes > 0) {
+      if (pending.drain || this.options.buffered() > SOCKET_HIGH_WATER_BYTES) break;
+      const most = Math.min(PREVIEW_CHUNK_BYTES, pending.credit - PREVIEW_CHUNK_OVERHEAD_BYTES);
+      if (most < 1 || (body.heldBytes < most && !body.flushDue && !body.ended)) break;
+      const joined = body.held.length === 1 ? body.held[0] : Buffer.concat(body.held, body.heldBytes);
+      const chunk = joined.subarray(0, most);
+      const rest = joined.subarray(chunk.length);
+      body.held = rest.length ? [rest] : [];
+      body.heldBytes = rest.length;
+      pending.credit -= previewChunkCost(chunk.length);
+      // What is left waits for the rest of a chunk, or a flush of its own, afresh.
+      body.flushDue = false;
+      if (pending.flush) clearTimeout(pending.flush);
+      pending.flush = null;
+      if (!this.send(pending, { type: 'preview:response-chunk', requestId: pending.requestId, seq: body.seq++, data: chunk.toString('base64url') }) || pending.done) return;
+    }
+    if (body.ended && body.heldBytes === 0) {
+      if (this.send(pending, { type: 'preview:response-end', requestId: pending.requestId, totalBytes: body.total })) this.finish(pending, true);
+      return;
+    }
+    // What is left of a chunk goes out soon even if no more comes for a while: the relay gives up on a response that
+    // sends nothing for long.
+    if (body.heldBytes > 0 && !body.flushDue && !pending.flush)
+      pending.flush = setTimeout(() => {
+        pending.flush = null;
+        body.flushDue = true;
+        this.pump(pending);
+      }, FLUSH_MS);
+    if (!pending.drain && this.options.buffered() > SOCKET_HIGH_WATER_BYTES) this.waitForDrain(pending);
+    if (!body.ended) this.reading(pending, body.heldBytes < PREVIEW_CHUNK_BYTES && !pending.drain);
+  }
+
+  /**
+   * Read on from the preview server, or pause it. Its idle deadline runs only while it is being read: a response
+   * paused for its guest is the relay's to time out.
+   */
+  private reading(pending: Pending, on: boolean): void {
+    const res = pending.res;
+    if (!res || res.isPaused() !== on) return;
+    this.watch(pending, on);
+    if (on) res.resume();
+    else res.pause();
+  }
+
+  /** Start the preview server's idle deadline afresh, or stop it. */
+  private watch(pending: Pending, on: boolean): void {
+    if (pending.idle) clearTimeout(pending.idle);
+    pending.idle = on && !pending.done ? setTimeout(() => this.fail(pending, 'TIMEOUT'), this.options.upstreamIdleMs ?? UPSTREAM_IDLE_MS) : null;
+  }
+
   /** Stop reading from the preview server until the socket has sent most of what is waiting. */
-  private waitForDrain(pending: Pending, res: IncomingMessage): void {
+  private waitForDrain(pending: Pending): void {
     if (pending.drain || pending.done) return;
-    res.pause();
     const check = () => {
       pending.drain = null;
       if (pending.done) return;
@@ -317,7 +396,7 @@ export class PreviewProxy {
         pending.drain = setTimeout(check, DRAIN_POLL_MS);
         return;
       }
-      res.resume();
+      this.pump(pending);
     };
     pending.drain = setTimeout(check, DRAIN_POLL_MS);
   }
@@ -358,11 +437,14 @@ export class PreviewProxy {
   private finish(pending: Pending, complete = false): void {
     if (pending.done) return;
     pending.done = true;
+    if (pending.idle) clearTimeout(pending.idle);
     if (pending.drain) clearTimeout(pending.drain);
     if (pending.flush) clearTimeout(pending.flush);
-    pending.drain = pending.flush = null;
+    pending.idle = pending.drain = pending.flush = null;
     this.pending.delete(pending.requestId);
-    if (complete) return;
+    if (pending.body) pending.body.held = [];
+    // A preview server that has sent the whole body has let its connection go already, whatever became of the tail.
+    if (complete || pending.body?.ended) return;
     pending.res?.destroy();
     pending.req?.destroy();
   }

@@ -15,7 +15,7 @@ import { redirectSourceProblem } from '@shared/redirects';
 import { withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
 import { deliveredArchives } from '@shared/archives';
-import { checkHeld, fieldKey, placeOf, readFields, shownField } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, placeOf, readFields, shownField } from '@shared/held';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const route = (f: string) => `src/routes/${f.replace(/^\/|\/$/g, '')}/+page.svelte`;

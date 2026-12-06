@@ -108,7 +108,10 @@ export function readJsonTable(name: string, text: string): RecordTable {
   return { name, format: 'json', columns, rows };
 }
 
-/** The records of a file named `name`, read as its extension says: `.json` as JSON, anything else as CSV. */
-export function readRecordTable(name: string, text: string): RecordTable {
-  return /\.json$/i.test(name) ? readJsonTable(name, text) : readCsvTable(name, text);
+/**
+ * The records of a file named `name`, read as `format` (Import tells it from the file's contents, #3695), or without
+ * one as its extension says: `.json` as JSON, anything else as CSV.
+ */
+export function readRecordTable(name: string, text: string, format?: RecordFormat): RecordTable {
+  return (format ?? (/\.json$/i.test(name) ? 'json' : 'csv')) === 'json' ? readJsonTable(name, text) : readCsvTable(name, text);
 }

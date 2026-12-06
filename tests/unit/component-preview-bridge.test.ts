@@ -3,15 +3,14 @@
  * whether the component mounted, the box it fills (a code component's wrapper takes no box of its own), and the
  * reason it did not mount.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { describe, expect, it } from 'vitest';
 import type { ComponentPreviewResult } from '@shared/component-preview';
 import type { ComponentDefinition } from '@shared/types';
 import { digestComponentInspection, type InspectCase } from '@agent/component-inspection';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 type Box = { x: number; y: number; width: number; height: number };

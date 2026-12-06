@@ -3,7 +3,7 @@ import { api, getState, shownAt } from '../store';
 import { acceptMessage, newSessionId, postToFrame, viewAfter, type BridgeMessage, type FrameView } from './bridge';
 import type { InspectLayoutOptions } from '@shared/api';
 import { attributeFindings, elsewhere, failedImages, measuredTree, missingImages, missingSections, notIndex, staleImages } from './inspect-check';
-import { descOf } from './model';
+import { descOf } from '@shared/model';
 import { MEASURING_SESSION_PREFIX, measuringFrameStyle, measuringScheme, withMeasuredScheme } from './measuring-frame';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { perfMark, perfOn, picturesOf } from './perf';

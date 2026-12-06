@@ -1,8 +1,10 @@
 /**
- * Every collection offers the imports that fit it (#1917), in the real Content panel and store in a real browser over
- * a stand-in for the preload bridge that applies edits with the engine: a second collection of articles imports
- * WordPress and Markdown posts into itself, not Posts; a collection of records imports a spreadsheet or JSON file,
- * reviewed column by column and landing as one change, and exports itself as a spreadsheet; a synced one only exports.
+ * Every collection offers the imports that fit it (#1917), through the one Import dialog (#3695), in the real Content
+ * panel and store in a real browser over a stand-in for the preload bridge that applies edits with the engine: each
+ * entry point opens Import for the collection it was asked from (Posts with none), which reads a file or folder
+ * dropped or chosen there and hands it to its review, or says why it can't be imported; a second collection of
+ * articles imports into itself, not Posts; a collection of records imports a spreadsheet or JSON file, reviewed column
+ * by column and landing as one change, and exports itself as a spreadsheet; a synced one only exports.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -15,6 +17,8 @@ import { createStarterState } from '@catalogue/starters';
 import { assetUsages } from '@engine/apply';
 import { run } from './fixtures/seo-site';
 
+/** Each read's own ID, which names its progress and its Cancel (#3691). */
+const READ = expect.stringMatching(/^post-read-/);
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://collection-import.test';
 const src = (path: string) => JSON.stringify(resolve('src', path));
@@ -25,6 +29,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { PostsPanel } from ${src('renderer/src/panels/PostsPanel')};`,
   `import { RecordImportDialog } from ${src('renderer/src/panels/RecordImportDialog')};`,
+  `import { ImportDialog } from ${src('renderer/src/panels/ImportDialog')};`,
   `import { ConfirmHost } from ${src('renderer/src/components/ConfirmDialog')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   `import { applyOperations } from ${src('engine/apply')};`,
@@ -34,7 +39,7 @@ const ENTRY = [
   "    leftTab: 'posts', post: null, postView: 'write', contentCollection: collection",
   '  }));',
   // The review is the editor's own dialog, shown over whichever panel asked for it (Editor.tsx).
-  '  const Review = () => { const m = useStore((s) => s.modal); return m && m.kind === "record-import" ? h(RecordImportDialog, { key: m.id, collectionId: m.collectionId, opening: m.opening, table: m.table }) : null; };',
+  '  const Review = () => { const m = useStore((s) => s.modal); return m && m.kind === "import" ? h(ImportDialog, { key: m.id, id: m.id, opening: m.opening, target: m.target, opener: m.opener }) : m && m.kind === "record-import" ? h(RecordImportDialog, { key: m.id, collectionId: m.collectionId, opening: m.opening, table: m.table }) : null; };',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(Review), h(ConfirmHost))));",
   '};',
   // Main's side of an edit: checked against the revision it was planned for, applied by the engine, the project sent on.
@@ -60,7 +65,12 @@ const ENTRY = [
   '  toasts: () => useStore.getState().toasts.map((t) => t.text),',
   '  batches: () => window.batches,',
   '  asked: () => window.asked,',
-  '  answer: (a) => { window.answers = a; }',
+  '  cancelled: () => window.cancelled,',
+  '  answer: (a) => { window.answers = a; },',
+  // The dialog open now: its kind, and where it was opened for.
+  '  modal: () => { const m = useStore.getState().modal; return m ? { kind: m.kind, target: m.target, preview: m.preview?.id } : null; },',
+  // Files dropped on Import, each with the path on this computer the bridge gives it (none for one named "nowhere").
+  '  drop: (names) => { const dt = new DataTransfer(); for (const n of names) dt.items.add(new File(["x"], n)); const el = document.querySelector("[data-testid=import-drop]"); for (const type of ["dragenter", "dragover", "drop"]) el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true })); }',
   '};'
 ].join('\n');
 
@@ -68,14 +78,16 @@ const ENTRY = [
 const BRIDGE = `
   window.batches = [];
   window.asked = [];
+  window.cancelled = [];
   window.answers = {};
   const recorded = (name) => (...args) => { window.asked.push([name, ...args]); return Promise.resolve(window.answers[name] ?? { ok: false }); };
   const answers = {
     'project.apply': (batch) => window.edit(batch),
     'project.snapshot': () => Promise.resolve(window.so.snapshot()),
-    'project.reviewPostImport': recorded('reviewPostImport'),
-    'project.readRecordFile': recorded('readRecordFile'),
-    'project.exportCollectionCsv': recorded('exportCollectionCsv')
+    'project.reviewContentImport': recorded('reviewContentImport'),
+    'project.cancelPostImport': (id) => { window.cancelled.push(id); return Promise.resolve(); },
+    'project.exportCollectionCsv': recorded('exportCollectionCsv'),
+    pathForFile: (file) => (file.name === 'nowhere' ? '' : '/drops/' + file.name)
   };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
@@ -144,6 +156,11 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await page.getByTestId(`collection-options-${collection}`).click();
     return page.getByRole('menu');
   };
+  /** Import… in `collection`'s options, then Choose a file… in the dialog it opens. */
+  const chooseFile = async (collection: string) => {
+    await (await options(collection)).getByRole('menuitem', { name: /^Import…/ }).click();
+    await page.getByRole('dialog', { name: 'Import', exact: true }).getByRole('button', { name: 'Choose a file…' }).click();
+  };
   const items = async (collection: string) => {
     const menu = await options(collection);
     const names = await menu.getByRole('menuitem').allTextContents();
@@ -176,24 +193,78 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(errors).toEqual([]);
   });
 
-  it('imports WordPress and Markdown posts into the collection of articles shown, not Posts', async () => {
+  it('opens Import from a collection of articles’ options, for that collection, not Posts', async () => {
     await mount(site(), 'notices');
-    const menu = await options('notices');
-    await menu.getByRole('menuitem', { name: /Import a WordPress export/ }).click();
-    // Each read with an ID of its own, which names its progress and its Cancel (#3691).
-    const read = expect.stringMatching(/^post-read-/);
-    await expect.poll(() => so('asked')).toEqual([['reviewPostImport', 'wordpress', 'w', 'notices', read]]);
-    await (await options('notices')).getByRole('menuitem', { name: /Import a folder of Markdown posts/ }).click();
-    await expect.poll(() => so<unknown[][]>('asked').then((a) => a[1])).toEqual(['reviewPostImport', 'markdown', 'w', 'notices', read]);
-    // Articles are not records: no spreadsheet import or export.
-    expect((await items('notices')).some((t) => /spreadsheet/i.test(t))).toBe(false);
+    const names = await items('notices');
+    // One Import, whatever the file: never one item for each format.
+    expect(names.filter((t) => /^Import/.test(t))).toEqual(['Import…A WordPress export or a folder of Markdown posts']);
+    // Articles are not records: no spreadsheet export.
+    expect(names.some((t) => /spreadsheet/i.test(t))).toBe(false);
+    await (await options('notices')).getByRole('menuitem', { name: /^Import…/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
+    await dialog.waitFor();
+    expect(await dialog.getByText('Into Notices').count()).toBe(1);
+    expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A WordPress export', 'A folder of Markdown posts']);
+    // Nothing is read until a file or folder is chosen or dropped.
+    expect(await so('asked')).toEqual([]);
+    await dialog.getByRole('button', { name: 'Choose a file…' }).click();
+    await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: 'notices' }, { choose: 'file' }, READ]]);
+    await dialog.getByRole('button', { name: 'Choose a folder…' }).click();
+    await expect.poll(() => so<unknown[][]>('asked').then((a) => a[1])).toEqual(['reviewContentImport', 'w', { collectionId: 'notices' }, { choose: 'folder' }, READ]);
+    // The chooser was closed: the dialog stays, saying nothing.
+    expect(await dialog.getByTestId('import-message').count()).toBe(0);
+  });
+
+  it('opens Import for Posts from the header while there is no collection', async () => {
+    const bare = createStarterState('business', 'Riverside College', false);
+    await mount(bare, null as unknown as string);
+    await page.getByTestId('posts-import').click();
+    const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
+    await dialog.waitFor();
+    expect(await dialog.getByText('Into Posts').count()).toBe(1);
+    await dialog.getByRole('button', { name: 'Choose a folder…' }).click();
+    await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: null }, { choose: 'folder' }, READ]]);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+  });
+
+  it('opens Import from an empty collection of articles, beside writing the first', async () => {
+    const s = site();
+    s.collections.notices.entries = {};
+    await mount(s, 'notices');
+    await page.getByRole('button', { name: 'Import into Notices…' }).click();
+    await page.getByRole('dialog', { name: 'Import', exact: true }).getByText('Into Notices').waitFor();
+    expect(await so('modal')).toMatchObject({ kind: 'import', target: { collectionId: 'notices' } });
+  });
+
+  it('reads a file or folder dropped on Import, one at a time, and says why one can’t be imported', async () => {
+    await mount(site(), 'notices');
+    await (await options('notices')).getByRole('menuitem', { name: /^Import…/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
+    await dialog.waitFor();
+    await so('answer', { reviewContentImport: { ok: false, message: '“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.' } });
+    await so('drop', ['menu.pdf']);
+    await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: 'notices' }, { path: '/drops/menu.pdf' }, READ]]);
+    // Said in the dialog, which stays for another try.
+    await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe('“menu.pdf” looks like a PDF document. A PDF for visitors to download is added in Assets.');
+    expect(await dialog.getByRole('alert').count()).toBe(1);
+    await so('drop', ['a.xml', 'b.xml']);
+    await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe('Drop one file or folder at a time.');
+    await so('drop', ['nowhere']);
+    await expect.poll(() => dialog.getByTestId('import-message').textContent()).toBe('That can’t be imported from here. Drop a file or folder from this computer, or choose one.');
+    expect((await so<unknown[]>('asked')).length).toBe(1);
+    // A WordPress export: its review takes the dialog's place, knowing where Import was opened.
+    await so('answer', { reviewContentImport: { ok: true, kind: 'posts', preview: { id: 'review-1' } } });
+    await so('drop', ['export.xml']);
+    await expect.poll(() => so('modal')).toEqual({ kind: 'post-import', target: { collectionId: 'notices' }, preview: 'review-1' });
+    expect(await so('cancelled')).toEqual([]);
   });
 
   it('offers a collection of records a spreadsheet’s import and export, and never WordPress', async () => {
     await mount(site(), 'courses');
     const names = await items('courses');
     expect(names.some((t) => /WordPress|Markdown/.test(t))).toBe(false);
-    expect(names.some((t) => t.startsWith('Import from a spreadsheet or JSON file…'))).toBe(true);
+    expect(names.filter((t) => /^Import/.test(t))).toEqual(['Import…A spreadsheet (.csv) or JSON file, a row for each entry']);
     expect(names.some((t) => t.startsWith('Export as a spreadsheet (.csv)…'))).toBe(true);
     await so('answer', { exportCollectionCsv: { ok: true, path: '/Users/me/Documents/courses.csv', entries: 1 } });
     await (await options('courses')).getByRole('menuitem', { name: /Export as a spreadsheet/ }).click();
@@ -210,7 +281,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(names.some((t) => t.startsWith('Export as a spreadsheet') && t.includes('to read in a spreadsheet'))).toBe(true);
     expect(names.some((t) => /^Import/.test(t))).toBe(false);
     expect(await page.getByText('No courses yet.').count()).toBe(1);
-    expect(await page.getByTestId('records-import-empty').count()).toBe(0);
+    expect(await page.getByTestId('posts-import-empty').count()).toBe(0);
   });
 
   it('a collection connected to a source, before its first sync, offers no manual Add or import in its empty state (#3187)', async () => {
@@ -220,7 +291,7 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     await mount(s, 'courses');
     await expect.poll(() => page.getByText('No courses yet.').count()).toBe(1);
     expect(await page.getByRole('button', { name: /Add the first/ }).count()).toBe(0);
-    expect(await page.getByTestId('records-import-empty').count()).toBe(0);
+    expect(await page.getByTestId('posts-import-empty').count()).toBe(0);
     expect(await page.getByRole('button', { name: /^Import/ }).count()).toBe(0);
     expect(await page.getByRole('button', { name: 'Sync now' }).count()).toBe(1);
   });
@@ -234,14 +305,20 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(names.some((t) => /^Import/.test(t))).toBe(false);
   });
 
-  it('offers an empty collection of records its import', async () => {
+  it('offers an empty collection of records its import, which takes a spreadsheet or JSON file', async () => {
     const s = site();
     delete s.collections.courses.entries.en_summer01;
     await mount(s, 'courses');
-    await page.getByRole('button', { name: 'Import from a file into Courses…' }).click();
-    await expect.poll(() => so('asked')).toEqual([['readRecordFile', 'w', 'courses']]);
-    // The file could not be read (the bridge said so): no review opens.
-    expect(await page.getByRole('dialog').count()).toBe(0);
+    await page.getByRole('button', { name: 'Import into Courses…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import', exact: true });
+    await dialog.waitFor();
+    expect(await dialog.locator('.import-dialog-formats b').allTextContents()).toEqual(['A spreadsheet (.csv) or JSON file']);
+    await so('answer', { reviewContentImport: { ok: false, message: '“export.xml” is a WordPress export. The Courses collection holds records rather than articles.' } });
+    await dialog.getByRole('button', { name: 'Choose a file…' }).click();
+    await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: 'courses' }, { choose: 'file' }, READ]]);
+    // The file can't go there (the bridge said so): no review opens, and the dialog says why.
+    await expect.poll(() => dialog.getByTestId('import-message').textContent()).toContain('holds records rather than articles');
+    expect(await so('modal')).toMatchObject({ kind: 'import' });
   });
 
   it('says why a collection of articles without pages of its own can’t take posts', async () => {
@@ -249,18 +326,30 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     s.collections.notices.settings.pages = { detail: false, archive: false };
     await mount(s, 'notices');
     const menu = await options('notices');
-    const item = menu.getByRole('menuitem', { name: /Import a WordPress export/ });
+    const item = menu.getByRole('menuitem', { name: /^Import…/ });
     expect(await item.getAttribute('aria-disabled')).toBe('true');
-    expect(await item.textContent()).toContain('turn entry pages on in Collection settings');
+    expect(await item.textContent()).toContain('The Notices collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.');
+    // Chosen anyway, it opens nothing and reads nothing.
+    await item.click({ force: true });
+    expect(await so('modal')).toBeNull();
+    expect(await so('asked')).toEqual([]);
+  });
+
+  it('offers no Import in the empty state of a collection that can take nothing (#3695)', async () => {
+    const s = site();
+    s.collections.notices.entries = {};
+    s.collections.notices.settings.pages = { detail: false, archive: false };
+    await mount(s, 'notices');
+    expect(await page.getByRole('button', { name: 'Import into Notices…' }).count()).toBe(0);
   });
 
   it('reviews a spreadsheet column by column, and imports it as one change of drafts and updates', async () => {
     await mount(site(), 'courses');
     await so('answer', {
-      readRecordFile: { ok: true, table: table([['Name', 'slug', 'Course code', 'Fee'], ['Soil science', '', 'SOIL-101', '1200'], ['Summer school', 'summer', 'SUM-1', '1.234,5']]) }
+      reviewContentImport: { ok: true, kind: 'records', collectionId: 'courses', table: table([['Name', 'slug', 'Course code', 'Fee'], ['Soil science', '', 'SOIL-101', '1200'], ['Summer school', 'summer', 'SUM-1', '1.234,5']]) }
     });
-    await (await options('courses')).getByRole('menuitem', { name: /Import from a spreadsheet/ }).click();
-    await expect.poll(() => so('asked')).toEqual([['readRecordFile', 'w', 'courses']]);
+    await chooseFile('courses');
+    await expect.poll(() => so('asked')).toEqual([['reviewContentImport', 'w', { collectionId: 'courses' }, { choose: 'file' }, READ]]);
     const dialog = page.getByRole('dialog', { name: 'Import into Courses' });
     await dialog.waitFor();
     // Named as the collection names them, the slug and code are suggested; Name and Fee are the author's to choose.
@@ -304,9 +393,9 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     // Courses filed under categories, with none yet but Earth.
     await mount(run(site(), { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Earth' }), 'courses');
     await so('answer', {
-      readRecordFile: { ok: true, table: table([['title', 'Status', 'Category', 'Author'], ['Soil science', '', 'Earth, Lab work', 'Ana'], ['Botany', 'draft', 'Earth', '']]) }
+      reviewContentImport: { ok: true, kind: 'records', collectionId: 'courses', table: table([['title', 'Status', 'Category', 'Author'], ['Soil science', '', 'Earth, Lab work', 'Ana'], ['Botany', 'draft', 'Earth', '']]) }
     });
-    await (await options('courses')).getByRole('menuitem', { name: /Import from a spreadsheet/ }).click();
+    await chooseFile('courses');
     const dialog = page.getByRole('dialog', { name: 'Import into Courses' });
     await dialog.waitFor();
     // Named as other spreadsheets name them, the status, grouping and author are suggested.

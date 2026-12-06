@@ -20,6 +20,7 @@ import { MAX_CODE_FILES, PROJECT_TEST_TIMEOUT_MS, type CodeFileChange, type Code
 import { isTrusted, loadSettings, setExternalEditor } from '../settings';
 import { svelteCompiler } from '../lazy-packages';
 import type { ControllerContext, Coordinators } from './context';
+import { toolsLocation } from '../runtime/project-tools';
 import { CHECKS_END_MS, TRUST_CHANGED, configHash } from './shared';
 
 /** A refusal from the project's code files (code-files.ts), as the code workspace is told it. */
@@ -366,7 +367,7 @@ export class CodeWorkspace {
     if (!(await dependenciesReady(s.dir))) return notStarted('The website tools are not set up yet. Wait for the preview to start, then run the tests again.');
     // Read last, just before anything runs: still this app's project, still open, still asked for.
     if (signal.aborted || this.context.session !== s || s.readOnly || !(await s.stillOwner()) || signal.aborted) return stopped();
-    const outcome = await this.context.projectTestRunner({ dir: s.dir, npmCli: npmCliPath(), execPath: process.execPath, env: projectEnv(), signal, timeoutMs: PROJECT_TEST_TIMEOUT_MS, onOutput: (lines) => update({ lines: [...setup, ...lines] }) });
+    const outcome = await this.context.projectTestRunner({ dir: s.dir, npmCli: npmCliPath(), execPath: process.execPath, env: projectEnv(), toolsBin: toolsLocation(s.dir).bin, signal, timeoutMs: PROJECT_TEST_TIMEOUT_MS, onOutput: (lines) => update({ lines: [...setup, ...lines] }) });
     update({ status: outcome.status, exitCode: outcome.exitCode, summary: outcome.summary, endedAt: Date.now() });
   }
 

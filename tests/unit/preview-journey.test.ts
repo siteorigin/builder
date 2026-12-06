@@ -3,12 +3,12 @@
  * for a visitor's journey in Preview. Runs the real bridge in a real browser frame on another origin, as the
  * editor's preview is, with plain pages: a link to another page loads it in full, a section link stays on the page.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const THROWER = '/src/lib/siteorigin/generated/hero.svelte';
 

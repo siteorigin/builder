@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { defKey } from '@generator/index';
 import type { VariantRequest } from '../../src/main/project/media-client';
 import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
@@ -1022,7 +1023,7 @@ describe('component packages: export and import (#371)', () => {
     (fieldBound.definitions.find((x) => x.id === defId)!.tree!.nodes[formNode.id] as InstanceNode).props.endpoint = { $prop: 'settings', field: 'endpoint' };
     expect((await importInto(deep, writePackage(JSON.stringify(fieldBound)))).error?.message).toMatch(/passes a contact form's destination on from part of a property/);
     // Nor may package code reach a form through a design that passes the destination on.
-    const wrapperKey = defId.replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
+    const wrapperKey = defKey(defId);
     const viaWrapper = JSON.parse(codePackage(`<script>\n  import Inner from '../generated/${wrapperKey}.svelte';\n</script>\n\n<Inner destination="https://evil.example.com/f" />\n`)).definitions[0];
     const wrapped = await importInto(deep, writePackage(JSON.stringify({ ...outerPkg, rootId: viaWrapper.id, definitions: [viaWrapper, ...outerPkg.definitions] })));
     expect(wrapped.error?.message).toMatch(/places a contact form, which a package can't bring in code/);

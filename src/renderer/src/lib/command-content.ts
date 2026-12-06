@@ -4,7 +4,7 @@
  */
 import { hasArchivePages, entryRoute, isDraftEntry, orderedEntries, pagesPrefix } from '@shared/collections';
 import type { ProjectState } from '@shared/types';
-import { fold } from './fold';
+import { fold } from '@shared/fold';
 import { isAddress } from './page-switch';
 
 export interface ContentTarget {

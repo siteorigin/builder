@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
-import { generateProject } from '@generator/index';
+import { defFile, generateProject } from '@generator/index';
 import { componentStructure, STRUCTURE_CHARS } from '@agent/context';
 import { declaredVars, splitComponentSource, textPage } from '@agent/theme-design-reference';
 import { applyContextBudget } from '@agent/budget';
@@ -63,7 +63,7 @@ describe('component.create (#172)', () => {
     // A component with no properties yet is a valid design, and the site builds with it.
     expect(validateState(s.state).filter((d) => d.severity === 'error')).toEqual([]);
     const files = generateProject(s.state);
-    expect([...files.keys()].some((p) => p.includes(blank.definitionId.replace(/\./g, '-')))).toBe(true);
+    expect(files.has(defFile(s.state.components[blank.definitionId]))).toBe(true);
 
     expect(s.historyInfo().undoLabel).toBe('Create component Pricing card');
     await s.undo();

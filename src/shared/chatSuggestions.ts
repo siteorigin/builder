@@ -1,0 +1,640 @@
+import type { AssetRecord, ComponentDefinition, ElementRef, ImageValue, NodeTree, PageDoc, ProjectState, PropSchema } from '@shared/types';
+import type { SeoFinding } from '@shared/seo';
+import { propBindingValue } from '@shared/bindings';
+import { isBinding } from '@shared/types';
+import { collectionHasBody, isSyncedCollection, keptPublishedAddresses } from '@shared/collections';
+import { isRichBlock, richTextToPlain } from '@shared/richtext';
+import { cellWords } from '@shared/table-cells';
+import { childLists, headerMenuRoom } from '@engine/tree';
+import { listPropFor, refLabel, resolveRef } from '@shared/model';
+
+/**
+ * The starters offered in an empty AI conversation. Each is chosen from what the project holds right now (the page
+ * being edited, the selection, the pages that exist, the images available), so none names a page, an image or an
+ * element that is not there. The text is both what the button says and what goes into the composer, so a starter
+ * keeps its target, and its page, once it is edited, sent or restored from a draft. One starter can be about how well
+ * the site is found and read by search engines and AI agents, chosen from the SEO audit's findings (#599).
+ */
+/** `workspace` and `ask` are a workspace's own (workspaceStarters): they fill the box and never widen its reach. */
+export type SuggestionKind = 'page' | 'cross-page' | 'create-page' | 'selection' | 'site' | 'workspace' | 'ask';
+
+export interface ChatSuggestion {
+  kind: SuggestionKind;
+  text: string;
+}
+
+export interface SuggestionInput {
+  state: ProjectState;
+  /** How many places use each asset, project-wide (the snapshot's `assetUsage`). */
+  assetUsage: Record<string, number>;
+  /** The page being viewed. */
+  pageId: string | null;
+  selection: ElementRef | null;
+  /** What the next message is scoped to; the same switches the message is sent with. */
+  context: { page: boolean; selection: boolean };
+  /** The SEO audit's findings for the project as it is (engine/seo-audit), when the chat has them: the SEO starter's source. */
+  seoFindings?: readonly SeoFinding[];
+}
+
+/** A page with this little of its own copy is mostly empty: a title and a line or two. */
+const SPARSE_UNITS = 3;
+const SPARSE_CHARS = 200;
+
+const own = <T>(map: Record<string, T>, key: string): T | undefined => (Object.hasOwn(map, key) ? map[key] : undefined);
+
+/** A title as a prompt names it: one line, curly-quoted, with no quote of its own to end it early. */
+export function quoted(text: string): string {
+  // By code point, so a long title is never cut through an emoji.
+  const one = [...text.replace(/\s+/g, ' ').replace(/["“”]/g, "'").trim()];
+  return `“${one.length > 60 ? `${one.slice(0, 59).join('').trimEnd()}…` : one.join('')}”`;
+}
+
+/** How a page is named in a prompt: by its title, with its address when another page has the same title. */
+export function pageName(state: ProjectState, page: PageDoc): string {
+  const norm = (t: string) => t.replace(/\s+/g, ' ').trim().toLowerCase();
+  const twin = Object.values(state.pages).some((p) => p.id !== page.id && norm(p.title) === norm(page.title));
+  return twin ? `${quoted(page.title)} (${page.route})` : quoted(page.title);
+}
+
+// ---------------------------------------------------------------------------
+// What a page, or part of one, holds
+// ---------------------------------------------------------------------------
+
+interface ImageSlot {
+  /** The placed image, or null for an image field that has none (or one that no longer exists). */
+  asset: AssetRecord | null;
+  alt: string;
+  decorative: boolean;
+  /** The component describes the image itself (its name, say) when it has no text of its own. */
+  fallback: boolean;
+  /** The component shows nothing, or a wordmark, when the image is left empty (a logo, a portrait). */
+  optional: boolean;
+}
+
+interface Content {
+  /** Pieces of copy: a text, a button label, a string or rich text property, a list item's field. */
+  units: number;
+  chars: number;
+  images: ImageSlot[];
+}
+
+function plainOf(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v) && v.length && v.every(isRichBlock)) {
+    try {
+      return richTextToPlain(v);
+    } catch {
+      // A block whose spans are not text (a hand-edited document) holds no copy to count.
+      return '';
+    }
+  }
+  return '';
+}
+
+function slotOf(state: ProjectState, v: unknown, traits?: ImageTraits): ImageSlot | null {
+  if (!v || typeof v !== 'object' || isBinding(v)) return null;
+  const image = v as Partial<ImageValue>;
+  const asset = typeof image.assetId === 'string' ? own(state.assets.assets, image.assetId) : undefined;
+  return { asset: asset?.kind === 'image' ? asset : null, alt: typeof image.alt === 'string' ? image.alt : '', decorative: image.decorative === true, fallback: !!traits?.fallback, optional: !!traits?.optional };
+}
+
+interface ImageTraits {
+  fallback: boolean;
+  optional: boolean;
+}
+
+/** What a component's own image nodes do with the properties and list fields they show: describe the image themselves, or show nothing without it. */
+function imageTraits(def: ComponentDefinition | undefined): Map<string, ImageTraits> {
+  const out = new Map<string, ImageTraits>();
+  for (const n of Object.values(def?.tree?.nodes ?? {})) {
+    if (n.kind !== 'image' || !isBinding(n.image) || '$entry' in n.image) continue;
+    const key = '$prop' in n.image ? n.image.$prop : n.image.$item;
+    const before = out.get(key);
+    const optional = n.when !== undefined;
+    out.set(key, { fallback: (before?.fallback ?? false) || n.fallbackAlt !== undefined, optional: before ? before.optional && optional : optional });
+  }
+  return out;
+}
+
+/**
+ * What the nodes under these IDs hold. `top` is the tree the page (or selection) is in: a component's own tree is
+ * read as well for the copy written into it, but the values it takes from the component's properties are counted
+ * where the component is placed, and its images are edited there too. Bound values count as copy in `top`.
+ */
+function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top = true): Content {
+  const out: Content = { units: 0, chars: 0, images: [] };
+  const seen = new Set<string>();
+  const copy = (v: unknown) => {
+    if (isBinding(v)) {
+      if (top) out.units++;
+      return;
+    }
+    const text = plainOf(v).trim();
+    if (text) {
+      out.units++;
+      out.chars += text.length;
+    }
+  };
+  const field = (schema: PropSchema, v: unknown, key: string, traits: Map<string, ImageTraits>) => {
+    if (schema.type === 'string' || schema.type === 'richtext') copy(v);
+    else if (schema.type === 'table') {
+      // A table's column names and cells are its copy, counted as one piece of text.
+      const t = (v && typeof v === 'object' ? v : schema.default) as { columns?: unknown; rows?: unknown };
+      const texts = [
+        ...(Array.isArray(t.columns) ? t.columns : []).map((c) => (c && typeof c === 'object' ? (c as { label?: unknown }).label : '')),
+        ...(Array.isArray(t.rows) ? t.rows : []).flatMap((r) => Object.values((r && typeof r === 'object' && (r as { cells?: object }).cells) || {}).map(cellWords))
+      ];
+      copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '));
+    } else if (schema.type === 'image') {
+      const slot = slotOf(state, v, traits.get(key));
+      if (slot) out.images.push(slot);
+    } else if (schema.type === 'list' && Array.isArray(v)) {
+      for (const item of v) {
+        if (!item || typeof item !== 'object') continue;
+        // A field a stored item leaves out is shown as the list's own default for it.
+        for (const [k, f] of Object.entries(schema.fields)) field(f, Object.hasOwn(item, k) ? (item as Record<string, unknown>)[k] : f.default, k, traits);
+      }
+    }
+  };
+  const visit = (id: string) => {
+    const n = own(tree.nodes, id);
+    if (!n || seen.has(id)) return;
+    seen.add(id);
+    // Inside a component's own tree, copy that only shows on a condition, or once per list item, is not on the page for sure.
+    if (!top && (n.when !== undefined || n.unless !== undefined || n.kind === 'repeat')) return;
+    if (n.kind === 'text') copy(n.text);
+    else if (n.kind === 'link') copy(n.label);
+    else if (n.kind === 'image') {
+      const slot = top ? slotOf(state, n.image, { fallback: n.fallbackAlt !== undefined, optional: false }) : null;
+      if (slot) out.images.push(slot);
+    } else if (n.kind === 'instance') {
+      // The properties as the page shows them: what is set, else the component's own default.
+      const def = own(state.components, n.definitionId);
+      const traits = imageTraits(def);
+      const props = n.props ?? {};
+      for (const [key, schema] of Object.entries(def?.properties ?? {})) field(schema, Object.hasOwn(props, key) ? props[key] : schema.default, key, traits);
+      // Copy written into the component itself (a component made from a filled section) is on the page too.
+      if (top && def?.tree) {
+        const inner = contentOf(state, def.tree, def.tree.rootIds, false);
+        out.units += inner.units;
+        out.chars += inner.chars;
+      }
+    }
+    for (const list of childLists(n)) list.ids.forEach(visit);
+  };
+  rootIds.forEach(visit);
+  return out;
+}
+
+const pageContent = (state: ProjectState, page: PageDoc): Content => contentOf(state, page, page.rootIds);
+const isSparse = (c: Content) => c.units <= SPARSE_UNITS && c.chars < SPARSE_CHARS;
+
+const imageAssets = (state: ProjectState) => Object.values(state.assets.assets).filter((a) => a.kind === 'image');
+/** Newest first; the ID breaks a tie so the same project always offers the same image. */
+const newestFirst = (a: AssetRecord, b: AssetRecord) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
+
+// ---------------------------------------------------------------------------
+// Starters for the page being edited, and the pages around it
+// ---------------------------------------------------------------------------
+
+/** The one starter about the page's pictures: the first of an image to describe, an empty image to fill, a new image to place. */
+function imageStarter(state: ProjectState, usage: Record<string, number>, page: PageDoc, content: Content): string | null {
+  const on = pageName(state, page);
+  const undescribed = content.images.find((s) => s.asset && !s.decorative && !s.fallback && !s.alt.trim());
+  if (undescribed?.asset) return `Write alt text for the ${quoted(undescribed.asset.name)} image on the ${on} page`;
+  const library = imageAssets(state).sort(newestFirst);
+  const unused = library.filter((a) => !(usage[a.id] > 0));
+  if (content.images.some((s) => !s.asset && !s.optional)) {
+    // Only an image nothing uses yet is named; one already in use (a logo, say) is for the AI to judge.
+    if (unused[0]) return `Place the ${quoted(unused[0].name)} image in the empty image on the ${on} page`;
+    return library.length ? `Fill the empty image on the ${on} page with one of my images` : `Suggest what kind of photo suits the empty image on the ${on} page`;
+  }
+  if (unused[0]) return `Place the ${quoted(unused[0].name)} image on the ${on} page, where it fits best`;
+  const placed = content.images.flatMap((s) => (s.asset && !s.decorative ? [s.asset] : [])).sort(newestFirst)[0];
+  return placed ? `Improve the placement and alt text of the ${quoted(placed.name)} image on the ${on} page` : null;
+}
+
+/** The one starter about the page's own copy. */
+function contentStarter(state: ProjectState, page: PageDoc, content: Content): string {
+  const on = pageName(state, page);
+  // An empty page is where an author arrives with its copy already written: the starter is the first line of a message
+  // the copy is pasted under.
+  if (!page.rootIds.length) return `Start the ${on} page with the copy I paste below`;
+  if (isSparse(content)) return `Build out the mostly empty ${on} page with the copy I paste below`;
+  return `Make the opening of the ${on} page warmer and more confident`;
+}
+
+/** What to do on a page that is not the one being edited, marked as such so it cannot be taken for the open page. */
+function otherPageStarter(state: ProjectState, page: PageDoc): string {
+  const on = pageName(state, page);
+  if (!page.rootIds.length) return `On another page, ${on}: add an introduction and the sections it needs`;
+  if (isSparse(pageContent(state, page))) return `On another page, ${on}: build out its content, it is mostly empty`;
+  return `On another page, ${on}: make the opening shorter and easier to scan`;
+}
+
+// ---------------------------------------------------------------------------
+// Pages that are missing
+// ---------------------------------------------------------------------------
+
+/** The pages a small site usually wants, in the order they are offered, with the names such a page goes by. */
+const DESTINATIONS: Array<{ name: string; about: string; aliases: string[] }> = [
+  { name: 'Contact', about: 'a short note, how to get in touch and a simple way to send a message', aliases: ['contact', 'contact us', 'get in touch', 'reach us', 'enquiries', 'enquiry', 'inquiry', 'inquiries', 'お問い合わせ', 'お問合せ', 'お問合わせ', '問い合わせ', 'コンタクト', 'contacto', 'kontakt', 'contatto', 'contato', 'contactez nous', '联系我们', '문의'] },
+  { name: 'About', about: 'who is behind the site, what it stands for and a call to action', aliases: ['about', 'about us', 'our story', 'who we are', 'about me', '会社概要', '私たちについて', '会社情報', 'acerca de', 'sobre nosotros', 'uber uns', 'über uns', 'a propos', 'à propos', '关于我们', '소개'] },
+  { name: 'Services', about: 'three or four services as cards, each with a short description', aliases: ['services', 'service', 'what we do', 'our services', 'offerings', 'サービス', '事業内容', 'servicios', 'dienstleistungen', 'leistungen', '服务', '서비스'] },
+  { name: 'FAQ', about: 'the questions people ask most, with short answers', aliases: ['faq', 'faqs', 'frequently asked questions', 'よくある質問', 'preguntas frecuentes', 'häufige fragen', '常见问题'] }
+];
+
+const isCjk = (s: string) => /[\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(s);
+/** Lower case, with every run of punctuation and symbols read as a space and a plural read as its singular. */
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .split(' ')
+    .map((w) => (w.length > 3 && w.endsWith('s') && !isCjk(w) ? w.slice(0, -1) : w))
+    .join(' ');
+
+/** Whether a name (a title, a menu label, an address segment) is one of the names a destination goes by. */
+function goesBy(name: string, aliases: string[]): boolean {
+  const w = words(name);
+  if (!w) return false;
+  return aliases.some((a) => {
+    const alias = words(a);
+    return isCjk(alias) ? w.includes(alias) : ` ${w} `.includes(` ${alias} `);
+  });
+}
+
+/** The labels the shared header and footer give the links that lead to a page: a page renamed later is still known by them. */
+function linkLabelsTo(state: ProjectState, pageId: string): string[] {
+  const out: string[] = [];
+  for (const tree of [state.site.shell.header, state.site.shell.footer]) {
+    for (const n of Object.values(tree.nodes)) {
+      if (n.kind !== 'instance') continue;
+      for (const [key, schema] of Object.entries(own(state.components, n.definitionId)?.properties ?? {})) {
+        const items = schema.type === 'list' ? (Object.hasOwn(n.props ?? {}, key) ? n.props[key] : schema.default) : null;
+        if (!Array.isArray(items)) continue;
+        for (const item of items as Array<{ label?: unknown; link?: { type?: unknown; target?: unknown } }>) {
+          if (item?.link?.type === 'page' && item.link.target === pageId && typeof item.label === 'string') out.push(item.label);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** The last part of an address: a page below another (/services/repairs/) is not the landing page the name stands for. */
+function lastSegment(route: string): string {
+  const last = route.split('/').filter(Boolean).pop() ?? '';
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
+/** Every name a live page answers to: its title, menu labels, address, and the old addresses that lead to it. */
+function namesOf(state: ProjectState, page: PageDoc): string[] {
+  const old = [...(state.site.redirects ?? []), ...keptPublishedAddresses(state)].filter((r) => r?.pageId === page.id).map((r) => r.from);
+  // Home is where a deleted page's links are sent, still carrying their labels, so its links say nothing about what it is.
+  const labels = page.id === state.site.homePageId ? [] : linkLabelsTo(state, page.id);
+  return [page.title, page.navLabel ?? '', ...labels, ...[page.route, ...old].map((r) => lastSegment(String(r)))];
+}
+
+/** Whether the shared header's menu has room for one more link. */
+function menuHasRoom(state: ProjectState): boolean {
+  // The new page is a top-level one, so it needs room on the bar (#1931).
+  return !!headerMenuRoom(state)?.top;
+}
+
+/** The first page this site is missing, as an explicit request to create it. A page that goes by the name already (in any title, menu label or address) is never asked for again. */
+function createPageStarter(state: ProjectState): string | null {
+  const pages = state.site.pageOrder.map((id) => own(state.pages, id)).filter((p): p is PageDoc => !!p);
+  const missing = DESTINATIONS.find((d) => !pages.some((p) => namesOf(state, p).some((n) => goesBy(n, d.aliases))));
+  if (!missing) return null;
+  return `Create a new ${missing.name} page with ${missing.about}${menuHasRoom(state) ? ', and link it from the header menu' : ''}`;
+}
+
+// ---------------------------------------------------------------------------
+// Search & AI readiness
+// ---------------------------------------------------------------------------
+
+type PageTextFinding = SeoFinding & { destination: { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' } };
+const isPageText = (f: SeoFinding): f is PageTextFinding => f.aiFixable && f.destination?.kind === 'pageSeo' && (f.destination.field === 'title' || f.destination.field === 'description');
+
+/** "search title", "meta description" or both, as a request names the fields these findings are about. */
+function fieldWords(found: PageTextFinding[], plural: boolean): string {
+  const s = plural ? 's' : '';
+  const title = found.some((f) => f.destination.field === 'title');
+  const description = found.some((f) => f.destination.field === 'description');
+  return [title ? `search title${s}` : '', description ? `meta description${s}` : ''].filter(Boolean).join(' and ');
+}
+
+/** The identity search engines and AI agents read a site's structured data for: who runs it, and their profiles elsewhere. */
+const IDENTITY_CODES = new Set(['SEO_ENTITY_IDENTITY_MISSING', 'SEO_ENTITY_SAME_AS_MISSING']);
+
+/**
+ * The one starter about how well the site is found, shared and read by search engines and AI agents, from the audit's
+ * findings, best first: the search title and meta description of the page the message goes to (or Home hidden from
+ * search engines), then other pages' search titles and meta descriptions, then the site's structured data and llms.txt
+ * for AI agents, then an audit of anything else the AI can fix. A page is named only once it has copy of its own: an
+ * empty page has nothing to describe yet, and a site with no copy anywhere has nothing to set up for search yet.
+ */
+function seoStarter(state: ProjectState, findings: readonly SeoFinding[], page: PageDoc | undefined): ChatSuggestion | null {
+  const copy = new Map<string, boolean>();
+  const hasCopy = (p: PageDoc | undefined): p is PageDoc => {
+    if (!p) return false;
+    if (!copy.has(p.id)) copy.set(p.id, p.rootIds.length > 0 && !isSparse(pageContent(state, p)));
+    return copy.get(p.id)!;
+  };
+  const texts = findings.filter(isPageText);
+  // Home kept out of search engines needs no copy to fix.
+  if (page && findings.some((f) => f.aiFixable && f.code === 'SEO_HOME_NOINDEX' && f.owner?.id === page.id)) return { kind: 'page', text: `Let search engines list the ${pageName(state, page)} page again` };
+  if (hasCopy(page)) {
+    const on = pageName(state, page);
+    const mine = texts.filter((f) => f.destination.pageId === page.id);
+    if (mine.length)
+      return {
+        kind: 'page',
+        text: mine.every((f) => f.code.endsWith('_MISSING')) ? `Write the missing ${fieldWords(mine, false)} for the ${on} page` : `Improve the ${fieldWords(mine, false)} of the ${on} page for search results and AI answers`
+      };
+  }
+  const others = texts.filter((f) => f.destination.pageId !== page?.id && hasCopy(own(state.pages, f.destination.pageId)));
+  if (others.length)
+    return {
+      kind: 'site',
+      text: others.every((f) => f.code.endsWith('_MISSING')) ? `Write the missing ${fieldWords(others, true)} for the site’s pages` : `Improve the ${fieldWords(others, true)} the audit flags on the site’s pages`
+    };
+  // Who runs the site is the author's to say, so the AI asks for it rather than making it up.
+  const identity = findings.some((f) => IDENTITY_CODES.has(f.code));
+  if (identity && state.site.pageOrder.some((id) => hasCopy(own(state.pages, id))))
+    return { kind: 'site', text: 'Set up the site’s structured data for search engines and AI agents, and ask me for any details you need' };
+  // Titles and descriptions of pages with no copy yet wait for it.
+  if (findings.some((f) => f.aiFixable && !isPageText(f))) return { kind: 'site', text: 'Audit the site’s SEO and AI readiness and fix what you can' };
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Starters for a selection
+// ---------------------------------------------------------------------------
+
+/**
+ * A value a node takes from its component's properties, read where the component is placed: the placement's own
+ * value, else the component's default, and for a repeated item's field the selected item's. Unknown when it cannot
+ * be told (a value the placement itself takes from an enclosing component, or an item that is gone).
+ */
+function resolved(r: ReturnType<typeof resolveRef>, ref: ElementRef, v: unknown): { known: true; value: unknown } | { known: false } {
+  if (!isBinding(v)) return { known: true, value: v };
+  const { instance, def } = r;
+  if (!instance || !def) return { known: false };
+  const props = instance.props ?? {};
+  let value: unknown;
+  if ('$prop' in v) value = propBindingValue(Object.hasOwn(props, v.$prop) ? props[v.$prop] : own(def.properties, v.$prop)?.default, v);
+  else if (!('$item' in v)) return { known: false };
+  else {
+    const listProp = listPropFor(def, ref.nodeId);
+    const schema = listProp ? own(def.properties, listProp) : undefined;
+    const itemId = ref.itemPath?.[ref.itemPath.length - 1];
+    if (!listProp || schema?.type !== 'list' || !itemId) return { known: false };
+    const items = Object.hasOwn(props, listProp) ? props[listProp] : schema.default;
+    const item = Array.isArray(items) ? (items.find((i) => i && typeof i === 'object' && (i as { id?: unknown }).id === itemId) as Record<string, unknown> | undefined) : undefined;
+    if (!item) return { known: false };
+    value = Object.hasOwn(item, v.$item) ? item[v.$item] : schema.fields[v.$item]?.default;
+  }
+  return isBinding(value) ? { known: false } : { known: true, value };
+}
+
+function selectionStarters(input: SuggestionInput, ref: ElementRef): ChatSuggestion[] | null {
+  const { state } = input;
+  let r: ReturnType<typeof resolveRef>;
+  try {
+    r = resolveRef(state, ref);
+  } catch {
+    return null;
+  }
+  const n = r.node;
+  const label = refLabel(state, ref);
+  // A part of a code component (a section's container or heading) has no node of its own: what an edit kept to it can
+  // change is its look, as for an element selected inside a component, so its starters are about that, named as the
+  // scope chip names it, not the page's starters behind it.
+  if (!n && r.def && ref.partId && Object.hasOwn(r.def.parts, ref.partId)) {
+    const part = `the ${label} in ${r.def.name}`;
+    return [`Make ${part} stand out more`, `Improve the spacing around ${part} on phones`].map((text) => ({ kind: 'selection', text }));
+  }
+  // A selection that no longer exists has nothing to start from; it goes once it is cleared.
+  if (!n) return null;
+  const the = `the ${label}`;
+  const where = ref.owner.kind === 'shell' ? ` in the site ${ref.owner.id}` : ref.owner.kind === 'component' ? ' wherever it is used' : '';
+  const out: string[] = [];
+
+  if (n.kind === 'text') {
+    const t = resolved(r, ref, n.text);
+    if (t.known && !plainOf(t.value).trim()) out.push(`Write the text for ${the}${where}`, `Suggest three ways to write ${the}${where}`);
+    else out.push(`Make ${the}${where} warmer and more confident`, `Make ${the}${where} shorter and easier to scan`, `Suggest three other ways to write ${the}${where}`);
+  } else if (n.kind === 'link') {
+    const link = resolved(r, ref, n.link);
+    const target = link.known && link.value && typeof link.value === 'object' ? (link.value as { type?: string; target?: string }) : null;
+    const dest = target?.type === 'page' && target.target ? own(state.pages, target.target) : undefined;
+    const other = state.site.pageOrder.map((id) => own(state.pages, id)).find((p): p is PageDoc => !!p && p.id !== (ref.owner.kind === 'page' ? ref.owner.id : ''));
+    if (dest) out.push(`Reword ${the}${where} so it clearly leads to the ${pageName(state, dest)} page`);
+    else if (target && (target.type === 'none' || !target.target) && other) out.push(`Link ${the}${where} to the ${pageName(state, other)} page and word it to match`);
+    out.push(`Make ${the}${where} warmer and more confident`, `Make ${the}${where} shorter and easier to scan`);
+  } else if (n.kind === 'image') {
+    const v = resolved(r, ref, n.image);
+    const slot = v.known ? slotOf(state, v.value) : null;
+    const others = imageAssets(state).filter((a) => a.id !== slot?.asset?.id);
+    if (v.known && !slot?.asset) out.push(others.length ? `Choose an image for ${the}${where} from my images` : `Suggest what kind of photo suits ${the}${where}`);
+    else {
+      if (!slot?.decorative) out.push(`Write better alt text for ${the}${where}`);
+      if (others.length) out.push(`Find a better image for ${the}${where} from my images`);
+    }
+  } else if (n.kind === 'icon') {
+    out.push(`Choose a better icon for ${the}${where}`);
+  } else if (n.kind === 'instance' || n.kind === 'element' || n.kind === 'repeat') {
+    const holds = contentOf(state, r.tree ?? { rootIds: [], nodes: {} }, [n.id]);
+    if (!holds.units) out.push(`Add a heading, some text and a button to ${the}${where}`, `Suggest a better layout for ${the}${where}`);
+    else out.push(`Make ${the}${where} more polished and easier to scan`, `Rewrite the text in ${the}${where} to sound warmer`, `Suggest a better layout for ${the}${where}`);
+  }
+  // Something is always worth asking about a selected element.
+  if (!out.length) out.push(`Suggest a better layout for ${the}${where}`);
+  return out.slice(0, 3).map((text) => ({ kind: 'selection', text }));
+}
+
+// ---------------------------------------------------------------------------
+
+/** The starters to offer, best first: a scoped selection's own, else the page's pictures or copy, search and AI readiness, the page's copy, another page, and a missing page. */
+/** Told of every time the starters are worked out, for the editor's timing marks (lib/perf-panels.tsx); unset otherwise. */
+let countStarters: (() => void) | null = null;
+export function countChatStarters(count: typeof countStarters): void {
+  countStarters = count;
+}
+
+export function chatSuggestions(input: SuggestionInput): ChatSuggestion[] {
+  countStarters?.();
+  try {
+    return suggest(input);
+  } catch {
+    // This runs while the chat renders. A project document with something unexpected in it must not take the editor
+    // down over a convenience: no starters are offered, and the composer still works.
+    return [];
+  }
+}
+
+function suggest(input: SuggestionInput): ChatSuggestion[] {
+  const { state, context } = input;
+  // A selection that is no longer in the project has nothing to start from, so the page's starters stand in for it.
+  const picked = context.selection && input.selection ? selectionStarters(input, input.selection) : null;
+  if (picked) return picked;
+  const home = own(state.pages, state.site.homePageId);
+  // Where a message goes without a selection: the page being viewed, or Home when the page is left out of it.
+  const page = (context.page && input.pageId ? own(state.pages, input.pageId) : undefined) ?? home;
+  const out: ChatSuggestion[] = [];
+  if (page) {
+    const content = pageContent(state, page);
+    const image = imageStarter(state, input.assetUsage, page, content);
+    if (image) out.push({ kind: 'page', text: image });
+    out.push({ kind: 'page', text: contentStarter(state, page, content) });
+    // Another page only when the open page is in play: with it left out, nothing says which page "this" is.
+    if (context.page) {
+      const others = state.site.pageOrder.map((id) => own(state.pages, id)).filter((p): p is PageDoc => !!p && p.id !== page.id);
+      const other = others.find((p) => p.id !== state.site.homePageId) ?? others[0];
+      if (other) out.push({ kind: 'cross-page', text: otherPageStarter(state, other) });
+    }
+  }
+  const create = createPageStarter(state);
+  if (create) out.push({ kind: 'create-page', text: create });
+  // Second, so it shows beside the page's own first starter, of the three the chat shows.
+  const seo = input.seoFindings ? seoStarter(state, input.seoFindings, page) : null;
+  if (seo) out.splice(Math.min(1, out.length), 0, seo);
+  // A small site with little to point at still gets something to try that does not depend on any page.
+  if (out.length < 3) out.push({ kind: 'site', text: 'Make the brand color a deep navy blue across the whole site' });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Starters for a workspace that covers the page (#2059)
+// ---------------------------------------------------------------------------
+
+/** What covers the canvas page while the chat is open, as the composer's scope names it (lib/chatTarget's ComposerScope). */
+export interface WorkspaceScope {
+  component: { id: string; name: string } | null;
+  selection: ElementRef | null;
+  selectionLabel: string | null;
+  post?: { collectionId: string; entryId: string; title: string } | null;
+  empty?: true;
+  seo?: { view: 'overview' } | { view: 'archive'; collectionId: string; term?: { taxonomy: string; id: string }; title: string };
+  template?: { collectionId: string; archive?: true; name: string } | null;
+}
+
+export interface WorkspaceStarterInput {
+  state: ProjectState;
+  scope: WorkspaceScope;
+  /** A question (Ask) rather than a change (Edit). */
+  ask: boolean;
+  /** The next message keeps to the selection. */
+  toSelection: boolean;
+  /** Developer mode is on, so the AI may change a code component's source (#1410). */
+  developerMode: boolean;
+  seoFindings?: readonly SeoFinding[];
+  /** How an entry of the post's collection is called in a sentence ("post", "essay"). */
+  entryNoun?: string;
+}
+
+/** A slot outlet with no fallback of its own: it draws nothing, so an edit kept to it has nothing to restyle. */
+function emptyOutlet(state: ProjectState, componentId: string, nodeId: string): boolean {
+  const def = own(state.components, componentId);
+  const node = def?.kind === 'managed' && def.tree ? own(def.tree.nodes, nodeId) : undefined;
+  return node?.kind === 'slot' && !node.children?.length;
+}
+
+const AUDIT_STARTER = 'Audit the site’s SEO and AI readiness and fix what you can';
+const SITE_TEXTS_STARTER = 'Improve the search titles and meta descriptions of the site’s pages';
+
+/** Up to three distinct starters of one kind, in order. */
+const workspaceList = (texts: Array<string | null | undefined>, kind: WorkspaceSuggestionKind): ChatSuggestion[] =>
+  [...new Set(texts.filter((t): t is string => !!t))].slice(0, 3).map((text) => ({ kind, text }));
+
+export type WorkspaceSuggestionKind = 'workspace' | 'ask';
+
+/**
+ * The starters for a workspace in front of the canvas: the SEO view's Overview or an archive, a post in the writer,
+ * a component edited everywhere, or a collection layout. Each names what that workspace shows, never the page out of
+ * sight under it, and asks only for what a request from there can do. Null when no such workspace is in front, so the
+ * page's own starters apply; empty when one is, with nothing to offer (the writer with no post open, a synced entry
+ * or a code component without Developer mode in Edit).
+ */
+export function workspaceStarters(input: WorkspaceStarterInput): ChatSuggestion[] | null {
+  try {
+    const { scope } = input;
+    if (scope.post || scope.template || scope.component || scope.seo) countStarters?.();
+    return workspace(input);
+  } catch {
+    // Read while the chat renders: a damaged document offers nothing rather than taking the editor down.
+    return [];
+  }
+}
+
+function workspace(input: WorkspaceStarterInput): ChatSuggestion[] | null {
+  const { state, scope, ask } = input;
+  const kind: WorkspaceSuggestionKind = ask ? 'ask' : 'workspace';
+  if (scope.post) {
+    const noun = input.entryNoun || 'post';
+    const title = quoted(scope.post.title);
+    const c = own(state.collections ?? {}, scope.post.collectionId);
+    // An entry with no body of its own is only its fields: nothing opens it.
+    const body = collectionHasBody(c?.settings);
+    if (ask) return workspaceList([`Summarize the ${noun} ${title} in a few sentences`, body ? `What would make the opening of the ${noun} ${title} clearer?` : `Which details of the ${noun} ${title} are missing or unclear?`], kind);
+    // A synced collection's entries change at their source, never here.
+    if (isSyncedCollection(c?.settings)) return [];
+    return workspaceList([`Proofread the ${noun} ${title} and fix spelling and grammar`, body ? `Tighten the opening paragraph of the ${noun} ${title}` : `Ask me for any details the ${noun} ${title} is missing, then fill them in`], kind);
+  }
+  if (scope.template) {
+    const layout = `${quoted(scope.template.name.trim() || 'Collection')} ${scope.template.archive ? 'index layout' : 'entry layout'}`;
+    if (ask) return workspaceList([`Which fields does the ${layout} show?`, `How do I change what the ${layout} shows, and where?`], kind);
+    return workspaceList(
+      scope.template.archive
+        ? [`Add more space between the entries in the ${layout}`, `Make each entry’s title stand out more in the ${layout}`]
+        : [`Make the title stand out more in the ${layout}`, `Improve the spacing of the ${layout} on phones`],
+      kind
+    );
+  }
+  if (scope.component) {
+    const name = quoted(scope.component.name);
+    const sel = scope.selectionLabel?.toLowerCase();
+    const selected = input.toSelection && !!scope.selection && !!sel;
+    if (ask) return workspaceList([selected ? `What does the ${sel} in ${name} show, and where does it come from?` : `Which properties can I change on ${name}, and where?`, `What defaults and variants does ${name} define?`], kind);
+    const code = own(state.components, scope.component.id)?.kind === 'code';
+    // A code component's source changes only with Developer mode on: a starter it could not send is not offered.
+    if (code) return input.developerMode ? workspaceList([`Make the layout of ${name} work better on phones`, `Fix any accessibility issues in the markup of ${name}`], kind) : [];
+    // A selected element inside the component: its look alone, which an edit kept to it can always change. Its words
+    // may come from the component's properties or a repeated item, which an edit of the element cannot rewrite.
+    if (selected && emptyOutlet(state, scope.component.id, scope.selection!.nodeId)) return [];
+    if (selected) return workspaceList([`Make the ${sel} stand out more`, `Improve the spacing around the ${sel} on phones`], kind);
+    return workspaceList([`Make the spacing in ${name} work better on phones`, `Improve the contrast and readability of the text in ${name}`], kind);
+  }
+  if (scope.seo) {
+    const findings = input.seoFindings ?? [];
+    if (scope.seo.view === 'archive') {
+      const isIndex = !scope.seo.term;
+      const what = `${quoted(scope.seo.title.trim() || 'Untitled')} ${isIndex ? 'index' : 'archive'}`;
+      if (ask) return workspaceList([`What title and description does the site give the ${what} in search results?`, `How do search engines and AI agents find the entries in the ${what}?`], kind);
+      // A synced collection's index and archives change at its source: what can still change is the rest of the site.
+      const c = own(state.collections ?? {}, scope.seo.collectionId);
+      if (isSyncedCollection(c?.settings)) return workspaceList([AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
+      // A tag's archive has no description of its own to change (agent/seo-tools' update_archive_seo): only its name.
+      const tag = scope.seo.term?.taxonomy === 'tags';
+      return workspaceList(
+        [tag ? `Suggest a clearer name for the ${what} in search results, and ask me before renaming it` : `Write a better search description for the ${what}`, tag ? null : `Improve how the ${what} reads in search results and link previews`, AUDIT_STARTER],
+        kind
+      );
+    }
+    if (ask) {
+      const pageTexts = findings.some(isPageText);
+      return workspaceList(['Which SEO findings should I fix first, and why?', pageTexts ? 'Which pages are missing a search title or meta description?' : null, 'How well can AI agents read and cite this site?'], kind);
+    }
+    return workspaceList([seoStarter(state, findings, undefined)?.text, AUDIT_STARTER, SITE_TEXTS_STARTER], kind);
+  }
+  // The writer with no post open: nothing is in front to start from.
+  if (scope.empty) return [];
+  return null;
+}

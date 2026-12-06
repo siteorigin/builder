@@ -14,9 +14,9 @@ import { SCOPE_LABELS, STATE_LABELS, captureStyle, changeLabel, changeSize, past
 import { chosenReach } from '../lib/item-reach';
 import { CONTAINER_SCOPES, isContainerScope, styleScopeKey, type StyleState } from '@shared/types';
 import { allSizesReach } from '../lib/style-source';
-import { isRemoteOpening } from '../lib/remote-snapshot';
+import { isRemoteOpening } from '@shared/remote-snapshot';
 import { contentMode } from '../lib/content-mode';
-import { treeFor } from '../lib/model';
+import { treeFor } from '@shared/model';
 import { findParent } from '@engine/tree';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { describeStyleValue, isStyleLink, styleLabel, styleSwatch } from './StyleControls';
@@ -232,6 +232,8 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const current = !!snap && snap.workspaceKey === opening;
   const copy = current && stored?.opening === opening ? stored : null;
   const state = current ? snap.state : undefined;
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
   // A card picked on the page goes where its Apply to says, as the inspector behind this shows it.
   const plans = useMemo(() => {
     if (!state || !copy) return null;
@@ -240,8 +242,8 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
       const left = new Set(full.rows.filter((r) => r.status === 'change' && !(chosen[`${i}|${pasteRowKey(r)}`] ?? !PLACEMENT_PROPS.includes(r.property))).map(pasteRowKey));
       return left.size ? planStylePaste(state, copy, target, scope, chosenReach, left) : full;
     });
-  }, [state, copy, targets, scope, chosen]);
-  const tokens = useMemo(() => (state ? effectiveTokens(state) : []), [state]);
+  }, [state, copy, targets, scope, chosen, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tokens = useMemo(() => (state ? effectiveTokens(state) : []), [state, loadedPacks]); // eslint-disable-line react-hooks/exhaustive-deps
   // Every layer reviewed still takes styles, or none of the review stands.
   const destinations = plans?.map((p) => p.destination) ?? [];
   const allThere = destinations.length > 0 && destinations.every((d) => d !== null);

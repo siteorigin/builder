@@ -13,7 +13,10 @@ import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@engine/validate';
 import { bodyPaints, elementContrastDiagnostics, scrimColor } from '@engine/element-contrast';
-import { effectiveTokens } from '@generator/index';
+import { defKey, effectiveTokens } from '@generator/index';
+
+/** The class prefix of the test's card design (`p_card`), as the generator names it. */
+const CARD_CLASS = `so-${defKey('p_card')}`;
 import type { Rgba } from '@shared/color';
 import { ValidationCache } from '@engine/validation-cache';
 import { itemOverrideClass } from '@shared/item-styles';
@@ -582,7 +585,7 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     const packs = listThemes();
     const s = issue();
     const theme = getTheme(s.site.themeId);
-    registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n.so-p-card__d_title { color: #111 !important; }` } : p)));
+    registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n.${CARD_CLASS}__d_title { color: #111 !important; }` } : p)));
     try {
       expect(contrast(s)).toEqual([]);
     } finally {
@@ -594,13 +597,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
   it('stays quiet where the site’s own stylesheet may paint or size the design’s text', () => {
     // The author's CSS loaded last repaints the heading: not measured.
     let s = issue();
-    s.site.globalCss = '.so-p-card__d_title { color: #111 !important; }';
+    s.site.globalCss = `.${CARD_CLASS}__d_title { color: #111 !important; }`;
     expect(contrast(s)).toEqual([]);
     // #888 on the pale card is 3.3:1: too little for 16px text, enough once a rule may make it large.
     s = issue();
     s.tokens.overrides['color.brand'] = '#888888';
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
-    s.site.globalCss = '.so-p-card__d_title { font-size: 32px !important; }';
+    s.site.globalCss = `.${CARD_CLASS}__d_title { font-size: 32px !important; }`;
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
     // A plain rule by tag sizes only text no rule of its own sizes: the design's 16px still needs 4.5:1.
     s.site.globalCss = 'h2 { font-size: 32px; }';
@@ -630,9 +633,9 @@ describe('text in a placed managed component’s own design (#1893)', () => {
         registerPacks(packs);
       }
     };
-    withRule('[class^="so-p-card__d_title so-p-card--size-small"] { color: #111 !important; }', () => expect(contrast(s)).toEqual([]));
+    withRule(`[class^="${CARD_CLASS}__d_title ${CARD_CLASS}--size-small"] { color: #111 !important; }`, () => expect(contrast(s)).toEqual([]));
     // The default option's class is not the one it carries.
-    withRule('[class^="so-p-card__d_title so-p-card--size-large"] { color: #111 !important; }', () => expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']));
+    withRule(`[class^="${CARD_CLASS}__d_title ${CARD_CLASS}--size-large"] { color: #111 !important; }`, () => expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']));
     expect(contrast(s)).toHaveLength(1);
   });
 
@@ -696,7 +699,7 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     s.tokens.overrides['color.brand'] = '#888888';
     s.components.p_card.tree!.nodes.d_title = { ...title, rich: false, tag: 'p', text: 'Opening hours', styles: { base: { color: { $prop: 'headingColor' } } } } as never;
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
-    s.site.globalCss = '.so-p-card__d_title { font-weight: 700 !important; }';
+    s.site.globalCss = `.${CARD_CLASS}__d_title { font-weight: 700 !important; }`;
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
   });
 

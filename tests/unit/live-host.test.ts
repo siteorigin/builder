@@ -4,13 +4,14 @@ import type { RunDelegation } from '../../src/agent/orchestrator';
 import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
-import type { GuestRole } from '../../src/shared/live/limits';
+import { MAX_FRAME_BYTES, MAX_SNAPSHOT_BYTES, type GuestRole } from '../../src/shared/live/limits';
 import type { FrameOf, Participant, Presence } from '../../src/shared/live/messages';
 import type { LiveApplyResult, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { resolveRelayUrl, type ResolvedRelayUrl } from '../../src/shared/live/relay-url';
-import { editTarget, GRANT_CLOCK_MARGIN_MS, GUEST_SNAPSHOT_BURST, LiveHostManager, MAX_GUEST_EDITS_IN_FLIGHT, MAX_GUEST_NOTE_CALLS, MAX_SOCKET_BACKLOG_BYTES, type LiveGuestEdit, type LiveHostContext, type LiveHostNotes, type LiveHostTimings, type LiveNotesAnswer } from '../../src/main/live/host';
+import { editTarget, GRANT_CLOCK_MARGIN_MS, GUEST_SNAPSHOT_BURST, LIVE_HOST_TIMINGS, LiveHostManager, MAX_GUEST_EDITS_IN_FLIGHT, MAX_GUEST_NOTE_CALLS, MAX_SOCKET_BACKLOG_BYTES, type LiveGuestEdit, type LiveHostContext, type LiveHostNotes, type LiveHostTimings, type LiveNotesAnswer } from '../../src/main/live/host';
 import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, NOTE_KEPT, NOTES_CHANGED, type LiveNote, type NoteDraft } from '../../src/shared/live/notes';
 import type { LiveMethod } from '../../src/shared/live/roles';
+import { SnapshotAssembly } from '../../src/main/live/snapshot-chunks';
 import type { RpcError } from '../../src/shared/live/messages';
 
 /**
@@ -118,17 +119,18 @@ function tracked<T>(promise: Promise<T>) {
 }
 
 const sentOf = <T extends FrameOf<'host-to-relay'>['type']>(socket: FakeSocket, type: T) => socket.sent.find((f) => f.type === type) as Extract<FrameOf<'host-to-relay'>, { type: T }> | undefined;
-const ready = (roomId: string, now = Date.now(), extra: Partial<{ expiresAt: number; locked: boolean }> = {}): FrameOf<'relay-to-host'> => ({ type: 'room:ready', version: 2, roomId, startedAt: now, expiresAt: extra.expiresAt ?? now + 2 * 3600_000, locked: extra.locked ?? false, now });
+type ReadyExtra = Partial<{ expiresAt: number; locked: boolean; hostGraceMs: number }>;
+const ready = (roomId: string, now = Date.now(), extra: ReadyExtra = {}): FrameOf<'relay-to-host'> => ({ type: 'room:ready', version: 3, roomId, startedAt: now, expiresAt: extra.expiresAt ?? now + 2 * 3600_000, locked: extra.locked ?? false, hostGraceMs: extra.hostGraceMs ?? 120_000, now });
 
 /** Answer the room:create the manager sends on its first socket, as the relay would. */
-async function opened(h: ReturnType<typeof host>, participants: Participant[] = [ANN]) {
+async function opened(h: ReturnType<typeof host>, participants: Participant[] = [ANN], extra: ReadyExtra = {}) {
   const starting = h.manager.start({ opening: '/sites/acme#1', duration: '2h' });
   const socket = await until(() => h.sockets[0], 'the host socket');
   socket.open();
   const create = sentOf(socket, 'room:create')!;
   const roomId = newRoomId();
   const now = Date.now();
-  socket.receive(ready(roomId, now));
+  socket.receive(ready(roomId, now, extra));
   socket.receive({ type: 'room:roster', participants });
   const result = await starting;
   if (!result.ok) throw new Error(result.message);
@@ -139,9 +141,9 @@ async function opened(h: ReturnType<typeof host>, participants: Participant[] = 
 }
 
 /** Prove the host on a reconnect socket, as the relay would, checking its signature against the room's key. */
-async function reclaimed(socket: FakeSocket, roomId: string, publicKey: string, extra: Partial<{ expiresAt: number; locked: boolean }> = {}) {
+async function reclaimed(socket: FakeSocket, roomId: string, publicKey: string, extra: ReadyExtra = {}) {
   socket.open();
-  expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: 2, roomId });
+  expect(sentOf(socket, 'host:reconnect')).toEqual({ type: 'host:reconnect', version: 3, roomId });
   const nonce = newNonce();
   socket.receive({ type: 'host:challenge', roomId, nonce });
   const proof = await until(() => sentOf(socket, 'host:proof'), 'the proof');
@@ -395,12 +397,25 @@ describe('taking the room back', () => {
     expect(h.sockets.length).toBe(2);
   });
 
-  it('stops trying once the outage outlasts its budget, even part way through a reconnect', async () => {
-    const h = host({ timings: { outageMs: 150 } });
-    const { socket } = await opened(h);
+  it('keeps trying for as long as the relay keeps the room for it, and stops then, even part way through a reconnect', async () => {
+    const h = host();
+    // The relay says how long it keeps the room once this host's connection drops.
+    const { socket } = await opened(h, [ANN], { hostGraceMs: 300 });
+    const droppedAt = performance.now();
     socket.drop(1006);
-    // The reconnect opens but is never answered; the budget, not the 10 s handshake deadline, ends it.
+    // The reconnect opens but is never answered; the relay's grace, not the 10 s handshake deadline, ends it.
     (await until(() => h.sockets[1], 'a reconnect')).open();
+    await until(() => h.manager.state.phase === 'idle', 'giving up', 2000);
+    expect(performance.now() - droppedAt).toBeGreaterThanOrEqual(290);
+    expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
+  });
+
+  it('tries to take the room back at least once, however short the relay’s grace is next to the first backoff', async () => {
+    const h = host({ timings: { backoffBaseMs: LIVE_HOST_TIMINGS.backoffBaseMs, backoffMaxMs: LIVE_HOST_TIMINGS.backoffMaxMs } });
+    // The first backoff is 250 to 500 ms; the grace is shorter than all of it.
+    const { socket } = await opened(h, [ANN], { hostGraceMs: 100 });
+    socket.drop(1006);
+    await until(() => h.sockets[1], 'a reconnect', 2000);
     await until(() => h.manager.state.phase === 'idle', 'giving up', 2000);
     expect(h.manager.state).toEqual({ phase: 'idle', lastError: expect.stringContaining('could not get it back') });
   });
@@ -734,10 +749,86 @@ describe('guests’ editor calls', () => {
     expect(await answerTo(socket, 'more')).toMatchObject({ ok: false, error: { code: 'BUSY', recoverable: true } });
   });
 
-  it('refuses a snapshot too large for one frame, and announces such a change by its revision', async () => {
+  it('answers with a snapshot too large for one frame in parts, and sends such a change in parts (#3888)', async () => {
     const h = editor({ timings: { eventsMs: 5 } });
     const { socket } = await letIn(h);
-    h.env.snapshot = { ...SNAPSHOT, revision: 9, state: { pad: 'x'.repeat(800 * 1024) } as never };
+    // About 1.4 MB of JSON, two bytes a character: three parts, with characters cut across their edges.
+    const big = { ...SNAPSHOT, revision: 9, state: { pad: 'é'.repeat(700 * 1024) } as never, diagnostics: [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.' }] };
+    h.env.snapshot = big;
+    const whole = (parts: unknown[]) => {
+      const assembly = SnapshotAssembly.start(parts[0])!;
+      const steps = parts.map((part) => assembly.add(part));
+      expect(steps.slice(0, -1).every((step) => step.ok && !step.done)).toBe(true);
+      return (steps.at(-1) as { value: unknown }).value;
+    };
+    const complete = <T extends { count: number }>(parts: T[]) => (parts.length && parts.length === parts[0].count ? parts : undefined);
+
+    call(socket, 'q1', 'project.snapshot');
+    const answers = await until(() => complete(socket.sent.flatMap((f) => (f.type === 'rpc:response' && f.requestId === 'q1' && f.ok ? [f.result as { count: number }] : []))), 'every part of the answer');
+    expect(answers).toHaveLength(3);
+    // Each part's frame fits; the parts make the snapshot, its findings and all.
+    for (const f of socket.sent) expect(Buffer.byteLength(JSON.stringify(f))).toBeLessThanOrEqual(MAX_FRAME_BYTES);
+    expect(whole(answers)).toMatchObject(big);
+
+    h.manager.editorChanged();
+    const events = await until(() => complete(socket.sent.flatMap((f) => (f.type === 'rpc:event' && f.event === 'project:changed' ? [f.payload as { count: number }] : []))), 'every part of the change');
+    expect(events.map((e) => (e as unknown as { kind: string }).kind)).toEqual(['chunk', 'chunk', 'chunk']);
+    expect(whole(events)).toEqual(big);
+
+    // A host with that much still going out has a guest ask again shortly, rather than queueing more behind it; one
+    // whose parts still fit under the backlog is answered.
+    socket.bufferedAmount = 6.5 * 1024 * 1024;
+    call(socket, 'q2', 'project.snapshot');
+    expect(await answerTo(socket, 'q2')).toMatchObject({ ok: false, error: { code: 'BUSY', recoverable: true } });
+    h.env.snapshot = { ...SNAPSHOT, revision: 10, state: { pad: 'x'.repeat(800 * 1024) } as never };
+    call(socket, 'q3', 'project.snapshot');
+    expect(await answerTo(socket, 'q3')).toMatchObject({ ok: true, result: { kind: 'chunk', seq: 0, count: 2 } });
+  });
+
+  it('holds a change back while the host is still sending, and sends it as it is once that has gone (#3888)', async () => {
+    const h = editor({ timings: { eventsMs: 5 } });
+    const { socket } = await letIn(h);
+    const changes = () => socket.sent.filter((f) => f.type === 'rpc:event' && f.event === 'project:changed');
+    socket.bufferedAmount = 9 * 1024 * 1024;
+    h.env.snapshot = { ...SNAPSHOT, revision: 4 };
+    h.manager.editorChanged();
+    // Going down, however slowly: still held, and the connection kept.
+    for (let left = 8.9; left > 8.5; left -= 0.1) {
+      await new Promise((r) => setTimeout(r, 15));
+      socket.bufferedAmount = left * 1024 * 1024;
+    }
+    expect(changes()).toHaveLength(0);
+    expect(socket.closedWith).toBeNull();
+    // Changed meanwhile, with nothing more said: what is sent is the project as it is once the backlog has gone.
+    h.env.snapshot = { ...SNAPSHOT, revision: 5 };
+    socket.bufferedAmount = 0;
+    await until(() => changes().length, 'the change');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(changes().map((f) => (f as { payload: { snapshot: { revision: number } } }).payload.snapshot.revision)).toEqual([5]);
+  });
+
+  it('gives up a connection whose backlog holds changes back without moving (#3888)', async () => {
+    const h = editor({ timings: { eventsMs: 5, stalledMs: 60 } });
+    const { socket } = await letIn(h);
+    // Draining and filling again, never below the backlog, for longer than the deadline: moving, so kept.
+    h.manager.editorChanged();
+    for (let i = 0; i < 20; i++) {
+      socket.bufferedAmount = (i % 2 ? 8.3 : 8.7) * 1024 * 1024;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(socket.closedWith).toBeNull();
+    // Where it is, and staying there: stopped.
+    socket.bufferedAmount = 9 * 1024 * 1024;
+    await until(() => socket.closedWith !== null, 'the connection given up');
+    expect(socket.closedWith).toBe(4000);
+    expect(h.manager.state.phase).toBe('reconnecting');
+    expect(socket.sent.filter((f) => f.type === 'rpc:event' && f.event === 'project:changed')).toHaveLength(0);
+  });
+
+  it('refuses a snapshot too large even in parts, and announces such a change by its revision', async () => {
+    const h = editor({ timings: { eventsMs: 5 } });
+    const { socket } = await letIn(h);
+    h.env.snapshot = { ...SNAPSHOT, revision: 9, state: { pad: 'x'.repeat(MAX_SNAPSHOT_BYTES) } as never };
     call(socket, 'q1', 'project.snapshot');
     expect(await answerTo(socket, 'q1')).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
     h.manager.editorChanged();
@@ -745,10 +836,10 @@ describe('guests’ editor calls', () => {
     expect(event).toEqual({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'too-large', revision: 9 } });
   });
 
-  it('sends a snapshot without Project health’s findings when only they make it too large for one frame (#1797)', async () => {
+  it('sends a snapshot without Project health’s findings when only they make it too large even in parts (#1797)', async () => {
     const h = editor({ timings: { eventsMs: 5 } });
     const { socket } = await letIn(h);
-    const findings = [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'x'.repeat(800 * 1024) }];
+    const findings = [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'x'.repeat(MAX_SNAPSHOT_BYTES) }];
     h.env.snapshot = { ...SNAPSHOT, revision: 9, diagnostics: findings };
     call(socket, 'q1', 'project.snapshot');
     const answer = await answerTo(socket, 'q1');
@@ -763,7 +854,7 @@ describe('guests’ editor calls', () => {
     call(socket, 'q2', 'project.snapshot');
     expect(await answerTo(socket, 'q2')).toMatchObject({ ok: true, result: { revision: 10, diagnostics: small } });
     // A project too large without its findings is said to be.
-    h.env.snapshot = { ...SNAPSHOT, revision: 11, state: { pad: 'x'.repeat(800 * 1024) } as never, diagnostics: [] };
+    h.env.snapshot = { ...SNAPSHOT, revision: 11, state: { pad: 'x'.repeat(MAX_SNAPSHOT_BYTES) } as never, diagnostics: [] };
     call(socket, 'q3', 'project.snapshot');
     expect(await answerTo(socket, 'q3')).toMatchObject({ ok: false, error: { code: 'TOO_LARGE' } });
   });

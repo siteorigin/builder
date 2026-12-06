@@ -23,7 +23,7 @@ import { checkSvelteSource, withoutCodeMarkers } from '../../src/main/codecheck'
 import { carriesCodeMarker } from '../../src/main/export';
 import { isCodeMarker } from '@shared/code-markers';
 import { ProjectSession } from '../../src/main/project/session';
-import { codeTextShown, codeTextTarget, type CodeTextTarget } from '../../src/renderer/src/lib/model';
+import { codeTextShown, codeTextTarget, type CodeTextTarget } from '@shared/model';
 
 const SOURCE = `<script>
 \timport SoRichText from '../runtime/RichText.svelte';

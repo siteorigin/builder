@@ -474,7 +474,7 @@ export function postEntryNoun(post: unknown, state?: ProjectState): string {
 export function postImportTargetProblem(state: ProjectState, collectionId: string | null): string | null {
   const id = collectionId ?? POSTS_COLLECTION_ID;
   const c = Object.hasOwn(state.collections, id) ? state.collections[id] : undefined;
-  if (!c) return collectionId === null ? null : 'That collection is no longer in the project. Choose Import posts from the collection to import into.';
+  if (!c) return collectionId === null ? null : 'That collection is no longer in the project. Choose Import… in the collection to import into.';
   const name = c.settings.name;
   if (collectionKind(c.settings) !== 'editorial') return `The ${name} collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.`;
   if (isSyncedCollection(c.settings)) return `The ${name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;

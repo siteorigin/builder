@@ -38,10 +38,26 @@ pack lacks. Placed content is ordinary project content, with no link back to the
 
 ## The theme contract
 
-Components meant to sit in any site read the core tokens (`CORE_TOKEN_IDS` in `src/catalogue/pack.ts`) and the core
-base classes (`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-form*`, `so-visually-hidden`, …).
-A token outside the core is read with a fallback (`var(--so-x, <fallback>)`), so a component placed in another
-theme's site still draws.
+Every theme defines the core tokens (`CORE_TOKEN_IDS` in `src/catalogue/pack.ts`) and styles the core base classes
+(`so-btn*`, `so-section`, `so-surface`, `so-rich*`, `so-link`, `so-form*`, `so-visually-hidden`, …), so a theme's
+component may sit on a site of any theme. How it reads CSS variables is one rule, `tokenReadProblems` in
+`src/catalogue/token-reads.ts`, held the same way by `npm run build:packs` (and its `--committed` check), by placing a
+theme's component on any site, and by builder-themes through its pinned Builder:
+
+- A core token, a variable the component sets itself (`--so-gap: 1rem`, `style:--so-gap`) and one the generated site
+  sets (a button's colours, the header offset: `RUNTIME_VARS`) are read without a fallback.
+- Every other `--so-…` variable is read with a fallback, its own theme's extra tokens and base stylesheet variables
+  included: `var(--so-color-sparkle, var(--so-color-brand))` draws the sparkle colour where the site's theme has one
+  and the brand colour where it doesn't. A `var()` inside a fallback is held to the same rule.
+- A misspelt core token is refused with or without a fallback: a name one slip from a core token's (a character added,
+  dropped, changed, or swapped with its neighbour), such as `--so-color-brnd` or `--so-color-barnd`. A step of a scale
+  is no slip: a name that differs from a core token's only by a digit or a size step (`--so-text-h4`, `--so-space-4xl`,
+  `--so-space-3xs`) is another theme's token. So an extra token is never named one slip from a core token
+  (`color.brands`).
+
+A project's own component sits on its site alone: it may also read the tokens the site's theme and the project define
+without a fallback. Only a slip of a core token is refused behind a fallback there too: a name one slip from the site's
+extra token may be another theme's (`color.highlights` beside `color.highlight`).
 
 Every generated site carries the runtime helpers beside its components, in `src/lib/siteorigin/runtime/`, as
 ordinary site source (`libraryFiles` in `src/generator/index.ts`): `Link.svelte`, `Image.svelte`, `RichText.svelte`,
@@ -70,3 +86,35 @@ words: pass what the component's props give it, never the default from its manif
 - License keys of bought themes are kept in `userData/theme-licenses.json` (mode 0600). They only fetch releases:
   an installed theme works offline for good. The store (`ThemeStore` in `src/main/packs/licenses.ts`) is a stub until
   SiteOrigin's entitlement service is live.
+
+## Development themes
+
+Theme authors see a theme they are making in the editor by naming builder-themes' build output at launch (#3781):
+`SITEORIGIN_DEV_PACKS` lists folders, separated as `PATH` is, each holding release folders as `resources/packs/` does
+(`dist/packs/` and `dist/packs-dev/`). CONTRIBUTING.md ("Theme releases") has the command.
+
+- `src/main/packs/dev-packs.ts` reads the variable once per launch. A relative folder is read from where the app was
+  started, the installed themes folder is never one, and an automated launch reads none unless its launcher also
+  passes `SITEORIGIN_ALLOW_DEV_PACKS=1`. With no folder named, nothing changes: no added folder and no added trust.
+- The loader (`src/main/packs/loader.ts`) gives those folders the `dev` source. A development release may bring Svelte
+  code of its own and the commercial license without `pack.sig`; its code is still held to its manifest
+  (`packManifestProblems`). It takes the place of the shipped release with its ID, in that release's place in the
+  catalogue, so Foundation built from a checkout is still the default theme; one with an ID of its own follows the
+  app's themes. An installed theme keeps its ID, and two development folders with one ID load neither, even when one of
+  them fails its checks. The code an installed theme may reuse stays the shipped releases' code.
+- The folders are read at launch and by their reload, and only then: installing or removing a theme keeps the
+  development releases last read, so a release part way through a rebuild never takes the place of the one the open
+  project uses. A folder linked to the installed themes folder since launch is left out of the next read.
+- A refused development release is listed with its folder and reason where refused installed themes are (Welcome, Site
+  styles), and in Settings → Themes, which reloads the folders (`packs:reloadDev`). A reload that would take away a
+  development theme the open project needs (its own, or an AI run's checkpoint's) changes nothing and says why;
+  otherwise the open project's generated files follow its theme and its theme updates are worked out again, as do
+  what the editor shows from the catalogue (tokens, Insert and Components, thumbnails, previews and live-session
+  guests' shipped-copy checks). The reload waits for the open project's edit in progress, so a theme switch landing
+  meanwhile is seen.
+- A project's theme lock records no digest for a development release, which is rebuilt under one version: a project
+  made with development Foundation opens with the shipped one later. Shipped-copy grants for live-session guests and
+  the form-routing review treat a development release as not shipped. An editable export's sync script carries a
+  development release of a theme of its own, as it does an installed theme; its README names no theme to install,
+  since a project with no digest pin does not open with an installed release. Placed components are ordinary project
+  files, so exported sites carry nothing of this.

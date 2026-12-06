@@ -2,7 +2,7 @@ import type { ProviderId } from '@shared/api';
 import { localModelName } from '@shared/local';
 import { localModelProfile } from '@shared/local-models';
 
-export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile } from '@shared/local-models';
+export { DEFAULT_LOCAL_PROFILE, LOCAL_MODEL_PROFILES, localModelProfile, type LocalModelProfile, type PromptProfile } from '@shared/local-models';
 
 /** Tested model list. The settings screen also accepts a custom model ID. */
 export const PROVIDER_MODELS: Record<ProviderId, Array<{ id: string; label: string; note?: string; contextWindow: number; maxOutput: number }>> = {
@@ -33,8 +33,9 @@ export function modelInfo(provider: ProviderId, id: string) {
 }
 
 /**
- * Whether a model takes a picture beside a tool's result and can see it (#3273): every model the app lists for a
- * hosted provider does. A custom model ID, and a local model, are taken not to: a tool gives them its text alone.
+ * Whether a hosted model takes a picture beside a tool's result and can see it (#3273): every model the app lists
+ * does. A custom model ID is taken not to: a tool gives it its text alone. A local model's adapter decides for itself,
+ * from what the server reports about the loaded model and the model's profile (#3864).
  */
 export function modelSees(provider: ProviderId, id: string): boolean {
   return provider !== 'local' && PROVIDER_MODELS[provider].some((m) => m.id === id);

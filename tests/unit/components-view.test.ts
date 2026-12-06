@@ -60,11 +60,11 @@ const namesOf = (groups: ReturnType<typeof componentsView>, id: string) => rowsO
 const entry = (lib: readonly LibraryEntry[], name: string) => lib.find((e) => e.name === name)!;
 
 describe('the Components tab’s groups (#3469)', () => {
-  it('lists Your components with copies nested, the header and footer, the theme’s whole catalogue, and the personal library, in that order', () => {
+  it('lists Your components with copies nested, the header and footer, the personal library, and the theme’s whole catalogue last, in that order', () => {
     const { s } = site();
     const lib = componentLibrary(s, { saved: SAVED });
     const groups = componentsView(lib, s, Q());
-    expect(groups.map((g) => g.label)).toEqual(['Your components', 'Header and footer', 'Theme components', 'Saved across projects']);
+    expect(groups.map((g) => g.label)).toEqual(['Your components', 'Header and footer', 'Saved across projects', 'Theme components']);
     expect(rowsOf(groups, 'own').map((r) => [r.entry.name, r.depth])).toEqual([
       ['Badge', 0],
       ['Hero band', 0],
@@ -122,9 +122,9 @@ describe('the Components tab’s search and filters', () => {
     expect(componentsView(lib, s, Q({ query: 'zzzz-nothing' })).every((g) => !g.rows.length)).toBe(true);
   });
 
-  it('offers All, In use, Unused and Made with AI, and Code only in Developer mode', () => {
-    expect(componentsFilters(false).map((f) => f.label)).toEqual(['All', 'In use', 'Unused', 'Made with AI']);
-    expect(componentsFilters(true).map((f) => f.label)).toEqual(['All', 'In use', 'Unused', 'Made with AI', 'Code']);
+  it('offers All, In use and Unused on this site, and Made with AI, and Code only in Developer mode', () => {
+    expect(componentsFilters(false).map((f) => f.label)).toEqual(['All', 'In use on this site', 'Unused on this site', 'Made with AI']);
+    expect(componentsFilters(true).map((f) => f.label)).toEqual(['All', 'In use on this site', 'Unused on this site', 'Made with AI', 'Code']);
   });
 
   it('filters by usage, by the AI, and by code', () => {
@@ -144,7 +144,8 @@ describe('the Components tab’s search and filters', () => {
       ['Promo copy', 0],
       ['Spare', 0]
     ]);
-    expect(namesOf(unused, 'saved')).toEqual(['Zebra band', 'Alpha card']);
+    // The personal library is neither used nor unused on this site: Unused leaves it out as In use does.
+    expect(namesOf(unused, 'saved')).toEqual([]);
     expect(rowsOf(unused, 'theme').some((r) => r.entry.source === 'catalog')).toBe(true);
     const ai = componentsView(lib, s, Q({ filter: 'ai' }));
     expect(ai.flatMap((g) => g.rows.map((r) => r.entry.name))).toEqual(['Hero band']);
@@ -165,10 +166,11 @@ describe('a Components card', () => {
     expect(badge('Hero band')).toBe('Made with AI');
     expect(badge('Badge')).toBe('Code');
     expect(badge('My band')).toBe(`Copy of the theme’s ${callout.name}`);
-    expect(badge('Spare')).toBe('Unused');
+    // One placed nowhere says so on its reach line, not in a badge.
+    expect(badge('Spare')).toBeNull();
     expect(badge('Promo')).toBeNull();
     // A copy of the project's own component has no badge of its own for it: it sits under its original.
-    expect(badge('Promo copy')).toBe('Unused');
+    expect(badge('Promo copy')).toBeNull();
     // The theme's components say nothing but an update, and the personal library isn't called unused: it isn't the site's yet.
     expect(lib.filter((e) => e.source === 'theme' || e.source === 'catalog' || e.source === 'saved').every((e) => badgeOf(e) === null)).toBe(true);
     expect(lib.some((e) => (e.source === 'theme' || e.source === 'catalog') && e.kind === 'code')).toBe(true);
@@ -196,9 +198,11 @@ describe('a Components card', () => {
   it('says how far a component reaches, or where it stands when it is placed nowhere', () => {
     const { s } = site();
     const lib = componentLibrary(s, { saved: SAVED });
-    expect(reachLine(entry(lib, 'Promo'))).toBe('2 placements on 2 pages');
-    expect(reachLine(entry(lib, 'Spare'))).toBe('Not placed anywhere yet');
-    expect(reachLine(entry(lib, 'Zebra band'))).toBe('Saved from Old site');
+    // Placed once on each page it is on: only the pages.
+    expect(reachLine(entry(lib, 'Promo'))).toBe('On 2 pages');
+    expect(reachLine(entry(lib, 'Spare'))).toBe('Not used yet');
+    // Under the Saved across projects heading: where from.
+    expect(reachLine(entry(lib, 'Zebra band'))).toBe('From Old site');
     expect(reachLine(entry(lib, 'Alpha card'))).toBe('In your library');
     expect(reachLine(lib.find((e) => e.source === 'catalog')!)).toBe('Not on this site yet');
     // A component only code needs says so.
@@ -216,7 +220,7 @@ describe('a Components card’s Copy (#3473)', () => {
     expect(cardCopy(entry(lib, 'Promo'), versions)).toEqual({ kind: 'copy', target: { definitionId: promo, name: 'Promo' } });
     // My band is the author's copy of the theme's Callout: Callout's card says so and offers both.
     expect(cardCopy(entry(lib, callout.name), versions)).toEqual({ kind: 'choose', original: { definitionId: callout.id, name: callout.name }, versions: [{ definitionId: 'pc_mine', name: 'My band' }] });
-    expect(editedNote(entry(lib, callout.name), versions)).toBe('You have an edited version: My band');
+    expect(editedNote(entry(lib, callout.name), versions)).toBe('Your edited copy: My band');
     // The author's own copy of their own is no theme version: Promo copies itself, and says nothing of Promo copy.
     expect(editedNote(entry(lib, 'Promo'), versions)).toBeNull();
     // A theme component with no version of the author's copies at once, installed or only in the catalogue.
@@ -236,7 +240,7 @@ describe('a Components card’s Copy (#3473)', () => {
     const card = lib.find((e) => e.key === `theme:${callout.id}`)!;
     expect(card.source).toBe('catalog');
     const versions = versionIndex(t.components);
-    expect(editedNote(card, versions)).toBe('You have 2 edited versions');
+    expect(editedNote(card, versions)).toBe('You have 2 edited copies');
     expect(cardCopy(card, versions)).toMatchObject({ kind: 'choose', versions: [{ name: 'My band' }, { name: 'My band again' }] });
     // A hop recorded as anything but words (a hand edit) ends the walk rather than throwing.
     const odd = structuredClone(t);

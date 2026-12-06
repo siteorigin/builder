@@ -16,10 +16,10 @@ import type { ComponentDefinition } from '@shared/types';
 import { axesOf } from '@shared/variants';
 import { useStore } from '../store';
 import { setStudioView, showStudioVariant } from '../lib/actions';
-import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioStates, studioVariants, type StudioPropSchema, type StudioPropValue } from '../lib/studio';
-import { itemStatePositions } from '../lib/ui-state';
+import { placementOption, studioContent, studioContentChoice, studioContentValue, studioPlacements, studioPropBase, studioPropFits, studioProps, studioPropSchemas, studioStates, studioVariants, type StudioPropSchema, type StudioPropValue } from '@shared/studio';
+import { itemStatePositions } from '@shared/ui-state';
 import { declaredState } from '@engine/schema';
-import { STUDIO_SAMPLES, sampleChanges } from '../lib/studio-samples';
+import { STUDIO_SAMPLES, sampleChanges } from '@shared/studio-samples';
 import { Tooltip } from '../components/Tooltip';
 import { boardAxes, openStudioBoard } from './StudioBoard';
 

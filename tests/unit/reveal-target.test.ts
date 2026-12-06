@@ -3,7 +3,7 @@ import type { ElementRef, InstanceNode, ListItem } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { defFile, generateProject } from '@generator/index';
 import { MAX_DRAFT_CHARS, revealTarget, sameTarget, type RevealedItem } from '../../src/renderer/src/lib/reveal';
-import { descOf } from '../../src/renderer/src/lib/model';
+import { descOf } from '@shared/model';
 import { withManaged } from './fixtures/component-contract-designs';
 
 // The Contact page's FAQ is the managed design of its contract (fixtures/component-contract-designs): what a list item

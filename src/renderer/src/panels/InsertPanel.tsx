@@ -16,8 +16,8 @@ import { isRemoteShell } from '../lib/remote-session';
 import { insert, insertionPoint, insertPattern, insertPlan, openComponentStudio, openLayout, selectPage, type InsertSpec, type Where } from '../lib/actions';
 import { patternsOffered } from '../lib/theme-content';
 import { canDuplicate } from '../lib/duplicate-component';
-import { catalogueRole, elementWhere, listPlace, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '../lib/insert-at';
-import { BASICS, basicHay, basicSpec, searchItems } from '../lib/insert-search';
+import { catalogueRole, elementWhere, listPlace, nodeLabel, sectionWhere, slotRefusal, slotWhere, whereFor, type InsertAt, type InsertRole } from '@shared/insert-at';
+import { BASICS, basicHay, basicSpec, searchItems } from '@shared/insert-search';
 import { forkFamilies, insertableOwn, insertableSaved, usedTimes, type ComponentUsage } from '../lib/component-library';
 import { SLOT_NO_PLACE, unplacedSlots } from '../lib/slot-contract';
 import { carriesAcross, exportComponentFile, exportSavedFile, insertSaved, removeFromLibrary, saveToLibrary, updateInLibrary } from '../lib/saved-components';
@@ -25,7 +25,7 @@ import { beginInsertDrag } from '../lib/insert-drag';
 import { forgetInsert } from '../lib/clip-keys';
 import { placementMap } from '../lib/placement-map';
 import { documentOrder, whereIn } from '../lib/removal-review';
-import { ownerLabel, treeFor } from '../lib/model';
+import { ownerLabel, treeFor } from '@shared/model';
 import { narrowLayout } from '../lib/layout';
 import { gridKeys, openMenus, useGridTabStops, useMenu, type MenuItem } from '../components/ui';
 import { Tooltip } from '../components/Tooltip';
@@ -517,6 +517,8 @@ const LIVE_MIN_SCALE = 0.16;
 export function LivePreview({ spec, fallback, label, maxH = LIVE_MAX_H }: { spec: ComponentPreviewSpec; fallback: ReactNode; label?: string; maxH?: number }) {
   const runtime = useStore((s) => s.runtime);
   const revision = useStore((s) => s.snapshot?.revision);
+  // The theme catalogue, which a reload of development themes (#3781) replaces at the same project revision.
+  const loadedPacks = useStore((s) => s.packs);
   const width = useStore((s) => s.viewport) || 1280;
   const url = runtime.state === 'ready' ? runtime.url : null;
   const frame = useRef<HTMLIFrameElement>(null);
@@ -596,7 +598,7 @@ export function LivePreview({ spec, fallback, label, maxH = LIVE_MAX_H }: { spec
       window.removeEventListener('message', onMsg);
       if (key) void api.project.releaseComponentPreview(key).catch(() => undefined);
     };
-  }, [specKey, url, revision, session]);
+  }, [specKey, url, revision, session, loadedPacks]);
   // Scaled to fit the whole component in the frame, down to a floor below which it is cropped to its top instead, and
   // centred when it ends up narrower than the frame.
   const h = live.height ?? 0;
@@ -1138,7 +1140,9 @@ export function InsertPanel() {
       next.scrollIntoView({ block: 'nearest' });
     } else searchRef.current?.focus({ preventScroll: true });
   }, [revision]);
-  const entries = useMemo(() => (snap ? catalogueEntries(snap.state.site.themeId) : []), [snap?.state.site.themeId]);
+  // Worked out again when the themes are loaded again (installed, removed, or development themes reloaded, #3781).
+  const packs = useStore((s) => s.packs);
+  const entries = useMemo(() => (snap ? catalogueEntries(snap.state.site.themeId) : []), [snap?.state.site.themeId, packs]); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening the panel puts the cursor in search, so typing a name finds it straight away.
   useEffect(() => {
     if (open) searchRef.current?.focus({ preventScroll: true });

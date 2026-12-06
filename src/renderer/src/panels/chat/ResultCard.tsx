@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight, CircleHelp, ExternalLink, History, KeyRound, Pencil, Play, RefreshCw, RotateCcw, Settings2, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, CircleHelp, Columns2, ExternalLink, History, KeyRound, Pencil, Play, RefreshCw, RotateCcw, Settings2, TriangleAlert } from 'lucide-react';
 import { type ChatMessage } from '@shared/api';
-import { api, setState, useStore } from '../../store';
+import { api, setState, toast, useStore } from '../../store';
+import { comparable, openComparison } from '../../lib/theme-rebuild';
 import { turnRecipient } from '../../lib/chatRecipient';
 import { type TurnModel } from '@shared/turn-model';
 import { storedGeneratedFiles } from '@shared/chat-downloads';
@@ -61,6 +62,9 @@ export function ResultCard({
   const stepsId = useId();
   /** Project history holds the turn's change as undone now, from chat, the toolbar or History alike (issue 276). */
   const reverted = turn.standing === 'undone';
+  // Make it my own (#3478): the design the turn kept, shown beside the original while both are still here.
+  const rebuilt = !reverted && r.rebuilt && typeof r.rebuilt.from === 'string' && typeof r.rebuilt.definitionId === 'string' ? r.rebuilt : null;
+  const canCompare = useStore((s) => !!rebuilt && !!s.snapshot && comparable(s.snapshot.state, rebuilt.from, rebuilt.definitionId));
   const resultText = summaryOf({ ...r, summary: summaryNow(turn) });
   // Only the conversation's latest turn is ever continued, so only it is told how. Its Undo turn going once later
   // changes came after it is said too, beside the way to review it (issue 164).
@@ -294,9 +298,14 @@ export function ResultCard({
       {/* A turn the foot already offers to edit and try again puts its request back from there alone. */}
       {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose && !retryable ? () => void putRequestBack(m, true) : undefined} />}
       {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
-      {!inlineRetry && ((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition) && (
+      {!inlineRetry && ((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition || canCompare) && (
         <div className="result-foot">
           {edition && <SaveReviewSheet editionId={edition} />}
+          {canCompare && rebuilt && (
+            <button className="btn btn-sm" data-compare-rebuilt onClick={() => void (openComparison(rebuilt.from, rebuilt.definitionId) || toast('The design or the theme component it was made from is no longer here to compare.', 'info'))}>
+              <Columns2 /> Compare with the original
+            </button>
+          )}
           {onContinue && (
             // Continue sends a new message at once: what goes with it, when that is news to the model, is read with it.
             <button className="btn btn-sm btn-primary" onClick={onContinue} aria-describedby={continueNote}>

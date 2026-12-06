@@ -868,7 +868,7 @@ describe('what a chat request shows about the setup', () => {
 });
 
 describe('capability profiles', () => {
-  const custom = { toolCalling: 'native' as const, contextWindow: 8192, maxOutput: 1024, temperature: 0 };
+  const custom = { toolCalling: 'native' as const, contextWindow: 8192, maxOutput: 1024, temperature: 0, prompt: 'full' as const };
 
   it('defaults every unknown model to constrained JSON', () => {
     expect(localModelProfile('some-model-q4.gguf')).toEqual(DEFAULT_LOCAL_PROFILE);
@@ -981,6 +981,13 @@ describe('capability profiles', () => {
     const profiles = [{ match: /^our-model/, profile: { contextWindow: 16384 } }, { match: /our/, profile: { contextWindow: 1 } }];
     expect(localModelProfile('our-model-4b', profiles)).toEqual({ ...DEFAULT_LOCAL_PROFILE, contextWindow: 16384 });
     expect(localModelProfile('other', profiles)).toEqual(DEFAULT_LOCAL_PROFILE);
+  });
+
+  it('says a model fine-tuned for Builder takes the short system message, whatever its tool mode (#3862)', () => {
+    expect(DEFAULT_LOCAL_PROFILE.prompt).toBe('full');
+    expect(adapter().capabilities().prompt).toBeUndefined();
+    const tuned = { ...DEFAULT_LOCAL_PROFILE, prompt: 'minimal' as const };
+    for (const toolMode of ['auto', 'native', 'constrained-json'] as const) expect(adapter({ toolMode }, { profile: tuned }).capabilities().prompt, toolMode).toBe('minimal');
   });
 
   it('auto follows the profile and an explicit mode overrides it', () => {

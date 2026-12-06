@@ -4,7 +4,7 @@
  * the way the editor drives them. Every request the frame makes to the form service, and every POST to the site
  * itself, is captured and counted here, so nothing ever reaches a real service.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type Browser, type Page, type Request } from 'playwright';
 import { compile } from 'svelte/compiler';
@@ -14,9 +14,9 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { RUNTIME_DIR, defFile, generateProject } from '@generator/index';
 import { AFTER_NAVIGATE_STUB, ASSET_STUB, clientRichRuntime } from './form-runtime';
+import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const SITE = 'http://site.test';
 const SERVICE = 'https://forms.test';
 const ENDPOINT = `${SERVICE}/f/abc123`;
@@ -74,7 +74,7 @@ window.mountForm = (props) => {
 
 /** The submission hold exactly as the instrumented layout installs it, before the page's own code runs. */
 function holdFrom(layout: string): string {
-  const hold = /\tif \(typeof window !== 'undefined' && !window\.__siteoriginLiveViewer && !window\.__siteoriginBridge[\s\S]*?\n\t\}/.exec(layout)?.[0];
+  const hold = /\tconst standalone = [^\n]*\n\tif \(typeof window !== 'undefined' && !standalone && !window\.__siteoriginLiveViewer && !window\.__siteoriginBridge[\s\S]*?\n\t\}/.exec(layout)?.[0];
   if (!hold) throw new Error('The instrumented layout holds no submissions');
   return hold;
 }

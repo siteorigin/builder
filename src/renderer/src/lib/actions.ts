@@ -35,14 +35,14 @@ import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-
 import { showAsset } from './place';
 import { endArrival, markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
-import type { InsertSpec } from './insert-search';
-import { elementWhere, insertAt, insertOps, insertRole, insertSelection, listPlace, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from './insert-at';
+import type { InsertSpec } from '@shared/insert-search';
+import { elementWhere, insertAt, insertOps, insertRole, insertSelection, listPlace, nodeBefore, nodeLabel, slotInsertAt, whereFor, whereText, type InsertAt, type InsertRole, type Where } from '@shared/insert-at';
 import { SLOT_NO_PLACE } from './slot-contract';
 import { clearSlotOps, moveOutOps, slotTitle } from './slot-overview';
-import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type BridgeDesc, type CodeTextTarget } from './model';
-import { NEW_STUDIO, type StudioView } from './studio';
+import { boundaryOf, codeTextFollowsPage, codeTextShown, codeTextTarget, codeTextDesc, computedAt, followsPageAt, inDefinition, keepPagesValid, listPropFor, refExists, refLabel, resolveRef, shownOrDefault, treeFor, type BridgeDesc, type CodeTextTarget } from '@shared/model';
+import { NEW_STUDIO, type StudioView } from '@shared/studio';
 import { forgetPlace, placeOn, selectionBack } from './page-place';
-import { sampleEntries, templateOwner } from './template-view';
+import { sampleEntries, templateOwner } from '@shared/template-view';
 import { entryAt } from './entry-source';
 import { duplicateOps, groupOf, layerRef, liveSet, moveIntoOps, moveStepOps, moveToPageOps, removeOps, type Group, type LayerSet } from './layer-set';
 import { editLabel, fieldLabel, placeWords, subjectWords } from './edit-label';
@@ -52,11 +52,11 @@ import { dropRefusal, savingProblems } from './insert-drop';
 import { draftFor, imagesFor, textFilesFor, withDraft } from './chatDrafts';
 import { compactSidePanels } from './layout';
 import { draftPending } from './chat-drop';
-import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from './seoHandoff';
+import { guestCanSend, previewHandoff, type SeoHandoff, type SeoTextField } from '@shared/seoHandoff';
 import { aiFeaturesOn } from './ai-features';
 import { admittedRemote, aiChatOffered, aiChatUnavailable, aiHandoffOffered, guestAiWaits, isRemoteShell, seoViewOffered, shellRole } from './remote-session';
 import { openProjectSettings, openSiteSettings } from './site-settings';
-import type { SlotTarget } from './slot-target';
+import type { SlotTarget } from '@shared/slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableCode, copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
@@ -65,7 +65,7 @@ import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
 import { saidLocked, selectionLock, structuralLockWhy } from './locks';
 import { partDelete } from './part-delete';
 
-export type { InsertSpec, Primitive } from './insert-search';
+export type { InsertSpec, Primitive } from '@shared/insert-search';
 
 export function currentOwner(s: Pick<State, 'definitionMode' | 'templateMode' | 'pageId'> = getState()): OwnerRef | null {
   if (s.definitionMode) return { kind: 'component', id: s.definitionMode.definitionId };
@@ -734,8 +734,8 @@ export async function moveToPage(pageId: string, plan = planLayers(), follow = f
   return ids;
 }
 
-export type { InsertAt, Where } from './insert-at';
-export { elementWhere, nodeBefore, nodeLabel } from './insert-at';
+export type { InsertAt, Where } from '@shared/insert-at';
+export { elementWhere, nodeBefore, nodeLabel } from '@shared/insert-at';
 
 /** Work out where an inserted section or element should go, relative to the selection (or to `from`; a part of a
  *  placed component counts as the placement, see insertAt), in the project as this window has it (or as `snapshot`
@@ -2145,7 +2145,7 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
     const workspaceKey = getState().snapshot?.workspaceKey;
     return void (workspaceKey && chatDialog({ kind: 'source-settings', collectionId: opening.collectionId, opening: workspaceKey, ...(opening.draft ? { draft: opening.draft } : {}) }));
   }
-  if (opening.kind === 'postImport') return void importPostsFromChat(opening, still);
+  if (opening.kind === 'import') return void importFromChat(opening, still);
   switch (opening.view) {
     case 'site_styles':
       return openSiteStyles();
@@ -2212,37 +2212,43 @@ function chatUnavailable(o: EditorOpening): string | null {
   if (o.kind === 'view' && o.view === 'api_endpoints' && !developer) return 'API endpoints show with Developer mode on, in App settings > General.';
   if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in App settings > General.';
   // The secrets a source signs in with, and the files posts are imported from, are the project's own computer's (#1964).
-  if ((o.kind === 'sourceSettings' || o.kind === 'postImport') && guest) return `${o.kind === 'sourceSettings' ? 'External sources' : 'Importing posts'} belong to the project's own computer, not a live session.`;
+  if ((o.kind === 'sourceSettings' || o.kind === 'import') && guest) return `${o.kind === 'sourceSettings' ? 'External sources' : 'Imports'} belong to the project's own computer, not a live session.`;
   return null;
 }
 
 /**
- * Review importing a WordPress export, or a folder of Markdown posts, into the open project from the File menu, the app
- * menu or Content's empty state (#3776): the entry open in the writer is saved first, then the author chooses the
- * source and reviews what it would import before anything is. A project that can't be changed says so.
+ * Import into the open project from the File menu's Import from WordPress…, the app menu or Content's empty state
+ * (#3776), which opens the one Import dialog (#3695) for Posts: the entry open in the writer is saved first, then the
+ * author drops or chooses the export or folder, which Import tells apart by what it holds, and reviews what it would
+ * import before anything is. A project that can't be changed says so.
  */
 let siteImporting = false;
-export async function importIntoSite(kind: 'wordpress' | 'markdown') {
+export async function importIntoSite() {
   const snap = getState().snapshot;
-  // One at a time: a second request would cancel the first's read in the main process.
+  // One at a time, while the entry being written is saved.
   if (!snap || siteImporting) return;
   if (snap.readOnly) return toast(snap.readOnly.reason, 'info');
   const opening = snap.workspaceKey;
+  // What focus goes back to, taken before the save can move it.
+  const opener = (document.activeElement as HTMLElement | null) ?? null;
   siteImporting = true;
   try {
     if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
-    const { reviewPostImport } = await import('../panels/PostImportReview');
-    await reviewPostImport(kind, null, opening);
+    // Loaded once asked for, so this module never loads the dialog's components.
+    const { openImport } = await import('../panels/ImportDialog');
+    openImport({ collectionId: null }, opening, opener);
   } finally {
     siteImporting = false;
   }
 }
 
 /**
- * The import of posts Chat opens (#1964), as Content's Import posts does: the entry open in the writer is saved first,
- * then the author chooses the WordPress export or the folder, and reviews what it would import before anything is.
+ * Import, opened by Chat (#1964, #3695) as Content's Import… opens it: the entry open in the writer is saved first, then
+ * the author drops or chooses the file or folder, and reviews what it would import before anything is.
  */
-async function importPostsFromChat(o: Extract<EditorOpening, { kind: 'postImport' }>, still: () => boolean) {
+async function importFromChat(o: Extract<EditorOpening, { kind: 'import' }>, still: () => boolean) {
+  // What focus goes back to (the composer, as a rule), taken before the save and the wait can move it.
+  const opener = (document.activeElement as HTMLElement | null) ?? null;
   const open = getState().post;
   const saved = !open || (await saveOpenPost());
   // Asked again only after the save, and a frame later, as a dialog Chat itself just closed may still be on its way out.
@@ -2253,13 +2259,12 @@ async function importPostsFromChat(o: Extract<EditorOpening, { kind: 'postImport
       setTimeout(() => r(undefined), 50);
     });
   if (!still() || (open && dialogInTheWay())) return;
-  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the import. See the note beside it.', 'error');
-  // Loaded once asked for, so this module never loads the review's components. A dialog opened meanwhile is the store's,
-  // and the review, once read, gives way to it.
-  const { reviewPostImport } = await import('../panels/PostImportReview');
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open Import. See the note beside it.', 'error');
+  // Loaded once asked for, so this module never loads the dialog's components. A dialog opened meanwhile is the store's.
+  const { openImport } = await import('../panels/ImportDialog');
   const opening = getState().snapshot?.workspaceKey;
   if (!still() || getState().modal || !opening) return;
-  await reviewPostImport(o.importKind, o.collectionId ?? null, opening);
+  openImport({ collectionId: o.collectionId ?? null }, opening, opener);
 }
 
 /**
@@ -2307,7 +2312,7 @@ function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'layout') return o.archive ? 'the index layout' : 'the layout';
   if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
   if (o.kind === 'sourceSettings') return 'Connect external source';
-  if (o.kind === 'postImport') return 'the import of posts';
+  if (o.kind === 'import') return 'Import';
   const named: Partial<Record<typeof o.view, string>> = { export: 'Publish', share: 'Share', client_review: 'Client review pages', api_endpoints: 'API endpoints', code_workspace: 'the code workspace' };
   return named[o.view] ?? 'what Chat opened';
 }

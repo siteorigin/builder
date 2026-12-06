@@ -25,6 +25,7 @@ import git from 'isomorphic-git';
 import { eachAtMost, ensureDir, renameReplacing, safeJoinLooking, syncDir } from '../project/fsutil';
 import { openRegularFile, readAtMost } from '../regular-file';
 import { HOST, repoFs, TMP_PREFIX, type Fault, type RepoFs } from './fs';
+import { KEEP_NOTE, packHolds, packIndex, TMP_IDX_PREFIX, TMP_KEEP_PREFIX, TMP_PACK_PREFIX, writePack, type ObjectType, type PackObject } from './pack';
 import { BRANCH_RE, GIT_LIMITS, GitError, OID_RE, VERSIONS_BRANCH, VERSIONS_GITDIR, type BlobInput, type CommitInfo, type CommitInput, type FileInput, type GitLimits, type Identity, type Oid, type TreeEntry } from './protocol';
 
 /** Set when the caller no longer wants the result: checked between files and before a branch moves. */
@@ -41,9 +42,45 @@ export interface RepoOptions {
   processAlive?: (pid: number) => boolean;
   /** For tests: a point in a write to stop at. */
   fault?: Fault;
+  /** When loose objects are packed, and how much at a time (#3895); for tests, which make a few hundred saves at most. */
+  compaction?: Partial<CompactionLimits>;
+}
+
+/** When a repository's loose objects are gathered into a pack, and how much one pass gathers. */
+export interface CompactionLimits {
+  /** Loose objects of the branches' history, small enough to pack, that start a pass. */
+  looseThreshold: number;
+  /** The largest object packed: a larger one (a photo, a video) stays loose, since the bundled Git reads a whole pack. */
+  maxObjectBytes: number;
+  /** The most objects, and the most bytes of them, one pass puts in its pack. */
+  batchObjects: number;
+  batchBytes: number;
+}
+export const COMPACTION: CompactionLimits = { looseThreshold: 1024, maxObjectBytes: 1024 * 1024, batchObjects: 2048, batchBytes: 8 * 1024 * 1024 };
+
+/** What one compaction pass did. */
+export interface CompactResult {
+  /** Objects put in a new pack, and their loose copies removed. */
+  packed: number;
+  /** Loose copies removed of objects a pack already held. */
+  removed: number;
+  /** Whether more remains to pack: run another pass. */
+  more: boolean;
+  /** Set when another Git is working on the repository's objects, so nothing was done. */
+  busy?: boolean;
 }
 
 const LOCK_WAIT_MS = 5000;
+/**
+ * Files a stock Git holds while it repacks, prunes or rewrites packed branches: while one is there no pass runs. A
+ * `gc.pid` older than Git's own twelve hours is one a Git that stopped left.
+ */
+const GIT_BUSY = ['gc.pid', 'gc.pid.lock', 'packed-refs.lock', 'objects/maintenance.lock', 'shallow.lock'];
+const GC_PID_STALE_MS = 12 * 3600_000;
+/** The largest pack whose checksum is checked, and so whose objects a save relies on or loose copies go for. */
+const MAX_CHECKED_PACK_BYTES = 256 * 1024 * 1024;
+/** How large a tree, commit or tag is read to find what it names. */
+const MAX_LISTING_BYTES = 64 * 1024 * 1024;
 /** The file each of the app's branch locks is a second name for, beside Git's files, which Git leaves alone. */
 const LOCK_FILE = /^siteorigin-lock\.([0-9a-f]{8})\.(\d+)\.([a-z0-9-]+)\.[0-9a-f]+$/;
 /** Errors of a disk that has no hard links, where a lock is made the plain way. */
@@ -156,6 +193,12 @@ export interface Repo {
    * the bundled Git's view of its files (confined to it, never through a link), and the commit `ref` points at now.
    */
   source(ref: string): Promise<{ gitdir: string; files: RepoFs['promises']; tip: Oid | null }>;
+  /**
+   * One pass of maintenance (#3895), between writes: loose copies of objects a pack holds removed, and once enough of
+   * the branches' history is loose, a batch of it packed and its loose copies removed. Objects no branch names yet (a
+   * version being saved) and large ones stay loose.
+   */
+  compact(): Promise<CompactResult>;
 }
 
 /** The repository of the project at `root` (absolute). Opening it reads and writes nothing. */
@@ -163,7 +206,111 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
   const limits: GitLimits = { ...GIT_LIMITS, ...opts.limits };
   const siteorigin = join(root, '.siteorigin');
   const gitdir = join(root, ...VERSIONS_GITDIR.split('/'));
-  const gfs = repoFs(gitdir, opts.fault);
+  const compaction: CompactionLimits = { ...COMPACTION, ...opts.compaction };
+  const packDir = join(gitdir, 'objects', 'pack');
+  /**
+   * Each index in the pack folder, in the order the folder lists them, as the bundled Git looks through them: where in
+   * its pack each object it names starts and ends, and the index and pack files' identity then, so a pair changed since
+   * is read again; null for an index this cannot read (or whose pack is not there). Looked at again once per operation
+   * (present), so a pack added or removed meanwhile is seen.
+   */
+  type PackView = { stamp: string; pack: string; checksum: string; size: number; spans: Map<Oid, [number, number]>; whole?: Promise<boolean> };
+  let packOrder: Array<PackView | null> = [];
+  const packViews = new Map<string, PackView>();
+  /** Objects read back from a pack whole and found to be their names' content, with that pack's stamp then. */
+  const packedWhole = new Map<Oid, string>();
+  let packsRead: Promise<void> | null = null;
+  const fileStamp = (st: { ino: number; size: number; mtimeMs: number; ctimeMs: number }) => `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+  const readPacks = async () => {
+    packOrder = [];
+    if (!(await realDir(packDir, 'objects/pack'))) {
+      packViews.clear();
+      return;
+    }
+    // Every index the bundled Git would look in, as it does: by its name's ending, in the order of its names (it sorts
+    // the folder's listing itself, whatever order the system gives).
+    const indexes = (await fs.readdir(packDir)).filter((n) => n.endsWith('.idx')).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    for (const n of [...packViews.keys()]) if (!indexes.includes(n)) packViews.delete(n);
+    for (const n of indexes) {
+      const pack = join(packDir, `${n.slice(0, -4)}.pack`);
+      const [ist, pst] = await Promise.all([fs.lstat(join(packDir, n)).catch(() => null), fs.lstat(pack).catch(() => null)]);
+      const stamp = ist?.isFile() && pst?.isFile() ? `${fileStamp(ist)}/${fileStamp(pst)}` : null;
+      let view = stamp && packViews.get(n)?.stamp === stamp ? packViews.get(n)! : null;
+      if (stamp && !view) {
+        const idx = await fs.readFile(join(packDir, n)).catch(() => null);
+        const offsets = idx && packIndex(idx);
+        if (idx && offsets) {
+          // Each entry ends where the next begins, the last before the pack's closing checksum.
+          const sorted = [...offsets].sort((a, b) => a[1] - b[1]);
+          const spans = new Map<Oid, [number, number]>();
+          sorted.forEach(([oid, at], i) => spans.set(oid, [at, i + 1 < sorted.length ? sorted[i + 1][1] : pst!.size - 20]));
+          view = { stamp, pack, checksum: idx.toString('hex', idx.byteLength - 40, idx.byteLength - 20), size: pst!.size, spans };
+        }
+      }
+      if (view) packViews.set(n, view);
+      else packViews.delete(n);
+      packOrder.push(view);
+    }
+  };
+  /**
+   * Whether the bundled Git reads the object whole from a pack: the first index that names it, in the order the bundled
+   * Git looks (it stops there, and fails if that pack is damaged), checked to be its pack's, and the object read back
+   * from the pack itself as its name's content (once per worker while the pair is unchanged). What a save may rely on
+   * instead of writing it, and what lets its loose copy go. An index this cannot read, before any that names it, may
+   * name it too: then it is not relied on.
+   */
+  const isPacked = async (oid: Oid): Promise<boolean> => {
+    await (packsRead ??= readPacks().catch((e) => {
+      packsRead = null;
+      throw e;
+    }));
+    for (const view of packOrder) {
+      if (!view) return false;
+      const span = view.spans.get(oid);
+      if (!span) continue;
+      if (packedWhole.get(oid) === view.stamp) return true;
+      // The bundled Git reads nothing from a pack whose bytes are not the checksum its index records.
+      if (!(await (view.whole ??= packChecksummed(view.pack, view.size, view.checksum)))) return false;
+      const handle = await fs.open(view.pack, 'r').catch(() => null);
+      if (!handle) return false;
+      try {
+        if (!(await packHolds(handle, span[0], span[1], oid))) return false;
+      } finally {
+        await handle.close();
+      }
+      packedWhole.set(oid, view.stamp);
+      return true;
+    }
+    return false;
+  };
+  /**
+   * Whether the pack's bytes are the checksum its index records, at its end and over all before it, as the bundled Git
+   * checks before it reads anything from a pack. A pack too large to check (a stock Git's, of a project's pictures) is
+   * not relied on.
+   */
+  const packChecksummed = async (pack: string, size: number, checksum: string): Promise<boolean> => {
+    if (size < 32 || size > MAX_CHECKED_PACK_BYTES) return false;
+    const handle = await fs.open(pack, 'r').catch(() => null);
+    if (!handle) return false;
+    try {
+      const hash = createHash('sha1');
+      const chunk = Buffer.alloc(1024 * 1024);
+      for (let at = 0; at < size - 20; ) {
+        const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, size - 20 - at), at);
+        if (bytesRead <= 0) return false;
+        hash.update(chunk.subarray(0, bytesRead));
+        at += bytesRead;
+      }
+      const trailer = Buffer.alloc(20);
+      const { bytesRead } = await handle.read(trailer, 0, 20, size - 20);
+      return bytesRead === 20 && trailer.toString('hex') === checksum && hash.digest('hex') === checksum;
+    } catch {
+      return false;
+    } finally {
+      await handle.close();
+    }
+  };
+  const gfs = repoFs(gitdir, opts.fault, isPacked);
   const lockWait = opts.lockWaitMs ?? LOCK_WAIT_MS;
   const alive = opts.processAlive ?? isAlive;
   /** Whether this worker has cleared its exited predecessors' temporary objects yet. */
@@ -201,6 +348,7 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
    */
   const present = async (): Promise<boolean> => {
     gfs.reset();
+    packsRead = null;
     if (!(await realDir(siteorigin, '.siteorigin'))) return false;
     // A file here could point Git at another repository (the project's own); only a folder of its own will do.
     if (!(await realDir(gitdir, VERSIONS_GITDIR))) return false;
@@ -250,6 +398,20 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
         if (m && !alive(Number(m[1]))) await fs.rm(join(dir, name), { force: true }).catch(() => undefined);
       }
     });
+    if (await realDir(packDir, 'objects/pack').catch(() => false))
+      for (const name of await fs.readdir(packDir).catch(() => [] as string[])) {
+        const prefix = [TMP_PACK_PREFIX, TMP_IDX_PREFIX, TMP_KEEP_PREFIX].find((p) => name.startsWith(`${p}${HOST}_`));
+        const m = prefix ? /^(\d+)_/.exec(name.slice(prefix.length + HOST.length + 1)) : null;
+        if (m && !alive(Number(m[1]))) await fs.rm(join(packDir, name), { force: true }).catch(() => undefined);
+        // A `.keep` a pass of an exited process left: the app's only when it says so, never another's.
+        if (/^pack-[0-9a-f]{40,64}\.keep$/.test(name)) {
+          const keep = join(packDir, name);
+          const st = await fs.lstat(keep).catch(() => null);
+          const k = st?.isFile() && st.size < 128 ? KEEP_NOTE.exec(await fs.readFile(keep, 'utf8').catch(() => '')) : null;
+          // Only the marker: a pack it kept with no index beside it yet may be one another writer is about to name.
+          if (k && k[1] === HOST && !alive(Number(k[2]))) await fs.rm(keep, { force: true }).catch(() => undefined);
+        }
+      }
   };
 
   /**
@@ -388,6 +550,8 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
       gfs.reuse(path, there.mtimeMs);
       return oid;
     }
+    // In a pack: there already, and written loose again would undo the pack (#3895).
+    if (!there && (await isPacked(oid))) return oid;
     const deflate = createDeflate({ level: incompressible(bytes) ? 0 : zlibConstants.Z_DEFAULT_COMPRESSION });
     await gfs.stage(path, Readable.from([header, bytes], { objectMode: false }).pipe(deflate));
     return oid;
@@ -528,6 +692,160 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
     }
   };
 
+  /** Whether a stock Git is repacking, pruning or rewriting packed branches now (GIT_BUSY). */
+  const gitBusy = async (): Promise<boolean> => {
+    for (const f of GIT_BUSY) {
+      const st = await fs.lstat(join(gitdir, ...f.split('/'))).catch(() => null);
+      if (st && !(f === 'gc.pid' && Date.now() - st.mtimeMs > GC_PID_STALE_MS)) return true;
+    }
+    return false;
+  };
+
+  /** The loose objects there, by name, from folders of the repository's own. */
+  const looseObjects = async (): Promise<Set<Oid>> => {
+    const out = new Set<Oid>();
+    const objects = join(gitdir, 'objects');
+    const fans = (await fs.readdir(objects).catch(() => [] as string[])).filter((d) => /^[0-9a-f]{2}$/.test(d));
+    await eachAtMost(8, fans, async (fan) => {
+      if (!(await realDir(join(objects, fan), `objects/${fan}`).catch(() => false))) return;
+      for (const name of await fs.readdir(join(objects, fan)).catch(() => [] as string[])) if (/^[0-9a-f]{38}$/.test(name)) out.add(fan + name);
+    });
+    return out;
+  };
+
+  /** A loose object's type and size, from the start of its file; null when it cannot be read as one there. */
+  const looseHead = async (oid: Oid): Promise<{ type: ObjectType; size: number } | null> => {
+    const handle = await fs.open(objectPath(oid), 'r').catch(() => null);
+    if (!handle) return null;
+    try {
+      const start = Buffer.alloc(256);
+      const { bytesRead } = await handle.read(start, 0, start.length, 0);
+      const head = inflateSync(start.subarray(0, bytesRead), { finishFlush: zlibConstants.Z_SYNC_FLUSH });
+      const m = /^(blob|tree|commit|tag) (\d{1,15})\0/.exec(head.subarray(0, 32).toString('latin1'));
+      return m ? { type: m[1] as ObjectType, size: Number(m[2]) } : null;
+    } catch {
+      return null;
+    } finally {
+      await handle.close();
+    }
+  };
+
+  /** A loose object's type and content, read whole and checked to be its name's; null when it is not, or is larger than `max`. */
+  const looseContent = async (oid: Oid, max: number): Promise<PackObject | null> => {
+    try {
+      const raw = inflateSync(await fs.readFile(objectPath(oid)), { maxOutputLength: max + 32 });
+      const nul = raw.indexOf(0);
+      const m = /^(blob|tree|commit|tag) (\d{1,15})$/.exec(raw.subarray(0, Math.max(nul, 0)).toString('latin1'));
+      if (!m || Number(m[2]) !== raw.byteLength - nul - 1 || createHash('sha1').update(raw).digest('hex') !== oid) return null;
+      return { oid, type: m[1] as ObjectType, content: raw.subarray(nul + 1) };
+    } catch {
+      return null;
+    }
+  };
+
+  /** Every object a ref names: branches, tags and any other ref, loose or packed, and what annotated tags peel to. */
+  const refTips = async (): Promise<Oid[]> => {
+    const out: Oid[] = [];
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory() && depth < 16) await walk(path, depth + 1);
+        else if (entry.isFile() && !entry.name.endsWith('.lock')) {
+          const m = /^([0-9a-f]{40})\s*$/.exec(await fs.readFile(path, 'utf8').catch(() => ''));
+          if (m) out.push(m[1]);
+        }
+      }
+    };
+    await walk(join(gitdir, 'refs'), 0);
+    const packed = await fs.readFile(join(gitdir, 'packed-refs'), 'utf8').catch(() => '');
+    for (const line of packed.split('\n')) {
+      const m = /^\^?([0-9a-f]{40})(?: |$)/.exec(line);
+      if (m) out.push(m[1]);
+    }
+    return out;
+  };
+
+  /** The objects a tree, commit or tag names: a tree's files and folders (not another repository's commit), a commit's tree and parents. */
+  const namedBy = ({ type, content }: PackObject): Oid[] => {
+    const out: Oid[] = [];
+    if (type === 'tree') {
+      for (let at = 0; at < content.byteLength; ) {
+        const space = content.indexOf(0x20, at);
+        const nul = content.indexOf(0, space);
+        if (space < 0 || nul < 0 || nul + 21 > content.byteLength) break;
+        const mode = Buffer.from(content.subarray(at, space)).toString('latin1');
+        if (mode !== '160000') out.push(Buffer.from(content.subarray(nul + 1, nul + 21)).toString('hex'));
+        at = nul + 21;
+      }
+    } else if (type === 'commit' || type === 'tag') {
+      const text = Buffer.from(content).toString('latin1');
+      const head = text.slice(0, text.indexOf('\n\n') >= 0 ? text.indexOf('\n\n') : text.length);
+      for (const m of head.matchAll(/^(?:tree|parent|object) ([0-9a-f]{40})$/gm)) out.push(m[1]);
+    }
+    return out;
+  };
+
+  /**
+   * The next batch to pack: the loose objects small enough to pack that a ref leads to, a commit's tree and parents and
+   * a tree's entries before the commit or tree itself, so a packed tree or commit always has everything small below it
+   * packed too. So the walk stops at what is packed already, and costs what is still loose, not the whole history. A
+   * loose object that is damaged is never packed, and nothing below it is reached through it.
+   */
+  const pickBatch = async (loose: Set<Oid>): Promise<{ picked: Oid[]; more: boolean }> => {
+    const picked: Oid[] = [];
+    let bytes = 0;
+    const seen = new Set<Oid>();
+    const stack: Array<{ oid: Oid; size: number; open: boolean }> = (await refTips()).reverse().map((oid) => ({ oid, size: 0, open: false }));
+    while (stack.length) {
+      const top = stack[stack.length - 1];
+      if (top.open) {
+        stack.pop();
+        if (top.size > compaction.maxObjectBytes) continue;
+        if (picked.length >= compaction.batchObjects || (picked.length && bytes + top.size > compaction.batchBytes)) return { picked, more: true };
+        picked.push(top.oid);
+        bytes += top.size;
+        continue;
+      }
+      const first = !seen.has(top.oid);
+      seen.add(top.oid);
+      // Packed (with everything below it), not there, or reached already.
+      if (!first || !loose.has(top.oid)) {
+        stack.pop();
+        continue;
+      }
+      const head = await looseHead(top.oid);
+      if (!head) {
+        stack.pop();
+        continue;
+      }
+      top.open = true;
+      top.size = head.size;
+      // A small blob is read whole now, so one that is damaged is known before what names it is packed.
+      if (head.type === 'blob') {
+        if (head.size <= compaction.maxObjectBytes && !(await looseContent(top.oid, head.size))) top.size = Infinity;
+        continue;
+      }
+      const whole = head.size <= MAX_LISTING_BYTES ? await looseContent(top.oid, head.size) : null;
+      if (!whole) {
+        top.size = Infinity;
+        continue;
+      }
+      for (const oid of namedBy(whole)) if (!seen.has(oid)) stack.push({ oid, size: 0, open: false });
+    }
+    return { picked, more: false };
+  };
+
+  /** Remove the loose copy of an object a published pack holds; whether it went. One a reader holds open stays for a later pass. */
+  const dropLoose = async (oid: Oid): Promise<boolean> => {
+    intact.delete(oid);
+    return fs.unlink(objectPath(oid)).then(
+      () => true,
+      () => false
+    );
+  };
+  /** The count of loose objects below which a pass that found too little to pack does not look again. */
+  let quietBelow = 0;
+
   const listing = (oid: Oid, c: { message: string; tree: Oid; parent: Oid[]; author: Identity; committer: Identity }): CommitInfo => ({
     oid,
     tree: c.tree,
@@ -539,6 +857,69 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
 
   return {
     gitdir,
+    compact: () =>
+      io(() =>
+        serial(async (): Promise<CompactResult> => {
+          await sweep();
+          if (await gitBusy()) return { packed: 0, removed: 0, more: false, busy: true };
+          const loose = await looseObjects();
+          // Loose copies of what a pack holds, as `git prune-packed` removes them: left by a pass stopped part way.
+          let removed = 0;
+          const duplicates: Oid[] = [];
+          for (const oid of loose) if (await isPacked(oid)) duplicates.push(oid);
+          if (duplicates.length) {
+            // The packs they are in are on the disk, folder entry and all, before their loose copies go.
+            await syncDir(packDir);
+            for (const oid of duplicates) {
+              loose.delete(oid);
+              if (await dropLoose(oid)) removed++;
+            }
+          }
+          if (loose.size < Math.max(compaction.looseThreshold, quietBelow)) return { packed: 0, removed, more: false };
+          const { picked, more } = await pickBatch(loose);
+          if (!more && picked.length < compaction.looseThreshold) {
+            // Mostly large files, or objects no branch names yet: looked at again once that many more are loose.
+            quietBelow = loose.size + Math.max(1, Math.floor(compaction.looseThreshold / 4));
+            return { packed: 0, removed, more: false };
+          }
+          quietBelow = 0;
+          if (!(await realDir(packDir, 'objects/pack'))) {
+            // Only the pack folder itself: a project removed meanwhile is never made again.
+            await fs.mkdir(packDir).catch((e: NodeJS.ErrnoException) => (e.code === 'EEXIST' ? undefined : Promise.reject(e)));
+            // Made by another meanwhile, it must still be a folder of the repository's own.
+            if (!(await realDir(packDir, 'objects/pack'))) return { packed: 0, removed, more: false };
+            await syncDir(join(gitdir, 'objects'));
+          }
+          const written = await writePack(
+            packDir,
+            picked.length,
+            (async function* () {
+              for (const oid of picked) {
+                const o = await looseContent(oid, compaction.maxObjectBytes);
+                if (o) yield o;
+              }
+            })()
+          );
+          packsRead = null;
+          if (!written) return { packed: 0, removed, more: false };
+          let readable = 0;
+          try {
+            // Each loose copy goes only once its object is read back whole from the pack. A stock Git that started
+            // meanwhile is left its loose copies until the next pass.
+            const busy = await gitBusy();
+            for (const oid of written.oids) {
+              if (!(await isPacked(oid))) continue;
+              readable++;
+              if (!busy) await dropLoose(oid);
+            }
+          } finally {
+            if (written.keep) await fs.rm(written.keep, { force: true }).catch(() => undefined);
+          }
+          // A pack none of whose objects reads back (a damaged one of the same name there already): no more passes now.
+          if (!readable) return { packed: 0, removed, more: false };
+          return { packed: readable, removed, more };
+        })
+      ),
     exists: () => present().catch((e) => Promise.reject(asGitError(e))),
 
     init: () =>
@@ -636,7 +1017,7 @@ export function openRepo(root: string, opts: RepoOptions = {}): Repo {
             // (another Git pruning what nothing named yet) is not there to rely on.
             const st = await looseExists(f.oid);
             if (st) gfs.reuse(objectPath(f.oid), st.mtimeMs);
-            else if (looseAtCheck.has(index)) throw new GitError('changed', `${f.path} was removed from the versions repository while the version was being saved.`);
+            else if (looseAtCheck.has(index) && !(await isPacked(f.oid))) throw new GitError('changed', `${f.path} was removed from the versions repository while the version was being saved.`);
             oids[index] = f.oid;
           } else {
             const bytes = await readSource(f.source, seen[index]);

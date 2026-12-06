@@ -6,7 +6,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
-import { keepViewValid, listPropFor, refExists } from '../../src/renderer/src/lib/model';
+import { keepViewValid, listPropFor, refExists } from '@shared/model';
 import { chatContextFor, composerScope, retryView } from '../../src/renderer/src/lib/chatTarget';
 import { continueContext } from '../../src/renderer/src/lib/result';
 import type { ChatContext } from '@shared/api';

@@ -16,7 +16,7 @@ import { aiHandoffOffered, guestSeoScope, isRemoteShell } from '../lib/remote-se
 import { ImageEditor } from './PropEditors';
 import { openSiteSharing, useCropWarning } from './SharingPreview';
 import type { DocumentPreview } from '../lib/seo-preview';
-import { entryNounLower } from '../lib/content';
+import { entryNounLower } from '@shared/content';
 import { postSeoEdit, type PostSeoChange, type PostSeoEdit } from '../lib/post-seo';
 import { LengthMeter, SeoFieldAiAction, type SeoFieldAi, type TypedSeoOn } from './SeoPreview';
 

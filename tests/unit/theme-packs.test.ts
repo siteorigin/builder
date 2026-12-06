@@ -10,7 +10,7 @@ import type { ProjectState } from '@shared/types';
 import { BUNDLED_PACKS, BUNDLED_PACK_IDS, comparePackVersions, PACK_VERSION_RE, type AuthoredPack, type ThemePack } from '@catalogue/pack';
 import { P, createPack } from '@catalogue/dsl';
 import { builtinFont } from '@catalogue/builtin-fonts';
-import { defaultTheme, findTheme, getTheme, listThemes, registerPacks, themeLockEntry, themePinProblem } from '@catalogue/index';
+import { defaultTheme, findTheme, getTheme, installedThemeRequirement, listThemes, registerPacks, themeLockEntry, themePinProblem } from '@catalogue/index';
 import { createStarterState, starterProblem } from '@catalogue/starters';
 import { applyOperations, assetUsages } from '@engine/apply';
 import { contractConflicts } from '@engine/theme-updates';
@@ -258,6 +258,29 @@ describe('pinning an installed pack', () => {
     expect(themePinProblem(state('d1'))).toMatch(/theme "studio" 1\.0\.0, which is not installed/);
   });
 
+  it('never pins a development release, which is rebuilt under its version, and never lets one stand in for an installed copy (#3781)', () => {
+    // Foundation built from a theme author's checkout, in the shipped release's place for this launch.
+    const shipped = getTheme('foundation');
+    const devFoundation: ThemePack = { ...shipped, source: 'dev', digest: 'rebuilt-1' };
+    registerPacks(listThemes().map((t) => (t.id === 'foundation' ? devFoundation : t)));
+    const made = applyOperations(createStarterState('business', 'Dev', false), [{ type: 'theme.apply', themeId: 'foundation' }]).state;
+    expect(themeLockEntry(devFoundation)).toEqual({ id: 'foundation', version: shipped.version });
+    expect(made.themeLock.theme).toEqual({ id: 'foundation', version: shipped.version });
+    // Every copy of the app has Foundation: an editable export of the project needs nothing installed.
+    expect(installedThemeRequirement(made)).toBeNull();
+    // Rebuilt under the same version: the project still opens with it, and with the shipped release once it is gone.
+    registerPacks(listThemes().map((t) => (t.id === 'foundation' ? { ...devFoundation, digest: 'rebuilt-2' } : t)));
+    expect(themePinProblem(made)).toBeNull();
+    registerPacks(listThemes().map((t) => (t.id === 'foundation' ? shipped : t)));
+    expect(themePinProblem(made)).toBeNull();
+    // A project made with an installed copy of a theme is not opened with a development release of that ID.
+    registerPacks([...listThemes(), { ...buildPack(studio()).pack, source: 'dev', digest: 'dev' }]);
+    expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0', digest: 'd1' } } })).toMatch(/a development release with that ID is loaded in its place/);
+    expect(themePinProblem({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0' } } })).toBeNull();
+    // Nor does an editable export tell its recipient to install it: an installed release would not open a project with no digest pin.
+    expect(installedThemeRequirement({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version: '1.0.0' } } })).toBeNull();
+  });
+
   it('never lets an older installed release stand in for the one the project recorded (#1493)', async () => {
     const state = (version: string) => ({ site: { themeId: 'studio' }, themeLock: { theme: { id: 'studio', version, digest: 'd0' } } });
     withInstalled('d1', { version: '1.1.0' });
@@ -353,6 +376,46 @@ describe('pinning an installed pack', () => {
 const inter = builtinFont('Inter');
 // Studio ships Inter only, and sets its display font to it.
 const onlyInter = () => ({ fonts: [inter], tokens: authored().tokens.map((t) => (t.id === 'font.display' ? { ...t, value: inter.stack } : t)) });
+
+describe('reloading development themes (#3781)', () => {
+  it('makes the open project’s files again from its rebuilt theme, and works out its theme updates afresh', async () => {
+    const d = tmp();
+    const s = await ProjectSession.create(d, createStarterState('business', 'Reload', false));
+    try {
+      // Worked out once under the shipped release, so a reload that kept it would offer nothing.
+      expect(s.themeUpdates()).toEqual({ available: [], kept: [] });
+      const theme = join(d, 'src/lib/siteorigin/styles/theme.css');
+      expect(readFileSync(theme, 'utf8')).not.toContain('.so-rebuilt');
+      const shipped = getTheme('foundation');
+      const placed = Object.values(s.state.components).filter((c) => c.owner === 'theme' && !c.dependencies?.length);
+      expect(placed.length).toBeGreaterThan(0);
+      // Rebuilt under the same version: other base CSS, and another description for every component the site places.
+      const rebuilt: ThemePack = {
+        ...shipped,
+        source: 'dev',
+        digest: 'rebuilt',
+        baseCss: `${shipped.baseCss}\n.so-rebuilt { color: red; }\n`,
+        components: shipped.components.map((c) => (placed.some((p) => p.id === c.id) ? { ...c, description: `${c.description ?? ''} Rebuilt.` } : c))
+      };
+      registerPacks(listThemes().map((t) => (t.id === 'foundation' ? rebuilt : t)));
+      const revision = s.revision;
+      const events: unknown[] = [];
+      s.on('changed', (e) => events.push(e));
+      expect(await s.themesReloaded()).toBe(true);
+      expect(readFileSync(theme, 'utf8')).toContain('.so-rebuilt');
+      // Said as a change at the same revision, naming the theme's files, so the editor and the preview follow.
+      expect(events).toEqual([expect.objectContaining({ revision, changedDocs: [], label: 'Reload themes', source: 'system', changedFiles: expect.arrayContaining([expect.stringMatching(/theme\.css$/)]) })]);
+      expect(s.themeUpdates().available.length).toBeGreaterThan(0);
+      expect(s.themeUpdates().available.every((u) => placed.some((p) => p.id === u.id))).toBe(true);
+      // The project's own documents are as they were: placed components keep their copies until updated.
+      expect(s.state.components[placed[0].id]).toEqual(placed[0]);
+      // With no AI run holding a checkpoint, the project needs its own theme alone.
+      expect(s.themeIdsInUse()).toEqual(['foundation']);
+    } finally {
+      await s.close();
+    }
+  });
+});
 
 describe('a new project', () => {
   it('records the theme it is made with when the default is not installed', () => {

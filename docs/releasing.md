@@ -26,7 +26,7 @@ And after it:
 
 ## The release workflows
 
-A `vX.Y.Z` tag starts three independent workflows. Each runs the whole unit suite (no browser, `--retry=3`; e2e stays in the stabilize pass), builds its OS's installers, and publishes them the moment its own run is green:
+A `vX.Y.Z` tag starts three independent workflows. Each runs the whole unit suite (with Chromium, `--retry=3`; e2e stays in the stabilize pass), builds its OS's installers, and publishes them the moment its own run is green:
 
 | Workflow | Builds | Feed |
 | --- | --- | --- |

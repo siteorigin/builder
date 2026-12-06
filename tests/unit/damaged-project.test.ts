@@ -71,7 +71,7 @@ describe('a damaged project document', () => {
     expect(r).toEqual({
       ok: false,
       message: `${reasonFor('siteorigin/site.json', why)} Project folder: "${dir}".`,
-      damaged: { dir, reason: reasonFor('siteorigin/site.json', why), reveal: join(dir, 'siteorigin', 'site.json') }
+      damaged: { dir, reason: reasonFor('siteorigin/site.json', why), reveal: join(dir, 'siteorigin', 'site.json'), versions: [] }
     });
   });
 
@@ -91,7 +91,7 @@ describe('a damaged project document', () => {
     const { dir } = await project();
     rmSync(join(dir, 'siteorigin', 'tokens.json'));
     const r = await new Controller(() => null).trustAndOpen(dir);
-    expect(r.damaged).toEqual({ dir, reason: reasonFor('siteorigin/tokens.json', 'the file is missing'), reveal: join(dir, 'siteorigin.project.json') });
+    expect(r.damaged).toEqual({ dir, reason: reasonFor('siteorigin/tokens.json', 'the file is missing'), reveal: join(dir, 'siteorigin.project.json'), versions: [] });
   });
 
   it.each([
@@ -101,7 +101,7 @@ describe('a damaged project document', () => {
     const { dir } = await project();
     const file = join(dir, 'siteorigin.project.json');
     writeFileSync(file, text);
-    const damaged = { dir, reason: reasonFor('siteorigin.project.json', NOT_JSON), reveal: file };
+    const damaged = { dir, reason: reasonFor('siteorigin.project.json', NOT_JSON), reveal: file, versions: [] };
     expect((await new Controller(() => null).open(dir)).damaged).toEqual(damaged);
     expect((await new Controller(() => null).trustAndOpen(dir)).damaged).toEqual(damaged);
   });
@@ -175,7 +175,7 @@ describe('a damaged project document', () => {
 });
 
 describe('saying so in the window', () => {
-  const damaged = { dir: '/sites/cafe', reason: 'Could not read siteorigin/site.json: the file is missing.', reveal: '/sites/cafe' };
+  const damaged = { dir: '/sites/cafe', reason: 'Could not read siteorigin/site.json: the file is missing.', reveal: '/sites/cafe', versions: [] };
   const shown = (now: string | undefined, askedIn: string | undefined) => {
     store.setState({ damagedProject: null, snapshot: now === undefined ? null : { workspaceKey: now } });
     const reply = damagedReply(askedIn);

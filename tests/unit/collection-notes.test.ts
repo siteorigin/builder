@@ -9,7 +9,7 @@ import { executeNoteTool, noteOutside } from '@agent/note-tools';
 import type { LiveNote } from '@shared/live/notes';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
-import { noteHandoff } from '../../src/renderer/src/lib/noteHandoff';
+import { noteHandoff } from '@shared/noteHandoff';
 
 function site(): ProjectState {
   const ops = [

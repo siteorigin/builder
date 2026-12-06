@@ -453,6 +453,21 @@ export async function stageWrites(files: ReadonlyArray<{ path: string; data: str
 }
 
 /**
+ * Stage the writes in `files` together, as stageWrites does, but each on its own: one that cannot be staged gives its
+ * error in its place, and the others are staged still. The caller replaces or discards every one that was staged.
+ * Each path is worked out (`path()`, which may check it and throw) only as its own write starts.
+ */
+export async function stageEach(files: ReadonlyArray<{ path: () => string; data: string | Buffer }>): Promise<Array<StagedWrite | { error: unknown }>> {
+  const staged: Array<StagedWrite | { error: unknown }> = new Array(files.length);
+  await eachAtOnce(files, async (f, i) => {
+    staged[i] = await Promise.resolve()
+      .then(() => stageWrite(f.path(), f.data))
+      .catch((error: unknown) => ({ error }));
+  });
+  return staged;
+}
+
+/**
  * Flush, together, the folder of every staged write that was replaced, each folder once, so the renames survive a power
  * loss. Each is then counted as a durable write (src/shared/perf.ts): its data and its folder entry are on disk.
  */

@@ -8,7 +8,7 @@ import { shellRole } from '../lib/remote-session';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Segmented } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
-import { STARTER_COLLECTIONS, customCollectionOps, starterCollectionOps } from '../lib/content';
+import { STARTER_COLLECTIONS, customCollectionOps, starterCollectionOps } from '@shared/content';
 import { Briefcase, Library, Newspaper, Plus, Quote, Users, type LucideIcon } from 'lucide-react';
 
 /** Each starter's glyph, so the four read apart before their words do. */

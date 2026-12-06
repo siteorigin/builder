@@ -13,11 +13,11 @@ import { isSyncedCollection } from '@shared/collections';
 import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
-import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from './remote-snapshot';
+import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from '@shared/remote-snapshot';
 import { copyBatchProblem, copyEditing, copyGrant } from './copy-only';
 import { endEditingHold, prepareToLeave } from './leave';
 import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pending';
-import { fieldKey } from './held';
+import { fieldKey } from '@shared/held';
 import { keptDraftsIn } from './kept-drafts';
 import { aiFeaturesOn } from './ai-features';
 import type { RemoteApi } from './transport';
@@ -307,10 +307,11 @@ export function followRemote(): Array<() => void> {
     })
   ];
   // The host's project as the editor reads it puts this app's own copy of the sections it ships back in
-  // (remoteSnapshot): a project that arrived before the theme catalogue is shown again once it has.
+  // (remoteSnapshot): a project that arrived before the theme catalogue is shown again once it has, and again each
+  // time this app's themes are reloaded (#3781).
   offs.push(
     useStore.subscribe((s, prev) => {
-      if (s.packs.ready && !prev.packs.ready && shown?.live) publish(shown, true);
+      if (s.packs.ready && s.packs !== prev.packs && shown?.live) publish(shown, true);
     })
   );
   let gone = false;

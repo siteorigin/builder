@@ -1,22 +1,27 @@
 import { useEffect, useState } from 'react';
-import { api } from '../store';
+import { findTheme, packsGeneration } from '@catalogue/index';
+import { api, useStore } from '../store';
 
 /**
- * Thumbnails drawn when a theme pack was built, fetched from main once each. Packs only load at startup, so a
- * pack's files never change while the editor runs and every image can be kept; a request that failed is tried
- * again the next time a tile asks for it.
+ * Thumbnails drawn when a theme pack was built, fetched from main once each. A release's files never change: one
+ * rebuilt in a development folder and reloaded (#3781) is another release, with another digest, so every image is kept
+ * by the release it came from; a request that failed is tried again the next time a tile asks for it.
  */
 const pending = new Map<string, Promise<string | null>>();
 const ready = new Map<string, string>();
 
-const keyOf = (packId: string, file: string) => `${packId}\n${file}`;
+/** The release a pack's previews come from: its digest, or for a release without one, the catalogue it was loaded in. */
+const releaseOf = (packId: string) => findTheme(packId)?.digest ?? `loaded ${packsGeneration()}`;
+const keyOf = (packId: string, file: string) => `${packId}\n${releaseOf(packId)}\n${file}`;
 
 function load(packId: string, file: string): Promise<string | null> {
-  const key = keyOf(packId, file);
+  const release = releaseOf(packId);
+  const key = `${packId}\n${release}\n${file}`;
   let p = pending.get(key);
   if (!p) {
+    // Main answers only for the release asked about: one reloaded meanwhile is asked for again under its own key.
     p = api.app
-      .packPreview(packId, file)
+      .packPreview(packId, file, release)
       .catch(() => null)
       .then((url) => {
         if (url) ready.set(key, url);
@@ -68,6 +73,8 @@ function measure(url: string): Promise<number> {
 
 /** How far down a loaded preview its content reaches (0 to 1); 1 until it is known. */
 export function usePreviewExtent(packId: string | undefined, file: string | undefined, url: string | null): number {
+  // Drawn again when the themes are reloaded (#3781), so the key names the release loaded now.
+  useStore((s) => s.packs);
   const key = packId && file && url ? keyOf(packId, file) : null;
   const [got, setGot] = useState<{ key: string; extent: number } | null>(null);
   useEffect(() => {
@@ -87,6 +94,8 @@ export function usePreviewExtent(packId: string | undefined, file: string | unde
 
 /** The data URL of a pack's preview image, or null while it loads or when there is none. */
 export function usePackPreview(packId: string | undefined, file: string | undefined): string | null {
+  // Drawn again when the themes are reloaded (#3781), so the key names the release loaded now.
+  useStore((s) => s.packs);
   const key = packId && file ? keyOf(packId, file) : null;
   // The answer is kept with the preview it is for, so a tile that now shows another preview never shows the last one's.
   const [got, setGot] = useState<{ key: string; url: string | null } | null>(null);

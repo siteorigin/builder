@@ -29,7 +29,7 @@ describe('the invite link’s page', () => {
     expect(html).toContain(`data-preview-origin="${preview}"`);
     expect(html).toContain(`data-invite-link="${ORIGIN}/s/${ROOM}"`);
     expect(html).toContain(`data-name-max="${DISPLAY_NAME_MAX}"`);
-    expect(html).toContain('data-protocol-version="2"');
+    expect(html).toContain('data-protocol-version="3"');
     expect(html).toContain('<form id="join"');
     // Nothing of the site is in the page until the guest is let in: the frame is made by the script only then.
     expect(html).not.toContain('<iframe');
@@ -228,7 +228,7 @@ describe('what guests are told about the host', () => {
     ann.guest.close();
     await wait(100);
     const back = await relay.socket(`/s/${room.roomId}/ws`);
-    back.send('guest-to-relay', { type: 'guest:join', version: 2, displayName: 'Ann', resumeToken: ann.resumeToken });
+    back.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
     expect((await back.next('guest:status')).status).toBe('admitted');
     expect(await back.next('host:availability')).toEqual({ type: 'host:availability', connected: true });
     expect(await back.next('presence:changed')).toEqual({ type: 'presence:changed', participant: { kind: 'host' }, presence: { pageId: 'pg_home', viewportWidth: 390, selection: null, previewPath: '/' } });

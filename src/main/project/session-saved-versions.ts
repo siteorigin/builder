@@ -36,7 +36,7 @@ import { ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
 import { ASSETS_DOC, DOC_DIR, MANIFEST_FILE, collectionPathOf, collectionsFromDocs, componentDocPath, converterPathOf, isCanonicalPath, readProject, shareUnchanged, sourceDocPath, sourcePathOf, sourcesFromDocs, stateToDocs } from './documents';
 import { perf } from '../perf';
-import { sameValue } from '../../renderer/src/lib/held';
+import { sameValue } from '@shared/held';
 import { readTextAt } from './stable-read';
 import { type PendingOutcome, type SavedVersion, VERSION_DAMAGED, VERSION_NAME_MAX, VersionStore, claimedFiles, heldAsMedia, newVersionId } from './versions';
 import { clearHandoverMark, handoverMarked, stampHandover } from './handover-marker';

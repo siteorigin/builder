@@ -50,12 +50,21 @@ const COMPONENT_WORDS = /\bcomponents?\b/iu;
 /** "Export my website" and "share this site" are asking for those dialogs, without a word for opening one. */
 const EXPORT_OR_SHARE = /\b(?:export|publish|download)\s+(?:my|the|this|our)\s+(?:web\s*)?site\b|\bshare\s+(?:my|the|this|our)\s+(?:web\s*)?(?:site|project)\b|\bstart\s+a\s+live\s+session\b/iu;
 /**
- * Importing posts from a WordPress export or a folder of Markdown posts (#1964), asked for in so many words: the import
- * opens for the author to choose the file. Importing a component, a font or pictures is something else.
+ * Importing posts or pages from a WordPress export or a folder of Markdown posts (#1964), or records from a spreadsheet
+ * or JSON file (#3695), asked for in so many words: Import opens for the author to choose the file. Importing a
+ * component, a font or pictures is something else.
  */
-const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?\b(?:posts?|blog|articles?|wordpress|markdown|wxr)\b/iu;
-/** Whether a request asks to import posts (IMPORT_POSTS): open_in_editor is offered with the import's view (#1964). */
-export const asksToImportPosts = (text: string): boolean => IMPORT_POSTS.test(text);
+const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?\b(?:posts?|blog|articles?|wordpress|markdown|wxr|spreadsheet|csv|json|records)\b/iu;
+/** "Open Import": the dialog, named alone right after opening it. */
+const OPEN_IMPORT = /\b(?:open|show)\s+(?:me\s+)?(?:the\s+)?import(?:\s+dialog)?\s*(?:$|[.,!?;:])/iu;
+/** Importing as what something asked for does ("add a button to import a CSV"): something to build, not a file to bring. */
+const IMPORT_AS_FEATURE = /\b(?:buttons?|links?|forms?|sections?|widgets?|features?|components?|tools?|options?|ways?)\s+(?:that\s+(?:lets?\s+\w+\s+)?|to\s+(?:let\s+\w+\s+)?|for\s+)import/iu;
+const importAsked = (text: string) => !IMPORT_AS_FEATURE.test(text) && (IMPORT_POSTS.test(text) || OPEN_IMPORT.test(text));
+/**
+ * Whether a request asks to import content (IMPORT_POSTS) or to open Import, in any of its clauses ("add a button to
+ * import a CSV, then open Import"): open_in_editor is offered with its view (#1964).
+ */
+export const asksToImportPosts = (text: string): boolean => stepsOf(text).some(importAsked);
 /** Importing posts, or importing them again, in either order ("re-import my WordPress export", "a second Markdown import"). */
 const IMPORT_WORD = String.raw`\b(?:re-?)?import(?:s|ed|ing)?\b`;
 const POSTS_WORD = String.raw`\b(?:posts?|blog|articles?|wordpress|markdown|wxr|exports?|folders?)\b`;
@@ -93,7 +102,7 @@ export function asksToOpenInEditor(text: string, state?: ProjectState): boolean 
   if (HOW_TO.test(text)) return false;
   // Each clause on its own: an edit to a button in one ("make the button blue") says nothing of going somewhere in the
   // next ("then scroll to the testimonials section").
-  if (clausesOf(text).some(clauseAsks)) return true;
+  if (clausesOf(text).some(clauseAsks) || asksToImportPosts(text)) return true;
   if (!GO_TO.test(text)) return false;
   const named = namedIn(text);
   for (const c of Object.values(state?.collections ?? {})) {
@@ -109,6 +118,13 @@ export function asksToOpenInEditor(text: string, state?: ProjectState): boolean 
   return false;
 }
 
+/** A request's steps, split where a sentence ends or another step starts ("…, then …", "…, and …"), never at a comma within one. */
+const stepsOf = (text: string) =>
+  text
+    .split(/[;!?\n]+|\.(?:\s+|$)|,\s*and\s+|\b(?:and\s+)?then\b/iu)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
 /** A request's clauses, split where a sentence or a step ends ("…, then …"). */
 const clausesOf = (text: string) =>
   text
@@ -118,7 +134,7 @@ const clausesOf = (text: string) =>
 
 /** Whether one clause of a request asks to open a view, a section, an entry by its ID, or Export or Share. */
 function clauseAsks(clause: string): boolean {
-  if (EXPORT_OR_SHARE.test(clause) || IMPORT_POSTS.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause) || OPEN_INSERT.test(clause)) return true;
+  if (EXPORT_OR_SHARE.test(clause) || importAsked(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause) || OPEN_INSERT.test(clause)) return true;
   const visitorEdit = EDIT_LEAD.test(clause) && VISITOR_BEHAVIOUR.test(clause);
   if (!visitorEdit && ((SECTION_VERBS.test(clause) && SECTION_WORDS.test(clause)) || /\b(?:scroll|jump)\s+(?:down\s+|up\s+|back\s+)?to\b/iu.test(clause))) return true;
   if (!GO_TO.test(clause)) return false;

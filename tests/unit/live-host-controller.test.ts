@@ -14,7 +14,7 @@ import type { LiveHostState, LiveJoinRequest, LiveRun } from '../../src/shared/a
 import type { GuestRole } from '../../src/shared/live/limits';
 import type { LiveProjectChanged, LiveProjectSnapshot } from '../../src/shared/live/snapshot';
 import { GUEST_NOTES_SCHEMA, isGuestNotes, type GuestNotes } from '../../src/shared/live/notes';
-import { notePlaceLabel } from '../../src/renderer/src/lib/noteHandoff';
+import { notePlaceLabel } from '@shared/noteHandoff';
 import { joinGuest, previewOrigin, randomAddress, redeemTicket, startRelay, wait, type JoinedGuest, type Relay } from './relay-harness';
 import { collected } from './collect-garbage';
 

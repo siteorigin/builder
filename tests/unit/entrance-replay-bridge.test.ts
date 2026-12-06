@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { appearCss, appearJs } from '@generator/appear';
 // Imported, not read from disk, so a change to the bridge alone still selects this test on a pull request. The
 // site's hot updates are played by the test: `window.applyRevision(n)` is a batch's revision arriving.
-import bridgeSource from '../../src/runtime/bridge.client.js?raw';
+import { bridge as bridgeSource } from './bridge-script';
 
 const bridge = bridgeSource.replaceAll('import.meta.hot', 'window.__hot');
 const browserInstalled = existsSync(chromium.executablePath());

@@ -4,7 +4,7 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { listThemes } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
-import { checkHeld, fieldKey, heldHeading, heldPrompt, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, heldHeading, heldPrompt, readFields, shownField, typedText } from '@shared/held';
 import { runPhase, settledState } from '../../src/renderer/src/lib/savestate';
 import { saveStatusAnnouncement as saveAnnouncement, toolbarAnnouncement, unseenRunAnnouncement } from '../../src/renderer/src/lib/announce';
 

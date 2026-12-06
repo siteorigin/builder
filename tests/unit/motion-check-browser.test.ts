@@ -6,9 +6,9 @@
  * hides what is below the screen from those who ask for it; a reveal that never plays hides its content once the
  * motion has settled; content hidden in both while the rest shows (a preview on hover) is hidden by design.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { chromium, type Browser, type CDPSession } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { motionCss, motionJs } from '@generator/motion';
@@ -16,9 +16,9 @@ import { StaticPreviews } from '../../src/main/static-preview';
 import type { CdpPage } from '../../src/main/review-shot';
 import { checkMotionOnPage, compareMotion, type MotionItem } from '../../src/main/motion-check';
 import type { MotionTarget } from '../../src/shared/motion-check';
+import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const TARGET: MotionTarget = { ctx: 'page:p', node: 'n_hero' };
 
 let root = '';

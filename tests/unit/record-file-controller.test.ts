@@ -100,6 +100,9 @@ describe('reading a file of records for a collection', () => {
     expect(await c.readRecordFile(opening, 'courses', join(files, 'full.csv'))).toMatchObject({ ok: true, table: { rows: [['x'.repeat(MAX_RECORD_FILE_BYTES - 7)]] } });
     writeFileSync(join(files, 'courses.json'), JSON.stringify({ items: [{ title: 'Clay', tuition: 7 }] }));
     expect(await c.readRecordFile(opening, 'courses', join(files, 'courses.json'))).toMatchObject({ ok: true, table: { format: 'json', columns: ['title', 'tuition'], rows: [['Clay', 7]] } });
+    // Read as the format Import told from its contents, whatever it is called (#3695).
+    writeFileSync(join(files, 'records.csv'), JSON.stringify([{ title: 'Glass' }]));
+    expect(await c.readRecordFile(opening, 'courses', join(files, 'records.csv'), 'json')).toMatchObject({ ok: true, table: { format: 'json', columns: ['title'], rows: [['Glass']] } });
   });
 
   it('refuses a file that is not UTF-8, one larger than an import takes, and one it can’t read', async () => {
@@ -114,12 +117,13 @@ describe('reading a file of records for a collection', () => {
     expect(await c.readRecordFile(opening, 'courses', join(files, 'bad.json'))).toMatchObject({ ok: false, message: expect.stringMatching(/^bad\.json isn’t JSON that can be read/) });
   });
 
-  it('says why before a chooser opens, for a synced collection and one gone', async () => {
+  it('says why before anything is read, for a synced collection and one gone', async () => {
     const { c, opening } = await opened({ synced: true });
-    // No path: a chooser would open, unless the collection is refused first.
-    expect(await c.readRecordFile(opening, 'courses')).toEqual({ ok: false, message: 'The Courses collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.' });
-    expect(await c.readRecordFile(opening, 'gone')).toEqual({ ok: false, message: 'That collection is no longer in the project.' });
-    expect(await c.readRecordFile('another', 'courses')).toEqual({ ok: false, message: 'The project was closed before the file could be read.' });
+    // A file that isn't there: read, it would say so, unless the collection is refused first.
+    const file = join(tmp('so-records-files-'), 'gone.csv');
+    expect(await c.readRecordFile(opening, 'courses', file)).toEqual({ ok: false, message: 'The Courses collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.' });
+    expect(await c.readRecordFile(opening, 'gone', file)).toEqual({ ok: false, message: 'That collection is no longer in the project.' });
+    expect(await c.readRecordFile('another', 'courses', file)).toEqual({ ok: false, message: 'The project was closed before the file could be read.' });
   });
 });
 

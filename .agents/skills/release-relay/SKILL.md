@@ -90,9 +90,9 @@ Keep the version ID it prints, and check the URL it prints (item 1 of the prefli
 Worker, or a first run that stopped early), set it now (section 5), before the smoke test.
 
 **Live sessions and deploys.** Cloudflare moves each Durable Object onto the new version when the object next
-hibernates, or after at most 300 seconds (the default deferred code update). A room lives in its object's memory and in
-the attachments of its WebSockets, so a session can come through a deploy, but deploy when few sessions are open, and
-say in the report that any that were open saw a deploy.
+hibernates, or after at most 300 seconds (the default deferred code update). A room is kept in its object's Durable
+Object storage, so a session comes through a deploy once its host and guests reconnect, but deploy when few sessions are
+open, and say in the report that any that were open saw a deploy.
 
 ## 4. Smoke-test the new code
 

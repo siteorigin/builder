@@ -29,7 +29,7 @@ import {
   renameStateOp,
   stateNameFor,
   stateUseWords
-} from '../../src/renderer/src/lib/ui-state';
+} from '@shared/ui-state';
 
 const none = { type: 'none' as const, target: '' };
 

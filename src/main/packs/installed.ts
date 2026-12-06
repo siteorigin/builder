@@ -1,25 +1,31 @@
 /**
- * The theme packs this run of the app uses: loaded once at startup, while the first editor window loads and before
- * anything can open a project or read the catalogue (packs/gate.ts), from the releases in the app's resources and the
- * person's `userData/packs` folder. Adding, changing or removing a pack takes effect at the next start.
+ * The theme packs this run of the app uses: loaded at startup, while the first editor window loads and before anything
+ * can open a project or read the catalogue (packs/gate.ts), from the releases in the app's resources, the development
+ * folders the launch named (dev-packs.ts) and the person's `userData/packs` folder. Loaded again after a theme is
+ * installed or removed, and when a theme author reloads the development folders.
  */
 import { recoverInstalls } from './install-recovery';
 import { join } from 'node:path';
-import { registerPacks, type ThemePack } from '@catalogue/index';
+import { findTheme, registerPacks, type ThemePack } from '@catalogue/index';
 import { BUNDLED_PACK_IDS } from '@catalogue/pack';
 import type { PackCatalogue } from '@shared/api';
 import { clearPackFiles, packFileInfo, readPackFile, registerPackFiles } from './files';
-import { loadPacks, type LoadedPack, type PackRoot } from './loader';
+import { loadPacks, resolvePacks, scanPacks, type FoundPack, type LoadedPack, type PackRoot } from './loader';
 
-let catalogue: PackCatalogue = { packs: [], refused: [], userDir: '' };
+let catalogue: PackCatalogue = { packs: [], refused: [], userDir: '', devDirs: [] };
+/** The code the app's own releases bring, which an installed pack may reuse unchanged (loader.ts loadPacks). */
+let shipped: ReadonlySet<string> = new Set();
+/** The development folders as they were last read (#3781): what installing or removing a theme loads them as. */
+let devScan: { dirs: string[]; found: FoundPack[] } | null = null;
 
 /**
- * Where packs are read from: the app's own, its development fixtures, then the person's. No installer carries the
- * fixtures (electron-builder.yml), and a folder that is not there holds no packs, so only a run from a checkout loads
- * them: in a packaged app, a project that uses one has a theme that is not installed.
+ * Where packs are read from: the app's own, its development fixtures, the development folders the launch named
+ * (dev-packs.ts), then the person's. No installer carries the fixtures (electron-builder.yml), and a folder that is not
+ * there holds no packs, so only a run from a checkout loads them: in a packaged app, a project that uses one has a
+ * theme that is not installed, unless a development folder brings it.
  */
-export function packRoots(resources: string, userData: string): PackRoot[] {
-  return [...bundledPackRoots(resources), { dir: join(userData, 'packs'), source: 'user' }];
+export function packRoots(resources: string, userData: string, devDirs: readonly string[] = []): PackRoot[] {
+  return [...bundledPackRoots(resources), ...devDirs.map((dir): PackRoot => ({ dir, source: 'dev' })), { dir: join(userData, 'packs'), source: 'user' }];
 }
 
 /** The folders of the packs the app ships: Foundation's release, then the development fixtures'. */
@@ -37,19 +43,51 @@ function register(packs: LoadedPack[]): void {
   for (const p of packs) registerPackFiles(p.pack.id, p.files);
 }
 
-/** Load and register every valid pack under these folders. */
-export async function loadInstalledPacks(roots: PackRoot[]): Promise<PackCatalogue> {
+/** Packs loaded and checked, not yet the ones every lookup reads: `commitPacks` makes them so. */
+export interface PreparedPacks {
+  catalogue: PackCatalogue;
+  packs: LoadedPack[];
+  shipped: ReadonlySet<string>;
+  dev: { dirs: string[]; found: FoundPack[] };
+}
+
+/**
+ * Load every valid pack under these folders, without registering them. With `rescanDev: false` (a theme installed or
+ * removed), the development folders' releases are the ones last read, so a release a theme author is part way through
+ * rebuilding never takes the place of the one the open project uses: only their reload reads them again.
+ */
+export async function preparePacks(roots: PackRoot[], opts: { rescanDev?: boolean } = {}): Promise<PreparedPacks> {
   for (const r of roots) if (r.source === 'user') await recoverInstalls(r.dir);
-  const { packs, refused } = await loadPacks(roots);
+  const devDirs = roots.filter((r) => r.source === 'dev').map((r) => r.dir);
+  // A folder read last time is not read again; one left out since (linked elsewhere) is dropped, and one not read yet is.
+  const last = opts.rescanDev === false ? devScan : null;
+  const read = await scanPacks(roots.filter((r) => r.source !== 'dev' || !last?.dirs.includes(r.dir)));
+  const kept = last ? last.found.filter((f) => devDirs.includes(f.root.dir)) : [];
+  const order = (f: FoundPack) => (f.root.source === 'dev' ? devDirs.indexOf(f.root.dir) : -1);
+  const found = [...read.filter((f) => f.root.source !== 'dev'), ...[...read.filter((f) => f.root.source === 'dev'), ...kept].sort((a, b) => order(a) - order(b))];
+  const { packs, refused, shipped: code } = resolvePacks(found);
   const userDir = roots.find((r) => r.source === 'user')?.dir ?? '';
-  const builtInMissing = !packs.some((p) => p.pack.source === 'bundled' && !p.pack.devOnly);
+  // A development release of the app's own theme stands in for it for the launch that named its folder.
+  const builtInMissing = !packs.some((p) => (p.pack.source === 'bundled' || (p.pack.source === 'dev' && BUNDLED_PACK_IDS.includes(p.pack.id))) && !p.pack.devOnly);
   if (builtInMissing) refused.unshift({ dir: roots[0]?.dir ?? '', reason: 'Missing from this installation of SiteOrigin Builder.' });
   for (const r of refused) console.warn(`Theme pack refused (${r.dir}): ${r.reason}`);
   // A development checkout has Foundation committed, checked by a script; a person reinstalls instead (StartupFailure.tsx says so).
   if (builtInMissing) console.warn('Run "npm run build:packs -- --committed" to check the committed Foundation release against resources/packs.lock.json.');
-  register(packs);
-  catalogue = { packs: packs.map((p) => p.pack), refused, userDir };
+  return { catalogue: { packs: packs.map((p) => p.pack), refused, userDir, devDirs }, packs, shipped: code, dev: { dirs: devDirs, found: found.filter((f) => f.root.source === 'dev') } };
+}
+
+/** Make prepared packs the ones every lookup reads. */
+export function commitPacks(prepared: PreparedPacks): PackCatalogue {
+  register(prepared.packs);
+  shipped = prepared.shipped;
+  devScan = prepared.dev;
+  catalogue = prepared.catalogue;
   return catalogue;
+}
+
+/** Load and register every valid pack under these folders (`opts` as preparePacks takes them). */
+export async function loadInstalledPacks(roots: PackRoot[], opts: { rescanDev?: boolean } = {}): Promise<PackCatalogue> {
+  return commitPacks(await preparePacks(roots, opts));
 }
 
 /**
@@ -58,13 +96,15 @@ export async function loadInstalledPacks(roots: PackRoot[]): Promise<PackCatalog
  * through. A release that does not load is an error here, never a theme quietly missing.
  */
 export async function loadBundledPacks(resources: string): Promise<ThemePack[]> {
-  const { packs, refused } = await loadPacks(bundledPackRoots(resources));
+  const { packs, refused, shipped: code } = await loadPacks(bundledPackRoots(resources));
   if (refused.length) throw new Error(`The bundled theme packs do not load: ${refused.map((r) => `${r.dir}: ${r.reason}`).join(' ')}`);
   if (!packs.some((p) => !p.pack.devOnly)) throw new Error(`No bundled theme pack is under ${join(resources, 'resources', 'packs')}.`);
   const missing = BUNDLED_PACK_IDS.filter((id) => !packs.some((p) => p.pack.id === id));
   if (missing.length) throw new Error(`The bundled theme packs ${missing.join(', ')} are missing from ${join(resources, 'resources')}.`);
   register(packs);
-  catalogue = { packs: packs.map((p) => p.pack), refused: [], userDir: '' };
+  shipped = code;
+  devScan = null;
+  catalogue = { packs: packs.map((p) => p.pack), refused: [], userDir: '', devDirs: [] };
   return packs.map((p) => p.pack);
 }
 
@@ -73,9 +113,20 @@ export function installedCatalogue(): PackCatalogue {
   return catalogue;
 }
 
+/**
+ * The code the app's own releases bring, which a theme installed from a file may reuse unchanged: the shipped releases',
+ * also while a development release stands in for one of them.
+ */
+export function shippedPackCode(): ReadonlySet<string> {
+  return shipped;
+}
+
 /** A preview image of a loaded pack, as a data URL the editor can show under its content security policy. */
-export async function packPreview(packId: unknown, file: unknown): Promise<string | null> {
+export async function packPreview(packId: unknown, file: unknown, release?: unknown): Promise<string | null> {
   if (typeof packId !== 'string' || typeof file !== 'string' || !file.startsWith('previews/') || !packFileInfo(packId, file)) return null;
+  // Asked for one release (its digest) while another has been loaded since (#3781): the asker has the wrong one.
+  const digest = findTheme(packId)?.digest;
+  if (digest && typeof release === 'string' && release !== digest) return null;
   try {
     return `data:image/webp;base64,${(await readPackFile(packId, file)).toString('base64')}`;
   } catch {

@@ -154,8 +154,9 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await card(`def:${installed.id}`).click();
     await pane().waitFor();
     expect(await pane().getByRole('heading', { level: 2 }).textContent()).toBe(installed.name);
-    expect(await pane().locator('.cmp-preview-kind').textContent()).toBe('Theme component · read-only');
+    expect(await pane().locator('.cmp-preview-kind').textContent()).toBe('Theme component preview · read-only');
     expect(await pane().locator('.cmp-preview-where').textContent()).toMatch(/^Used (once|\d+ times): /);
+    // Where Insert here puts it, the page first.
     expect(await pane().locator('.cmp-preview-landing').textContent()).toMatch(/^Goes /);
     expect(await pane().locator('[data-preview-insert]').isEnabled()).toBe(true);
     expect(await card(`def:${installed.id}`).getAttribute('aria-pressed')).toBe('true');
@@ -186,7 +187,7 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
 
     // Closed: what it showed is let go of, and focus goes back to its card.
     const last = (await prepared()).at(-1)!.key;
-    await pane().getByRole('button', { name: 'Close the preview' }).click();
+    await pane().getByRole('button', { name: 'Back to page', exact: true }).click();
     await expect.poll(() => pane().count()).toBe(0);
     await expect.poll(released).toContain(last);
     await expect.poll(() => page.evaluate<string | null>("document.activeElement?.getAttribute('data-key') ?? null")).toBe(`theme:${catalogue.id}`);
@@ -198,7 +199,8 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await load();
     await card(`theme:${code.id}`).click();
     await pane().waitFor();
-    const make = pane().getByRole('button', { name: 'Make an editable copy…' });
+    // The button says it leads to how, not to a copy made at once.
+    const make = pane().getByRole('button', { name: 'How to make an editable copy…', exact: true });
     expect(await pane().locator('.cmp-preview-needs').textContent()).toBe('Needs Developer mode');
     expect(await make.getAttribute('aria-describedby')).toBeTruthy();
     await make.click();
@@ -208,7 +210,7 @@ describe.skipIf(!browserInstalled)('a theme component opened from the Components
     await card(`theme:${code.id}`).click();
     await pane().waitFor();
     expect(await pane().locator('.cmp-preview-needs').count()).toBe(0);
-    expect(await pane().getByRole('button', { name: 'Make an editable copy…' }).isVisible()).toBe(true);
+    expect(await pane().getByRole('button', { name: 'Make an editable copy…', exact: true }).isVisible()).toBe(true);
   });
 
   it('goes, and lets its preview go, as a project card opens, the tab closes or the project changes', async () => {

@@ -18,7 +18,7 @@ import { applyNoteChanges, MAX_NOTES, quoteNoteFeedback, withoutNoteFeedback, ty
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { makeNote, NoteMoves, notePlace, NotesStore, type NotesChange } from '../../src/main/project/notes';
-import { noteHandoff } from '../../src/renderer/src/lib/noteHandoff';
+import { noteHandoff } from '@shared/noteHandoff';
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 

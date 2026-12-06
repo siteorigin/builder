@@ -9,7 +9,7 @@
 // exposed as a property of its design (#3455), edited from the placement, and taken back by Undo.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { createProject, eventually, launch, MOD, scratch, step } from './harness.mjs';
+import { createProject, defKey, eventually, launch, MOD, scratch, step } from './harness.mjs';
 
 const { WORK, SHOTS, cleanup } = scratch('component-studio');
 const { app, win, errors } = await launch(WORK);
@@ -42,7 +42,6 @@ const clickInFrame = async (el) => {
   const z = outer.width / inner.vw;
   await win.mouse.click(outer.x + (inner.x + Math.min(20, inner.width / 2)) * z, outer.y + (inner.y + inner.height / 2) * z);
 };
-const defKey = (id) => id.replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase();
 
 step('a project component that no page places');
 const pageId = (await snapshot()).state.site.homePageId;

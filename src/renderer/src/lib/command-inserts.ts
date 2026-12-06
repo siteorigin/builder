@@ -6,9 +6,9 @@
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { catalogueEntries } from '@catalogue/index';
 import { dependsOn } from '@engine/apply';
-import { catalogueRole, insertAt, insertRole, slotRefuses, slotWhere, whereFor, whereText } from './insert-at';
-import type { SlotTarget } from './slot-target';
-import { BASICS, basicHay, basicSpec, projectInsertDefinitions, type InsertSpec } from './insert-search';
+import { catalogueRole, insertAt, insertRole, slotRefuses, slotWhere, whereFor, whereText } from '@shared/insert-at';
+import type { SlotTarget } from '@shared/slot-target';
+import { BASICS, basicHay, basicSpec, projectInsertDefinitions, type InsertSpec } from '@shared/insert-search';
 
 export interface InsertChoice {
   /** `ins:c:` and a project component's id, `ins:e:` and a basic element's, or `ins:` and a theme section's. */

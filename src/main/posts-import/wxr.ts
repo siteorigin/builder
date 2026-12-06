@@ -11,8 +11,9 @@ import { readContained } from './files';
 import { folderLookup } from './pictures';
 import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
-import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite, type WordPressTerm } from './wordpress-site';
+import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite, type WordPressTerm } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
+import { keepSite, keptSite, type KeptSite } from './kept-site';
 
 export { isCustomPostType, wordpressDay } from './wordpress-source';
 
@@ -115,7 +116,10 @@ export function readWxr(text: string, label: string, progress?: ReportProgress):
     language: childText(channel, 'language').trim(),
     items: [],
     terms: wxrTerms(channel),
-    authors: childElements(channel, 'wp:author').map((a) => ({ login: childText(a, 'wp:author_login').trim(), name: childText(a, 'wp:author_display_name').trim() }))
+    authors: childElements(channel, 'wp:author').map((a) => {
+      const login = childText(a, 'wp:author_login').trim();
+      return { login, name: childText(a, 'wp:author_display_name').trim(), slug: authorSlug(login) };
+    })
   };
   const { children } = channel;
   for (let i = 0; i < children.length; i++) {
@@ -129,15 +133,34 @@ export function readWxr(text: string, label: string, progress?: ReportProgress):
 }
 
 /**
+ * What a WordPress read does with the site it reads beyond converting it (#3699): a review's first read keeps it in
+ * `keep` (a file that must not exist yet), and each choice after converts the site kept (`from`) instead of reading
+ * the export again.
+ */
+export type SiteKeeping = { keep: string } | { from: KeptSite };
+
+/** A read's posts, and the site it kept when it was asked to keep one. */
+export type WordPressRead = ParsedSource & { kept?: Pick<KeptSite, 'bytes' | 'sha256'> };
+
+/**
  * The posts of WordPress export `file`, and with `withPages` its ordinary pages (#1847), as wordpressSource converts
  * them: `postTypes` names the post types read as posts (#2132), and with `emit` posts are handed to it in batches as
  * they are read, the source returned holding only those read after the last batch. `progress` is told how far the read
- * has got (#3691).
+ * has got (#3691). With `keeping.from`, the site is the one a review kept (#3699): `file` is not read, and its pictures
+ * are looked for beside it as a fresh read does.
  */
-export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[], progress?: ReportProgress): Promise<ParsedSource> {
+export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[], progress?: ReportProgress, keeping?: SiteKeeping): Promise<WordPressRead> {
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
-  const site = readWxr(await exportText(realRoot, file, label, progress), label, progress);
-  return wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
+  const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : readWxr(await exportText(realRoot, file, label, progress), label, progress);
+  let kept: WordPressRead['kept'];
+  if (keeping && 'keep' in keeping) {
+    // Kept before it is converted, which lets go of its items.
+    kept = await keepSite(site, keeping.keep, progress).catch(() => {
+      throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
+    });
+  }
+  const source = await wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
+  return kept ? { ...source, kept } : source;
 }

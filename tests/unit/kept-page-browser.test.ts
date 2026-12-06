@@ -6,9 +6,9 @@
  * that takes the picture's place says when its first screen is drawn (the bridge's `firstScreen`), not before an
  * image in view has arrived, and never waiting on one below the screen.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { chromium, type Browser, type CDPSession, type Page, type Route } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,9 +16,9 @@ import { StaticPreviews } from '../../src/main/static-preview';
 import type { CdpPage } from '../../src/main/review-shot';
 import { shootKeptPage } from '../../src/main/kept-page-shot';
 import type { KeptFrame } from '../../src/shared/kept-page';
+import { bridge } from './bridge-script';
 
 const browserInstalled = existsSync(chromium.executablePath());
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 
 let root = '';
 let server = '';

@@ -3,7 +3,7 @@ import type { ElementRef, InstanceNode, NodeTree, OwnerRef, ProjectState } from 
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { keepViewValid } from '../../src/renderer/src/lib/model';
+import { keepViewValid } from '@shared/model';
 import { inGroup, duplicateOps, extendTo, groupOf, liveSet, moveIntoOps, moveStepOps, moveToPageOps, rangeOf, removeOps, toggle, besideOf, type LayerSet, type PickResult } from '../../src/renderer/src/lib/layer-set';
 
 /** The Business starter: Home holds hero, logos, features, media, stats, gallery, testimonials, cta. */

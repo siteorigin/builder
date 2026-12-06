@@ -1,6 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, safeStorage, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
 import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions, WebContents } from 'electron';
-import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
+import { basename, join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
 import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
@@ -15,7 +15,8 @@ import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
 import { BAD_SOURCE_EXPORT_OPTIONS, Controller, isInside, resourcesDir, sourceExportOptions, suggestedProjectsFolder } from './controller';
-import { installedCatalogue, loadInstalledPacks, packPreview, packRoots } from './packs/installed';
+import { commitPacks, installedCatalogue, loadInstalledPacks, packPreview, packRoots, preparePacks, shippedPackCode } from './packs/installed';
+import { devPackDirs, withoutInstalled } from './packs/dev-packs';
 import { installPackFile, PACK_FILE_EXTENSION, removeInstalledPack } from './packs/install-file';
 import { addLicense, listLicenses, OFFLINE_STORE, removeLicense } from './packs/licenses';
 import { createPacksGate } from './packs/gate';
@@ -45,7 +46,7 @@ import { discoverLocalContext, listedProblem, listLocalModels, openLocalAdapter,
 import { CompileCache, compileProject } from './compile';
 import { createCompilePool } from './compile-client';
 import { checkSvelteSource, codeContractNames, codePropsTaken, componentSources, packagesUsed, projectTokenVars } from './codecheck';
-import { defKey, designCalled } from '@generator/index';
+import { designCalled } from '@generator/index';
 import { normalizeProperties } from '@engine/schema';
 import { renderSiteIconsInWorker, stopMediaWorker } from './project/assets';
 import { setSiteIconRenderer } from './project/site-icons';
@@ -173,7 +174,7 @@ const pastedImages = new PastedImages();
 const packs = createPacksGate(async () => {
   const end = perf.span('launch.loadPacks');
   try {
-    await loadInstalledPacks(packRoots(resourcesDir(), app.getPath('userData')));
+    await loadInstalledPacks(themeRoots());
   } catch (e) {
     console.error('The theme packs could not be loaded:', e);
     throw e;
@@ -195,8 +196,57 @@ function themeChanges<T>(run: () => Promise<T>): Promise<T> {
 }
 
 async function reloadPacks(): Promise<void> {
-  const catalogue = await loadInstalledPacks(packRoots(resourcesDir(), app.getPath('userData')));
+  // The development folders' releases as they were last read (#3781): only reloading them reads them again.
+  const catalogue = await loadInstalledPacks(themeRoots(), { rescanDev: false });
   if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
+  // An installed theme with a development release's ID takes its place: the open project is made from it again.
+  if (devThemes().length) await controller.themesReloaded();
+}
+
+/**
+ * The development theme folders this launch names (#3781, packs/dev-packs.ts), read once: SITEORIGIN_DEV_PACKS, which a
+ * test launch reads only when its launcher passes SITEORIGIN_ALLOW_DEV_PACKS=1 too.
+ */
+let devThemeDirs: string[] | null = null;
+function devThemes(): string[] {
+  if (devThemeDirs) return devThemeDirs;
+  devThemeDirs = devPackDirs(process.env, { automated, installedDir: join(app.getPath('userData'), 'packs') });
+  if (devThemeDirs.length) console.warn(`Development themes are loaded from ${devThemeDirs.join(', ')}: their releases may bring code of their own, and stand in for the themes that ship with SiteOrigin Builder.`);
+  return devThemeDirs;
+}
+
+/** Where this launch reads themes from: the app's own, the development folders it names, and the person's installed ones. */
+function themeRoots() {
+  const userData = app.getPath('userData');
+  return packRoots(resourcesDir(), userData, withoutInstalled(devThemes(), join(userData, 'packs')));
+}
+
+/**
+ * Load the themes again after a theme author rebuilt a development release (#3781), and tell the editor. A theme the open
+ * project needs (its own, or an AI run's checkpoint's) that loaded from a development folder must load from one again:
+ * a release part way through being built would otherwise put the shipped theme, or none, under the project, so the
+ * themes are kept as they were and the reason is given. The open project then follows the theme as it now is.
+ */
+async function reloadDevThemes(): Promise<{ ok: true; loaded: number; refused: number } | { ok: false; message: string }> {
+  if (!devThemes().length) return { ok: false, message: 'No development theme folders were named when SiteOrigin Builder started.' };
+  const prepared = await preparePacks(themeRoots());
+  // Looked at and swapped while no edit of the open project is on its way: a theme switch landing meanwhile is seen.
+  const committed = await controller.whileProjectQuiet(async () => {
+    const before = installedCatalogue();
+    for (const id of controller.themeIdsInUse()) {
+      const was = before.packs.find((p) => p.id === id);
+      if (was?.source !== 'dev' || prepared.catalogue.packs.find((p) => p.id === id)?.source === 'dev') continue;
+      const why = prepared.catalogue.refused.find((r) => r.dev && (r.packId === id || basename(r.dir) === id));
+      return { ok: false as const, message: `The development release of ${was.name} did not load, so the themes were not reloaded${why ? `: ${why.reason}` : '.'} Rebuild it, then reload again.` };
+    }
+    const catalogue = commitPacks(prepared);
+    if (win && !win.isDestroyed()) win.webContents.send('packs:changed', catalogue);
+    return { ok: true as const, catalogue };
+  });
+  if (!committed.ok) return committed;
+  await controller.themesReloaded();
+  const { catalogue } = committed;
+  return { ok: true, loaded: catalogue.packs.filter((p) => p.source === 'dev').length, refused: catalogue.refused.filter((r) => r.dev).length };
 }
 /** Photographs component previews for Insert's thumbnails, in a hidden window of its own, while the editor is open. */
 const thumbCapturer = createThumbCapturer();
@@ -920,7 +970,7 @@ function registerIpc() {
     return shell.openPath(dir);
   });
   handle('app:quit', () => app.quit(), { anytime: true });
-  handle('packs:preview', (packId: unknown, file: unknown) => packPreview(packId, file));
+  handle('packs:preview', (packId: unknown, file: unknown, release: unknown) => packPreview(packId, file, release));
   // My themes: install a theme from its .sopack file, remove one, and keep the license keys bought themes came with.
   handle('packs:installFile', async () => {
     const r = await dialog.showOpenDialog(win!, { title: 'Install a theme', properties: ['openFile'], filters: [{ name: 'SiteOrigin theme', extensions: [PACK_FILE_EXTENSION.slice(1)] }] });
@@ -928,18 +978,13 @@ function registerIpc() {
     return themeChanges(async () => {
       // The catalogue as the installs queued before this one left it.
       const cat = installedCatalogue();
-      const reviewed = new Set(cat.packs.filter((p) => p.source === 'bundled').flatMap((p) => p.components.flatMap((c) => (c.kind === 'code' && c.source ? [c.source] : []))));
+      // The code the app ships, also while a development release stands in for its theme (#3781).
+      const reviewed = shippedPackCode();
       const userDir = cat.userDir || join(app.getPath('userData'), 'packs');
       const done = await installPackFile(r.filePaths[0], userDir, reviewed, {
         installedVersion: (id) => cat.packs.find((p) => p.id === id && p.source === 'user')?.version,
         // The open project is pinned to its theme's release: replacing it under the project would stop it saving.
-        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null),
-        // Each component becomes a file named for its ID: one another installed theme's would share would push that theme out.
-        clashes: (pack) => {
-          const taken = new Map(cat.packs.filter((p) => p.id !== pack.id).flatMap((p) => p.components.map((c) => [defKey(c.id), p.name] as const)));
-          const c = pack.components.find((x) => taken.has(defKey(x.id)));
-          return c ? `The theme was not installed: its component ${c.id} would share a file with one of ${taken.get(defKey(c.id))}'s.` : null;
-        }
+        inUse: (id) => (controller.openThemeId() === id ? 'The open project uses this theme. Open another project first, then install it.' : null)
       });
       if (done.ok) await reloadPacks();
       return done;
@@ -955,6 +1000,8 @@ function registerIpc() {
       return r;
     });
   });
+  // Settings → Themes: load the development theme folders again after a rebuild (#3781), queued with installs and removals.
+  handle('packs:reloadDev', () => themeChanges(reloadDevThemes));
   handle('packs:licenses', () => listLicenses(app.getPath('userData')));
   handle('packs:addLicense', (key: unknown) => (typeof key === 'string' ? addLicense(app.getPath('userData'), key.slice(0, 200)) : { ok: false, message: 'That is not a license key.' }));
   handle('packs:removeLicense', (id: unknown) => (typeof id === 'string' ? removeLicense(app.getPath('userData'), id) : undefined));
@@ -1092,6 +1139,7 @@ function registerIpc() {
   // A recent project's card pointed at or focused on Welcome, or none any more (#1767): a folder path, or null.
   handle('projects:warm', (dir?: unknown) => controller.warm(typeof dir === 'string' && dir ? dir : null));
   handle('projects:trustAndOpen', (dir: string, opts?: unknown) => controller.trustAndOpen(dir, { replaces: replacing(opts) }));
+  handle('projects:repair', (dir: unknown, version: unknown) => controller.repairDamaged(dir, version));
   handle('projects:close', () => controller.closeProject());
   handle('projects:duplicate', (opts?: unknown) => {
     const o = (opts ?? {}) as { name?: unknown; parentDir?: unknown; opening?: unknown; mode?: unknown };
@@ -1268,16 +1316,28 @@ function registerIpc() {
     if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };
     return controller.insertSavedComponent(id, digest, at, opening, revision as number);
   });
-  handle('project:reviewPostImport', (kind: unknown, opening: unknown, collectionId: unknown, requestId: unknown) =>
-    // Null makes Posts when the project has none; anything else names a collection, which must be there. The request's
-    // ID names its progress events and its cancel (#3691).
-    controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''), undefined, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined)
-  );
-  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown) =>
+  // Import (#3695): a file or folder dropped on it (its path on this computer) or chosen in its chooser for one. A null
+  // collection makes Posts when the project has none; anything else names a collection, which must be there. The
+  // request's ID names its read's progress events and its cancel (#3691).
+  handle('project:reviewContentImport', (opening: unknown, target: unknown, source: unknown, requestId: unknown) => {
+    const t = target && typeof target === 'object' ? (target as { collectionId?: unknown; pages?: unknown }) : null;
+    const from = source && typeof source === 'object' ? (source as { path?: unknown; choose?: unknown }) : null;
+    const path = typeof from?.path === 'string' && isAbsolute(from.path) && !from.path.includes('\0') ? from.path : null;
+    const choose = from?.choose === 'file' || from?.choose === 'folder' ? from.choose : null;
+    // One source, never both; the site's pages are no collection's.
+    const into = !t || (t.collectionId !== null && typeof t.collectionId !== 'string') || (t.pages === true && t.collectionId !== null) ? null : t;
+    if (!into || (!!from && Object.hasOwn(from, 'path') && Object.hasOwn(from, 'choose')) || (!path && !choose)) return { ok: false, message: 'That can’t be imported from here. Drop a file or folder from this computer, or choose one.' };
+    return controller.reviewContentImport(String(opening ?? ''), { collectionId: into.collectionId as string | null, ...(into.pages === true ? { pages: true } : {}) }, path ? { path } : { choose: choose! }, typeof requestId === 'string' && requestId.length <= 100 ? requestId : undefined);
+  });
+  handle('project:refreshPostImport', (id: unknown, opening: unknown, postTypes: unknown, download: unknown, intoHome: unknown, replaceStarter: unknown, customFields: unknown) =>
     // Post types by their WordPress keys only: the controller takes those the review offered. A download names the
     // way of importing whose offer it takes, and nothing else (#2131).
-    Array.isArray(postTypes) && postTypes.length <= 100 && postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t))
-      ? controller.refreshPostImport(
+    !(Array.isArray(postTypes) && postTypes.length <= 100 && postTypes.every((t) => typeof t === 'string' && /^[a-z0-9_-]{1,20}$/.test(t)))
+      ? { ok: false, message: 'Those post types can’t be imported.' }
+      : // The custom fields ticked (#3879) by their meta keys, all of them well formed, or none given.
+        customFields !== undefined && !(Array.isArray(customFields) && customFields.length <= 1000 && customFields.every((k) => typeof k === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(k)))
+        ? { ok: false, message: 'Those custom fields can’t be imported.' }
+        : controller.refreshPostImport(
           String(id ?? ''),
           String(opening ?? ''),
           [...new Set(postTypes as string[])],
@@ -1285,19 +1345,17 @@ function registerIpc() {
           intoHome === true,
           // The starter pages imported pages take the place of (#3097), each by the ID the page is imported as and the starter
           // page's: the plan offers no other.
-          Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k)))].slice(0, 1000) : []
+          Array.isArray(replaceStarter) ? [...new Set(replaceStarter.filter((k): k is string => typeof k === 'string' && /^pg_wp[0-9a-f]{24}>[A-Za-z0-9_-]{1,64}$/.test(k)))].slice(0, 1000) : [],
+          // The controller takes those the review offered. Left out, the review's own stay chosen.
+          Array.isArray(customFields) ? [...new Set(customFields as string[])] : undefined
         )
-      : { ok: false, message: 'Those post types can’t be imported.' }
   );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
     controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
   handle('project:stopPostRead', (requestId: unknown) => controller.stopPostRead(String(requestId ?? '')));
-  // Records from a spreadsheet or JSON file, and a collection out to a spreadsheet (#1917): the editor plans and commits the import.
-  handle('project:readRecordFile', (opening: unknown, collectionId: unknown) =>
-    typeof opening === 'string' && typeof collectionId === 'string' ? controller.readRecordFile(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
-  );
+  // A collection out to a spreadsheet (#1917); its records come in through Import.
   handle('project:exportCollectionCsv', (opening: unknown, collectionId: unknown) =>
     typeof opening === 'string' && typeof collectionId === 'string' ? controller.exportCollectionCsv(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
   );
@@ -2303,6 +2361,8 @@ function updateViewMenu() {
   set('view-ai', aiAvailable, view?.ai ?? false);
   set('view-edit', modeAvailable, view?.mode === 'edit');
   set('view-preview', modeAvailable, view?.mode === 'preview');
+  // A live session's guest has no preview of their own to open: it answers only the editor's window (#3775).
+  set('view-open-in-browser', modeAvailable && !guestRole, false);
 }
 
 function clearViewState(w: BrowserWindow) {
@@ -2385,7 +2445,8 @@ function buildMenu() {
     if (!current.view || !current.target || !win || win.isDestroyed()) return;
     if (activePopupTarget !== undefined && current.target !== activePopupTarget) return;
     if (action === 'ai' && (!aiFeaturesOn || !viewMenuAiAvailable(current.guestRole))) return;
-    if ((action === 'edit' || action === 'preview') && current.view.mode === 'other') return;
+    if ((action === 'edit' || action === 'preview' || action === 'open-in-browser') && current.view.mode === 'other') return;
+    if (action === 'open-in-browser' && current.guestRole) return;
     win.webContents.send('menu:view-command', { action, target: current.target });
   };
   const { view: currentView, guestRole } = currentViewMenuState();

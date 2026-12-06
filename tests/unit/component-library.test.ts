@@ -7,7 +7,7 @@ import { createStarterState } from '@catalogue/starters';
 import { instancesOf, placementCounts, placesOf } from '@engine/tree';
 import { applyOperations } from '@engine/apply';
 import { ProjectSession } from '../../src/main/project/session';
-import { keepPagesValid } from '../../src/renderer/src/lib/model';
+import { keepPagesValid } from '@shared/model';
 import { componentDocPath } from '../../src/main/project/documents';
 import { projectDesign } from './fixtures/packs';
 

@@ -2,7 +2,9 @@
 // images' responsive copies in its media worker, and serves the preview with the packaged-only frame policy. It carries
 // its own licence and the generated third-party notices, which Help > Third-Party Notices opens (#823), and its bundled
 // Git writes and reads a versions repository from its own worker (#1152). On macOS its bundle also declares no camera,
-// microphone, audio capture or Bluetooth use. It carries no development theme fixtures (#2336).
+// microphone, audio capture or Bluetooth use. It carries no development theme fixtures (#2336). It ships with its
+// Electron fuses flipped and its app.asar hash embedded, and starts that way (#3871); the rest drives a copy with Node's
+// inspector allowed, which Playwright attaches through (packaged-app.mjs).
 // Written for macOS, Windows and Linux; for now only the local stabilization run takes it, on macOS. APP_BIN overrides
 // the executable.
 import assert from 'node:assert/strict';
@@ -13,6 +15,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync,
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chooseMenu, desktopCursor, desktopIntents } from './harness.mjs';
+import { assertHardened, inspectableCopy, startShipped } from './packaged-app.mjs';
 
 /** The preview may be framed by the packaged editor's origin only, never by a loopback dev server. */
 const PACKAGED_FRAME_POLICY = 'frame-ancestors app://editor';
@@ -53,11 +56,10 @@ function minimalPath() {
 // off screen and answers its own native choosers (#494).
 const env = { PATH: minimalPath(), SITEORIGIN_USER_DATA: join(WORK, 'u'), SITEORIGIN_HEADLESS: '1' };
 for (const k of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'SystemRoot', 'DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR']) if (process.env[k]) env[k] = process.env[k];
-const app = await electron.launch({
-  executablePath,
-  args: process.platform === 'linux' ? ['--no-sandbox'] : [],
-  env
-});
+const args = process.platform === 'linux' ? ['--no-sandbox'] : [];
+await assertHardened(executablePath);
+await startShipped(executablePath, { args, env: { ...env, SITEORIGIN_USER_DATA: join(WORK, 'u-shipped') } });
+const app = await electron.launch({ executablePath: await inspectableCopy(executablePath, join(WORK, 'app')), args, env });
 try {
   const win = await app.firstWindow();
   await win.waitForSelector('.welcome', { timeout: 60000 });

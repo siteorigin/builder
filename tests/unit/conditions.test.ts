@@ -12,7 +12,7 @@ import { blocksSaving, validateState } from '@engine/validate';
 import { P, eq, item, prop, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { comparisonInput, conditionSources, describeConditions, readRule, ruleOp, startValue } from '../../src/renderer/src/lib/conditions';
-import { checkHeld, fieldKey, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
+import { checkHeld, fieldKey, readFields, shownField, typedText } from '@shared/held';
 
 const managed = (spec: ComponentSpec) => FOUNDATION_AUTHOR.managed(spec);
 const fresh = () => createStarterState('business', 'Test Studio', false);

@@ -8,7 +8,7 @@ import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/type
 import type { SeoFinding } from '@shared/seo';
 import { createStarterState } from '@catalogue/starters';
 import { runSeoAudit } from '@engine/seo-audit';
-import { countChatStarters, workspaceStarters, type WorkspaceScope, type WorkspaceStarterInput } from '../../src/renderer/src/lib/chatSuggestions';
+import { countChatStarters, workspaceStarters, type WorkspaceScope, type WorkspaceStarterInput } from '@shared/chatSuggestions';
 
 const AUDIT = 'Audit the site’s SEO and AI readiness and fix what you can';
 const SITE_TEXTS = 'Improve the search titles and meta descriptions of the site’s pages';

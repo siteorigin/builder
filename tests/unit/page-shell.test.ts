@@ -11,10 +11,10 @@ import { generateProject } from '@generator/index';
 import { missingSectionLinks, pageIds, sharedPageIds, shellPageLinks } from '@generator/checks';
 import { unlinkedButtonWarnings } from '../../src/main/export';
 import { pageDetail, projectSummary } from '@agent/context';
-import { readField } from '../../src/renderer/src/lib/held';
+import { readField } from '@shared/held';
 import { changeTarget } from '../../src/renderer/src/lib/result';
-import { placementsOn, shellPageNames, shellReach } from '../../src/renderer/src/lib/model';
-import { contentTarget, findContent } from '../../src/renderer/src/lib/find-content';
+import { placementsOn, shellPageNames, shellReach } from '@shared/model';
+import { contentTarget, findContent } from '@shared/find-content';
 import { sectionOptions } from '../../src/renderer/src/lib/sections';
 import { withPublished } from '@shared/published';
 

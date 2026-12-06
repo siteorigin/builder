@@ -6,20 +6,20 @@ import { constants as fsConstants, existsSync, promises as fs, statSync } from '
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnCaptures, AiTurnReview, CollectionCsvResult, ContentImportResult, ContentImportSource, ContentImportTarget, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportFormat, ExportNotesChoice, ExportNotesConsent, ExportResult, StaticExportOptions, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import type { ApplyResult, EditBatch, EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, SourceDoc } from '@shared/types';
-import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyProject, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
+import type { AppSettings, ComponentCopy, ThemeOrigin, DamagedProject, NearbyProject, RepairProjectResult, SavedCopy, ShopifyCatalogueCount, ShopifyCatalogueResult, SourceReply, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Downloading, Unpacking } from '@shared/api';
 import { componentCopy, type ComponentCapture } from './app-clipboard';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
 import { createStarterState, markStarterPictures, startersFor, starterProblem, starterTakesSamples } from '@catalogue/starters';
-import { findTheme } from '@catalogue/index';
+import { findTheme, packsGeneration } from '@catalogue/index';
 import { slugify } from '@shared/routes';
 import { sourceHash } from '@engine/apply';
 import type { Diagnostic } from '@engine/validate';
-import { heldSummary } from '../renderer/src/lib/held';
-import { notePlaceLabel } from '../renderer/src/lib/noteHandoff';
+import { heldSummary } from '@shared/held';
+import { notePlaceLabel } from '@shared/noteHandoff';
 import { generateManagedComponent, generatePage, defFile } from '@generator/index';
 import { EXPORT_HISTORY_FILE, readExportHistory, type ExportHistory } from './export-history';
 import { VERCEL_CONFIG_FILE } from '@generator/host-redirects';
@@ -35,6 +35,7 @@ import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSION
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { ReadStopped } from './posts-import/client';
+import type { SiteKeeping } from './posts-import/wxr';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import type { Oid } from './git/protocol';
 import type { DeploymentStatus, PushPublicationResult, RemoteResult } from './remote/binding';
@@ -64,10 +65,13 @@ import type {
   HostingSitesResult,
   HostingStatusResult,
   WebServerBindingResult,
-  WebServerBrowseResult
+  WebServerBrowseResult,
+  HostingProviderId
 } from '@shared/hosting';
+import { HOSTING_PROVIDER_LABELS } from '@shared/hosting';
 import { GENERATED_MANIFEST } from './project/snapshot-inventory';
 import { trustSummary } from './project/trust-summary';
+import { repairVersions, restoreForRepair } from './project/repair';
 import type { PreparedPublication, PublicationStatus } from './publication';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
 import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from './sources/sync-status';
@@ -81,13 +85,15 @@ import { downloadRemoteImage, remoteImageAddressProblem } from './remote-image';
 import { redirectRecords } from '@shared/redirects';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
-import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
+import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable, type RecordFormat } from '@shared/record-table';
+import { identifyImport, type ImportKind } from './import-kind';
+import { importOffer } from '@engine/content-import';
 import { readTextFile } from './text-file';
 import { csvText } from '@shared/csv';
 import { offeredDownloads, postImportPreview } from './posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from './posts-import/download';
 import type { ImageFetcher } from './sources/run';
-import { dropPlan, loadPlan, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
+import { dropPlan, loadPlan, siteFolder, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
 import { folderReader, openPictures, type PictureReader } from './posts-import/pictures';
 import { isImageBlock } from '@shared/richtext';
 import { MAX_PICTURE_BYTES, pictureFile, type ParsedSource, type PictureOrigin, type SourceMedia } from './posts-import/source';
@@ -95,7 +101,7 @@ import { heicDecoder, type PhotoDecoder } from './project/photo-convert';
 import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './project/asset-files';
 import { atomicWrite, readIfExists, safeJoin, safeJoinLooking, sha, stageWrites, syncStaged } from './project/fsutil';
 import { PUBLISHED_FILE } from '@shared/published';
-import { POSTS_COLLECTION_ID } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionKind } from '@shared/collections';
 import { fontCoverage, fontInfo } from './project/media';
 import { FONT_FAMILY_RE, isValidFontAsset, projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from './font-library';
@@ -119,6 +125,7 @@ import {
   type StagedDependencies
 } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
+import { hostToolSpecs, hostToolsFailure, hostToolsLockProblem, hostToolsOf, hostToolsResolvedProblem, missingHostTools } from './runtime/host-tools';
 import { declaredTestScript, runProjectTests, VITEST, withVitestScript } from './runtime/project-tests';
 import { createCodeFile, deleteCodeFile, readCodeFile, renameCodeFile, saveCodeFile } from './project/code-files';
 import { openInEditor } from './external-editor';
@@ -135,6 +142,7 @@ import {
 } from '@shared/code-workspace';
 import { NETWORK_CODES } from './runtime/availability';
 import { createPreviewStage, removePreviewStage, sweepPreviewStages, syncPreviewStage } from './runtime/stage';
+import { toolsLocation } from './runtime/project-tools';
 import { nativeStore } from './runtime/native-store';
 import { clearComponentPreviews, componentPreviewsLeft, previewSpec, removeComponentPreview, writeComponentPreview } from './runtime/component-preview';
 import { earlyTakeable, warmForOpen, WARM_LIMIT_MS, WARM_WATCH_MS } from './runtime/warm-preview';
@@ -142,7 +150,7 @@ import { ComponentThumbs, writeThumb, writeThumbReads, type CaptureFrame, type C
 import { inlinePackFonts, TurnCaptures, writeTurnCapture } from './runtime/ai-turn-captures';
 import type { ComponentThumb } from '@shared/component-thumbs';
 import { generateComponentPreview } from '@generator/preview';
-import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
+import { canonicalDir, LOCAL_ENV, realFileInside } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
 import { waitForPreviewPage } from '../runtime/preview-ready';
 import {
@@ -296,6 +304,16 @@ const STALE_PASTE = 'The page changed while the component was being pasted. Past
 
 /** A change to the project's packages asked for in an opening that has since closed (#1480). */
 const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
+/** A host's build tools (#3820) asked for in an opening that has since closed, or by a build since called off. */
+const HOST_TOOLS_CLOSED = 'The project was closed before its build tools were added.';
+const HOST_TOOLS_CANCELLED = 'Adding the build tools was called off.';
+
+/** How a host's build tools are added (ensureHostTools). */
+export interface HostToolsOptions {
+  signal?: AbortSignal;
+  onSetup?: () => void;
+  declareOnly?: boolean;
+}
 
 /** Why a package can't be removed: code components still import it, by name. */
 const packageInUse = (name: string, users: string[]): string =>
@@ -368,12 +386,20 @@ interface PostReviewRead {
   file: string;
   collectionId: string | null;
   postTypes: string[];
+  /**
+   * The custom fields it offers by meta key (#3879), and those the author ticked: kept through a read for other post
+   * types, which may not offer them, so choosing those types again brings them again.
+   */
+  customFields: string[];
+  chosenFields: string[];
 }
 
 /**
  * The posts import under review (see Controller.postImport). `downloads`: the pictures downloaded for it so far (#2131),
  * kept by the review read again from it; `offer`: the addresses it offers to download, for each way of importing the
- * posts already here; `downloading`: a download under way, which letting go of the review stops.
+ * posts already here; `downloading`: a download under way, which letting go of the review stops. `site`: the WordPress
+ * site its first read kept (#3699), which each choice converts again rather than reading the export, kept by the review
+ * that choice makes; `reading`: such a read under way, which its file is removed only after.
  */
 interface PendingPostImport {
   id: string;
@@ -386,6 +412,8 @@ interface PendingPostImport {
   pictures: PictureOrigin;
   read: PostReviewRead;
   refreshing?: boolean;
+  site: StoredPlan | null;
+  reading?: Promise<unknown>;
   downloads: DownloadStore | null;
   offer: Record<PostImportExisting, string[]>;
   downloading?: { abort: AbortController; done: Promise<void> };
@@ -826,6 +854,13 @@ export class Controller {
   private exportPaths = new Set<string>();
   /** What a damaged project's Show in folder may reveal (#2151), each with the project folder it must still lead into. */
   private damagedReveals = new Map<string, string>();
+  /**
+   * The projects a damaged reply offered saved versions to restore from (#3837), by folder: the versions offered and the
+   * file that stopped it opening. Only those folders, and those versions, can be restored.
+   */
+  private repairable = new Map<string, { versions: Set<string>; file: string }>();
+  /** What a repair (#3837) tells the author once its project opens, by folder: where its own files were kept. */
+  private repairNotes = new Map<string, string>();
   private watchers: FolderWatch[] = [];
   /** The folders the last watchExternalChanges could not watch because they were not there, project-relative. */
   private unwatched = new Set<string>();
@@ -1013,7 +1048,7 @@ export class Controller {
   private notesStore: { session: ProjectSession; store: NotesStore } | null = null;
   /** The snapshot guests were last given, and what it was made from (guestSnapshot): a copy of the whole project, let
    *  go as soon as the live session ends and when the project closes (#1039). */
-  private shared: (LiveSnapshotSource & { kept: object; snapshot: LiveProjectSnapshot }) | null = null;
+  private shared: (LiveSnapshotSource & { kept: object; packs: number; snapshot: LiveProjectSnapshot }) | null = null;
   /**
    * Each open project's documents as of its last change that finished, with that change's revision. A save installs
    * its documents before its files have all landed and its revision moves on, so guests are given these instead:
@@ -1163,6 +1198,7 @@ export class Controller {
       shopifyStop: (s) => this.shopify.shopifyStop(s),
       shopifyDemoAllowed: () => this.shopify.shopifyDemoAllowed(),
       toolsUnready: (s) => this.toolsUnready(s),
+      ensureHostTools: (s, provider, opts) => this.ensureHostTools(s, provider, opts),
       checkAssetFiles: (s) => this.checkAssetFiles(s),
       sourcesCopyProblem: (s) => this.sourcesCopyProblem(s),
       aiBusy: () => this.aiBusy(),
@@ -1341,16 +1377,19 @@ export class Controller {
     const source = { state: settled.state, revision: settled.revision, readOnly: !!s.readOnly, aiBusy: this.aiBusy(), runtime: this.runtimeStatus().state };
     // Sample content the author keeps as it is leaves the guests' Project health too, at the same revision.
     const kept = s.samplesKept;
+    // What is worked out from the documents and the themes: the themes loaded again (#3781) change it at the same revision.
+    const packs = packsGeneration();
     const last = this.shared;
-    if (last && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
+    if (last && last.packs === packs && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
+    const same = !!last && last.state === source.state && last.packs === packs;
     // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
-    const copyEditable = last && last.state === source.state ? last.copyEditable : copyEditableProps(source.state);
+    const copyEditable = same ? last.copyEditable : copyEditableProps(source.state);
     // Which of them are as the app bundles them, code and all: guests are sent no code to tell (#2184).
-    const shipped = last && last.state === source.state ? last.shipped : shippedHashes(source.state);
+    const shipped = same ? last.shipped : shippedHashes(source.state);
     // Project health of the documents the guests are sent (#1797), which may be a revision behind this session's own.
-    const diagnostics = last && last.state === source.state && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
+    const diagnostics = same && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
     const snapshot = liveSnapshot({ ...source, copyEditable, shipped, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
-    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, snapshot };
+    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, packs, snapshot };
     return snapshot;
   }
 
@@ -2146,7 +2185,50 @@ export class Controller {
     const recents = await loadSettings().then((s) => s.recents, () => []);
     // The entry as it is listed: by this folder, or by a link that leads to it.
     const listed = recents.find((r) => r.dir === dir) ?? recents.find((r) => existsSync(r.dir) && canonicalDir(r.dir) === dir);
-    return { ok: false, message, damaged: { dir, reason: damaged.reason, reveal, ...(listed ? { recent: listed.dir } : {}) } };
+    // The saved versions it could be restored from (#3837), read from its own folder with no session.
+    const versions = await repairVersions(dir).catch(() => []);
+    if (versions.length) this.repairable.set(dir, { versions: new Set(versions.map((v) => v.id)), file: damaged.file });
+    else this.repairable.delete(dir);
+    return { ok: false, message, damaged: { dir, reason: damaged.reason, reveal, ...(listed ? { recent: listed.dir } : {}), versions } };
+  }
+
+  /**
+   * Restore a project that would not open from one of its saved versions (#3837), holding its lock while the files
+   * change: only a folder a damaged reply offered versions for, and one of those versions, never one another app
+   * holds. Open here (its own file damaged underneath it, or open read-only), it is closed first, what is being typed
+   * in it saved, as it would be to reopen it. A preview started for it when it was pointed at is stopped first. Nothing
+   * is opened: the window opens it as it opens any project, and is told where its own files were kept once it has.
+   */
+  async repairDamaged(dir: unknown, version: unknown): Promise<RepairProjectResult> {
+    const offer = typeof dir === 'string' ? this.repairable.get(dir) : undefined;
+    if (typeof dir !== 'string' || typeof version !== 'string' || !offer?.versions.has(version)) return { ok: false, message: 'This project can’t be restored from here. Open it again, then choose a version.' };
+    const closed = !!this.session && canonicalDir(this.session.dir) === dir;
+    if (closed) {
+      if (!(await this.mayLeave())) return { ok: false, message: 'Nothing was restored: the project stays open while a change in it can’t be saved.' };
+      await this.close();
+    }
+    trace('open', `restoring ${dir} from saved version ${version}`);
+    const warm = this.warmed;
+    if (warm?.dir === dir) {
+      this.warmed = null;
+      await this.endWarm(warm);
+    }
+    await this.leasings.get(dir);
+    await this.earlyExits.get(dir);
+    let r: Awaited<ReturnType<typeof ProjectSession.whileLocked<RepairProjectResult>>>;
+    try {
+      r = await ProjectSession.whileLocked(dir, INSTANCE_ID, () => restoreForRepair(dir, version, offer.file));
+    } catch (e) {
+      return { ok: false, message: `The saved version could not be restored: ${(e as Error).message}` };
+    }
+    if ('locked' in r) return { ok: false, message: `${r.locked.message} Close it there, then restore it. Nothing was changed.` };
+    trace('open', r.done.ok ? `restored “${r.done.name}”, the project's own files kept in ${r.done.archive}` : `not restored: ${r.done.message}`);
+    if (r.done.ok) {
+      this.repairable.delete(dir);
+      this.repairNotes.set(dir, `This project was restored from “${r.done.name}”. Its files as they were before are kept in ${r.done.archive}.`);
+      if (closed) return { ...r.done, closed };
+    }
+    return r.done;
   }
 
   async trustAndOpen(opened: string, opts: { replaces?: string } = {}): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
@@ -2250,6 +2332,12 @@ export class Controller {
         }
       } else if (e instanceof ProjectFormatError) return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
       else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
+    }
+    // A project restored from a saved version (#3837) says where its own files were kept, once it is open to edit.
+    const repaired = this.repairNotes.get(dir);
+    if (repaired !== undefined && !session.readOnly) {
+      session.recoveryNotes.push(repaired);
+      this.repairNotes.delete(dir);
     }
     // Until attach takes it over, anything that ends this opening lets its publication go on (it waits under the lock).
     let handed = false;
@@ -3029,6 +3117,74 @@ export class Controller {
     await this.startRuntimeChecked(session, early);
   }
 
+  /**
+   * Set the website tools of `session`'s project up for its package files, as the preview does before it starts: never
+   * while it is read-only or no longer this app's, and stopped by a close or takeover (prepareAbort) or by `signal`.
+   * `unservableHere` is what keeps the preview from running in its folder, said in place of a failed setup's error. Not
+   * ok when it did not finish: `error` is npm's when the setup failed, none when it was stopped or not begun. A new
+   * project's install staged beside it (`held.created`, #3830) is moved in (or, when it cannot be, run here) and taken.
+   */
+  private async setUpTools(session: ProjectSession, unservableHere: string | null, signal?: AbortSignal, held?: { created: Controller['createdTools'] }): Promise<{ ok: true } | { ok: false; error?: unknown }> {
+    if (session.readOnly) {
+      this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });
+      return { ok: false };
+    }
+    // The lock is read again first: a takeover the heartbeat has not seen yet must not get an install.
+    if (!(await session.stillOwner()) || this.session !== session) return { ok: false };
+    this.status({ state: 'preparing', message: 'Setting up website tools…' });
+    // Without a lock, npm writes one from the trusted package.json: that lock is the install's own, not an edit.
+    const unlocked = existsSync(join(session.dir, 'package-lock.json')) ? null : await readConfig(session.dir);
+    // A new project's install staged beside it is moved in (or, when it cannot be, run here), stopped as any other.
+    const created = held?.created ?? null;
+    if (held) held.created = null;
+    const abort = (this.prepareAbort = created?.abort ?? new AbortController());
+    const settingUp = created ? (created.settled ?? perf.span('create.dependencies')) : null;
+    const stop = () => abort.abort();
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+    const done = this.changingTools();
+    // A line written for people replaces the last one; npm's own output never does (the preview shows it as written).
+    const line = (l: string) => {
+      if (this.session !== session || abort.signal.aborted || !plainSetupLine(l)) return;
+      this.status({ state: 'preparing', message: l.slice(0, 120) });
+    };
+    const mayWrite = async () => this.session === session && (await session.stillOwner());
+    try {
+      if (created?.staged) await created.staged.adopt(line, { mayWrite, whileOwner: (fn) => session.whileOwner(fn) });
+      else
+        await prepareDependencies(
+          session.dir,
+          line,
+          abort.signal,
+          mayWrite,
+          // Their native modules are loaded once in the background (which runs their code) only while the package
+          // files are the ones trusted: a change while npm ran is looked at below, before anything else runs.
+          async () => isTrusted(session.dir, await configHash(session.dir))
+        );
+    } catch (e) {
+      // Taken over by another app or closed: a restart already queued previews it from a copy instead.
+      if (abort.signal.aborted) return { ok: false };
+      this.status(unservableHere ? { state: 'unavailable', message: unservableHere } : { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
+      this.broadcast();
+      return { ok: false, error: e };
+    } finally {
+      settingUp?.();
+      if (!abort.signal.aborted) this.toolsLooked.add(session);
+      done();
+      signal?.removeEventListener('abort', stop);
+      if (this.prepareAbort === abort) this.prepareAbort = null;
+    }
+    // Setting the tools up takes a while: the configuration the preview is about to run must still be the one trusted.
+    // A lock npm wrote for a project with none is trusted with it, when nothing else changed from what was trusted.
+    const now = await readConfig(session.dir);
+    if (unlocked && CONFIG_FILES.every((f) => f === 'package-lock.json' || now[f] === unlocked[f]) && (await isTrusted(session.dir, hashConfig(unlocked)))) await trust(session.dir, hashConfig(now));
+    else if (!(await isTrusted(session.dir, hashConfig(now)))) {
+      if (this.session === session) this.status({ state: 'error', message: TRUST_CHANGED });
+      return { ok: false, error: new Error(TRUST_CHANGED) };
+    }
+    return { ok: true };
+  }
+
   /** startRuntimeWork's checks and start, with the server started early for this opening to take over, if any. */
   private async startRuntimeChecked(session: ProjectSession, usable: EarlyRuntime | null) {
     // A new project's tools still being set up as its editor opened are this start's to finish, once (#3830). A start
@@ -3087,61 +3243,7 @@ export class Controller {
     if (this.session !== session) return;
     // Found set up; tools that are not are looked at once the install below has ended, and until then are being set up.
     if (ready) this.toolsLooked.add(session);
-    if (!ready) {
-      if (session.readOnly) {
-        this.status({ state: 'error', message: 'The preview is not available while this project is read-only, because its website tools are not set up.' });
-        return;
-      }
-      // The lock is read again first: a takeover the heartbeat has not seen yet must not get an install.
-      if (!(await session.stillOwner()) || this.session !== session) return;
-      this.status({ state: 'preparing', message: 'Setting up website tools…' });
-      // Without a lock, npm writes one from the trusted package.json: that lock is the install's own, not an edit.
-      const unlocked = existsSync(join(session.dir, 'package-lock.json')) ? null : await readConfig(session.dir);
-      // A new project's install staged beside it is moved in (or, when it cannot be, run here), stopped as any other.
-      const created = held.created;
-      held.created = null;
-      const abort = (this.prepareAbort = created?.abort ?? new AbortController());
-      const settingUp = created ? (created.settled ?? perf.span('create.dependencies')) : null;
-      const done = this.changingTools();
-      // A line written for people replaces the last one; npm's own output never does (the preview shows it as written).
-      const line = (l: string) => {
-        if (this.session !== session || abort.signal.aborted || !plainSetupLine(l)) return;
-        this.status({ state: 'preparing', message: l.slice(0, 120) });
-      };
-      const mayWrite = async () => this.session === session && (await session.stillOwner());
-      try {
-        if (created?.staged) await created.staged.adopt(line, { mayWrite, whileOwner: (fn) => session.whileOwner(fn) });
-        else
-          await prepareDependencies(
-            session.dir,
-            line,
-            abort.signal,
-            mayWrite,
-            // Their native modules are loaded once in the background (which runs their code) only while the package
-            // files are the ones trusted: a change while npm ran is looked at below, before anything else runs.
-            async () => isTrusted(session.dir, await configHash(session.dir))
-          );
-      } catch (e) {
-        // Taken over by another app or closed: a restart already queued previews it from a copy instead.
-        if (abort.signal.aborted) return;
-        this.status(unservableHere ? { state: 'unavailable', message: unservableHere } : { state: 'error', message: friendlyError((e as Error).message), detail: (e as Error).message });
-        this.broadcast();
-        return;
-      } finally {
-        settingUp?.();
-        if (!abort.signal.aborted) this.toolsLooked.add(session);
-        done();
-        if (this.prepareAbort === abort) this.prepareAbort = null;
-      }
-      // Setting the tools up takes a while: the configuration the preview is about to run must still be the one trusted.
-      // A lock npm wrote for a project with none is trusted with it, when nothing else changed from what was trusted.
-      const now = await readConfig(session.dir);
-      if (unlocked && CONFIG_FILES.every((f) => f === 'package-lock.json' || now[f] === unlocked[f]) && (await isTrusted(session.dir, hashConfig(unlocked)))) await trust(session.dir, hashConfig(now));
-      else if (!(await isTrusted(session.dir, hashConfig(now)))) {
-        if (this.session === session) this.status({ state: 'error', message: TRUST_CHANGED });
-        return;
-      }
-    }
+    if (!ready && !(await this.setUpTools(session, unservableHere, undefined, held)).ok) return;
     // Previews an earlier run left behind (it crashed, or the app did not close) are never shown again: cleared while
     // the project is this app's to write, ahead of the last look at the lock below, so nothing waits after it.
     // So is the preview's output folder made, marked never to be synced while it is empty (#3437).
@@ -4007,7 +4109,14 @@ export class Controller {
       try {
         await unmarkTools(s.dir, stillOwned);
         await stillOwned();
-        await fs.rm(join(s.dir, 'node_modules'), { recursive: true, force: true });
+        // Only an install the project owns (project-tools.ts) is removed: one it shares is never this project's to clear.
+        const tools = toolsLocation(s.dir);
+        if (tools.owner === 'project') await fs.rm(tools.modules, { recursive: true, force: true });
+        // Vite's cache is always the project's own, and goes too: what it optimized from the old tools is no use to the new.
+        // Only while it really is inside the project (never through a link out of it), and a cache that cannot go stops
+        // nothing: the setup that follows is what matters.
+        await stillOwned();
+        if (realFileInside(s.dir, tools.viteCache)) await fs.rm(tools.viteCache, { recursive: true, force: true }).catch(() => undefined);
       } catch (e) {
         // Taken over or closed meanwhile: the tools are someone else's now.
         if ((e as Error).message === 'Canceled') return;
@@ -4252,6 +4361,167 @@ export class Controller {
     // The package files changed; the website tools may not have been set up for them (npm couldn't download Vitest).
     if (gone() || (await dependenciesReady(s.dir).catch(() => false))) return { ok: true, changed: true, message: added };
     return { ok: true, changed: true, message: added, warning: 'Vitest was added, but the website tools couldn’t be set up for it yet: Project health says why.' };
+  }
+
+  /**
+   * Give the project open as `s` the build tools a site with a server needs for `provider` (#3820), before a build for
+   * that host: the packages it lacks in package.json are worked out by npm in a private folder at the versions the
+   * app's starter pins (as changePackageNow works one out, with the preview running on), written with the lock as every
+   * write into the project is, trusted as written, and the website tools set up for them; tools it declares but that
+   * are not set up (a download that failed last time) are set up again. A project that has them, every project made
+   * from today's starter, is left as it is: no npm, no write, no preview restart. `onSetup` is called once, as the
+   * work begins; `signal` calls it off; `declareOnly` (a Git push, built by the host from the package files alone)
+   * adds what package.json lacks and leaves setting the tools up to the preview. Null when the build can go ahead,
+   * else why not.
+   */
+  async ensureHostTools(s: ProjectSession, provider: HostingProviderId, opts: HostToolsOptions = {}): Promise<string | null> {
+    if (!hostToolsOf(provider).length) return null;
+    // Looked at first outside the preview's queue, so a project that has them waits for no preview work. One with no
+    // package.json (or one that can't be read) has nothing to add them to: it is built as it is, and the build says why not.
+    const pkg = await readIfExists(join(s.dir, 'package.json')).catch(() => null);
+    if (pkg === null || (!missingHostTools(pkg, provider).length && (opts.declareOnly || !(await this.hostToolsUnset(s, provider))))) return null;
+    let result: string | null = HOST_TOOLS_CLOSED;
+    await this.enqueue(async () => {
+      result = await this.ensureHostToolsNow(s, provider, opts);
+    });
+    return result;
+  }
+
+  /**
+   * The package files (their config hash) whose host build tools were written into a project, until the website tools
+   * have been set up for them: a setup that failed or stopped part way is set up again by the next build for a host.
+   */
+  private readonly hostToolsPending = new WeakMap<ProjectSession, string>();
+
+  /**
+   * Whether the website tools are not set up for the project's package files, and either the host build tools were
+   * written into them and not yet set up (hostToolsPending), or any of `provider`'s build tools is missing from them.
+   * Tools that are set up are taken as they are, as every build takes them.
+   */
+  private async hostToolsUnset(s: ProjectSession, provider: HostingProviderId): Promise<boolean> {
+    if (await dependenciesReady(s.dir)) {
+      this.hostToolsPending.delete(s);
+      return false;
+    }
+    const pending = this.hostToolsPending.get(s);
+    if (pending !== undefined && pending === (await configHash(s.dir))) return true;
+    const found = await Promise.all(hostToolsOf(provider).map((name) => fs.stat(join(s.dir, 'node_modules', name, 'package.json')).then(() => true, () => false)));
+    return found.includes(false);
+  }
+
+  private async ensureHostToolsNow(s: ProjectSession, provider: HostingProviderId, opts: HostToolsOptions): Promise<string | null> {
+    const { signal } = opts;
+    const host = HOSTING_PROVIDER_LABELS[provider];
+    // Read when said, not narrowed by the look at it below: the project can become read-only while npm runs.
+    const readOnlyReason = (): string => s.readOnly?.reason ?? READ_ONLY;
+    const gone = () => this.session !== s || !!this.closing;
+    const stopped = () => (gone() ? HOST_TOOLS_CLOSED : signal?.aborted ? HOST_TOOLS_CANCELLED : null);
+    const halt = stopped();
+    if (halt) return halt;
+    const before = await readConfig(s.dir);
+    if (before['package.json'] === null) return null;
+    const missing = missingHostTools(before['package.json'], provider);
+    // Being set up by something else (a new project's install, say): the build waits for that as it always has.
+    if (!missing.length && (opts.declareOnly || this.toolsWork.running > 0 || !(await this.hostToolsUnset(s, provider)))) return null;
+    // A read-only project's build runs from a copy, with what it has: one that declares them says the rest as ever.
+    if (s.readOnly) return missing.length ? `This project is read-only, so the build tools for ${host} can’t be added to it, and the site can’t be built for ${host}.` : null;
+    // What npm starts from is what was trusted, byte for byte.
+    if (!(await isTrusted(s.dir, hashConfig(before)))) return TRUST_CHANGED;
+    opts.onSetup?.();
+    let files: PackageFiles | null = null;
+    let npmrc: string | null = null;
+    let specs: string[] = [];
+    if (missing.length) {
+      // Registered before anything is waited for: a close or takeover from here on stops npm, as it stops an install.
+      const abort = new AbortController();
+      this.prepareAbort = abort;
+      const stop = () => abort.abort();
+      if (signal?.aborted) stop();
+      else signal?.addEventListener('abort', stop, { once: true });
+      try {
+        try {
+          specs = hostToolSpecs(missing, await fs.readFile(join(templateFiles(), 'package.json'), 'utf8'));
+          // Read to see it unchanged when the files are written: npm settings that can't be read are never taken for none.
+          npmrc = await readNpmrc(s.dir);
+        } catch (e) {
+          return `The build tools for ${host} couldn’t be added to the project: ${(e as Error).message}`;
+        }
+        const halted = stopped();
+        if (halted) return halted;
+        try {
+          // Worked out from the public registry alone, whatever any npm settings say (but the network ones): the lock is trusted unreviewed.
+          files = await resolvePackageFiles({ 'package.json': before['package.json'], 'package-lock.json': before['package-lock.json'] ?? '', '.npmrc': npmrc }, 'install', ['--save-dev', '--save-exact'], specs, abort.signal, { publicRegistry: true });
+        } catch (e) {
+          return stopped() ?? (abort.signal.aborted ? readOnlyReason() : hostToolsFailure(provider, e));
+        }
+      } finally {
+        signal?.removeEventListener('abort', stop);
+        if (this.prepareAbort === abort) this.prepareAbort = null;
+      }
+      const problem = hostToolsResolvedProblem(before['package.json'], files['package.json'], specs);
+      if (problem) return `The build tools for ${host} weren’t added: ${problem}`;
+      const source = hostToolsLockProblem(provider, before['package-lock.json'] ?? '', files['package-lock.json']);
+      if (source) return source;
+      const halted = stopped();
+      if (halted) return halted;
+    }
+    await this.stopPreview();
+    // The preview starts again unless setting the tools up failed: it would only fail the same way, and says why already.
+    let failed = false;
+    try {
+      if (files) {
+        const resolved = files;
+        let said: string | null = null;
+        let done: (() => void) | null = null;
+        try {
+          const wrote = await this.writeFence(s)(async () => {
+            if (gone()) return void (said = HOST_TOOLS_CLOSED);
+            // Called off while the preview stopped: nothing is written.
+            if (signal?.aborted) return void (said = HOST_TOOLS_CANCELLED);
+            // The website tools are changing from here: a website build copying them meanwhile is called off (toolsWork).
+            done = this.changingTools();
+            // Right before the files are replaced, the build settings and npm settings are still what npm started from.
+            const ready = async () => {
+              const now = await readConfig(s.dir);
+              return !CONFIG_FILES.some((f) => now[f] !== before[f]) && (await readNpmrc(s.dir).catch(() => undefined)) === npmrc;
+            };
+            if (!(await writePackageFiles(s.dir, resolved, before, ready))) return void (said = `The project’s build settings changed while the build tools for ${host} were being worked out, so nothing was changed. Publish again.`);
+            this.toolsLooked.delete(s);
+            // Set up for these files from here on, by this build or, should it stop or fail, by the next.
+            this.hostToolsPending.set(s, hashConfig({ ...before, ...resolved }));
+            try {
+              // Trusted as written, with the rest of the build settings as they were trusted.
+              await trust(s.dir, hashConfig({ ...before, ...resolved }));
+            } catch (e) {
+              said = `The build tools for ${host} were added, but saving the package files as trusted failed (${(e as Error).message}). Restart SiteOrigin Builder to review them.`;
+            }
+          });
+          if (!wrote) said ??= stopped() ?? readOnlyReason();
+        } catch (e) {
+          said = `The project’s package files couldn’t be written: ${friendlyError((e as Error).message)}`;
+        } finally {
+          (done as (() => void) | null)?.();
+        }
+        if (said) return said;
+      }
+      const halted = stopped();
+      if (halted) return halted;
+      // The host builds from the package files: the preview, starting again, sets the tools up here.
+      if (opts.declareOnly) return null;
+      const set = await this.setUpTools(s, null, signal);
+      if (set.ok) {
+        this.hostToolsPending.delete(s);
+        return null;
+      }
+      if ('error' in set && set.error !== undefined && !gone() && !signal?.aborted) {
+        failed = true;
+        return hostToolsFailure(provider, set.error);
+      }
+      return stopped() ?? readOnlyReason();
+    } finally {
+      // Queued behind this work, not waited for: the build goes ahead while the preview starts again.
+      if (!failed && !gone()) void this.startRuntime().catch(() => undefined);
+    }
   }
 
   /** The website tools in the project's folder are being changed until the function returned is called (toolsWork). */
@@ -5581,6 +5851,34 @@ export class Controller {
   }
 
   /**
+   * Run `fn` while no edit of the open project is being made (ProjectSession.exclusive), or at once when none is open:
+   * a reload of development themes (#3781) looks at the themes the project needs and swaps them in one turn.
+   */
+  whileProjectQuiet<T>(fn: () => Promise<T>): Promise<T> {
+    const session = this.session;
+    return session ? session.exclusive(fn) : fn();
+  }
+
+  /** The themes the open project needs (ProjectSession.themeIdsInUse): none when no project is open. */
+  themeIdsInUse(): string[] {
+    return this.session?.themeIdsInUse() ?? [];
+  }
+
+  /**
+   * The theme packs were loaded again with a development release rebuilt (#3781): the open project's files follow its
+   * theme as it now is (ProjectSession.themesReloaded), and the editor is sent its theme updates worked out afresh.
+   */
+  async themesReloaded(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    const made = await session.themesReloaded().catch((e: Error) => {
+      console.warn(`The open project's files were not made again after the themes were reloaded: ${e.message}`);
+      return false;
+    });
+    if (!made && this.session === session) this.broadcast();
+  }
+
+  /**
    * Import a theme's sample pictures into the open project's library, under the IDs its content names them by
    * (sampleAssetId), before one of its page layouts or patterns is placed: the content then shows them. Pictures
    * already there are left as they are.
@@ -6149,39 +6447,116 @@ export class Controller {
 
   /**
    * Put `next` under review, letting go of the one it replaces and its plan on disk, and stopping any download of its
-   * pictures: those it downloaded go too, once the download has ended, unless `next` (read again from it) keeps them.
+   * pictures: those it downloaded and the site it kept go too, once the download or read of it has ended, unless
+   * `next` (read again from it) keeps them.
    */
   private setPostImport(next: Controller['postImport']): void {
     const old = this.postImport;
     this.postImport = next;
     if (old && old !== next) {
       this.dropReview(old.stored);
-      this.letGoOfDownloads(old, next);
+      this.letGoOf(old, next);
     }
   }
 
-  /** Stop `old`'s download, and remove its downloaded pictures once it has ended, unless `next` keeps them. */
-  private letGoOfDownloads(old: PendingPostImport, next: PendingPostImport | null): void {
+  /**
+   * Stop `old`'s download, and once it and any read of its kept site have ended, remove its downloaded pictures and
+   * that site, unless `next` keeps them.
+   */
+  private letGoOf(old: PendingPostImport, next: PendingPostImport | null): void {
     old.downloading?.abort.abort();
+    const ended = Promise.allSettled([old.downloading?.done, old.reading]);
     const store = old.downloads;
-    if (!store || next?.downloads === store) return;
-    const ended = old.downloading?.done ?? Promise.resolve();
-    void this.trackReview(ended.catch(() => undefined).then(() => dropDownloads(store)));
+    if (store && next?.downloads !== store) void this.trackReview(ended.then(() => dropDownloads(store)));
+    const site = old.site;
+    if (site && next?.site !== site) void this.trackReview(ended.then(() => dropPlan(site)));
   }
 
   /**
-   * Choose a WordPress export or a folder of Markdown posts (the chooser, unless `path` is given), read it in the
-   * import reader, and plan the import into collection `collectionId` (null: Posts, made when the project has none),
-   * writing nothing. The review replaces any earlier one.
+   * Import (#3695): the file or folder at `source` (dropped on Import, or chosen in its chooser for one) is told apart by
+   * what it holds, never its name, and read by its own import for `target`, writing nothing. A WordPress export or a
+   * folder of Markdown posts is reviewed for import into `target.collectionId` (null: Posts, made by the import when the
+   * project has none); a spreadsheet or JSON file of records is read as a table for that collection to map, when it is
+   * one of records; anything else says what it looks like. A review of posts replaces any earlier one.
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path?: string, requestId?: string): Promise<PostImportReviewResult> {
+  async reviewContentImport(opening: string, target: ContentImportTarget, source: ContentImportSource, requestId?: string): Promise<ContentImportResult> {
+    const s = this.session;
+    const closed = { ok: false as const, message: 'The project was closed before the file could be read.' };
+    if (!s || opening !== this.workspaceKey || this.closing) return closed;
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // Where it goes, as the project is now: Posts, when none is named, is the project's Posts once it has one, whatever
+    // that holds.
+    const into = () => {
+      const id = target.collectionId ?? (!target.pages ? POSTS_COLLECTION_ID : null);
+      return id !== null && Object.hasOwn(s.state.collections, id) ? s.state.collections[id] : undefined;
+    };
+    // A collection that can take nothing (gone, synced, or of articles without pages or text) says so before a chooser opens.
+    const offer = importOffer(s.state, target);
+    if (offer.refused) return { ok: false, message: offer.note ?? 'That collection is no longer in the project.' };
+    // Its place in line among reviews, taken before anything is waited for: one asked for later replaces it, and it
+    // never replaces a review asked for after it, whichever is read first.
+    const generation = ++this.postReviews;
+    // A read for an earlier review is no one's now: its reader goes at once, not when it finishes (#3691).
+    this.postRead?.abort.abort();
+    /** Why it can't go on, once something has been waited for: the project closed or switched, or became read-only. */
+    const gone = (): ContentImportResult | null => (this.session !== s || opening !== this.workspaceKey || this.closing ? closed : s.readOnly ? { ok: false, message: s.readOnly.reason } : null);
+    let path: string;
+    if ('path' in source) path = source.path;
+    else {
+      // Unfiltered: what is chosen is told apart by what it holds. One chooser can't take both files and folders on
+      // Windows and Linux, so Import asks for one or the other on every platform.
+      const where = target.pages ? 'the site' : (into()?.settings.name ?? 'Posts');
+      const r = await dialog.showOpenDialog(this.getWindow()!, { title: `Import into ${where}`, buttonLabel: 'Read', properties: [source.choose === 'folder' ? 'openDirectory' : 'openFile'] });
+      if (r.canceled || !r.filePaths[0]) return gone() ?? { ok: false };
+      path = r.filePaths[0];
+    }
+    const left = gone();
+    if (left) return left;
+    let kind: ImportKind;
+    try {
+      kind = await identifyImport(path);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return gone() ?? { ok: false, message: `“${basename(path)}” can’t be read: ${code === 'ENOENT' ? 'it is no longer there' : code === 'EACCES' || code === 'EPERM' ? 'this app isn’t allowed to open it' : (e as Error).message.replace(/\.$/, '')}.` };
+    }
+    const after = gone();
+    if (after) return after;
+    // Overtaken by a later Import while it was chosen or looked at: that one's review stands.
+    if (generation !== this.postReviews) return { ok: false };
+    const c = into();
+    const records = !target.pages && !!c && collectionKind(c.settings) === 'structured';
+    if (kind.kind === 'other') return { ok: false, message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : 'Import takes a WordPress export or a folder of Markdown posts here.')}` };
+    if (kind.kind === 'records') {
+      const what = `“${basename(path)}” looks like ${kind.format === 'json' ? 'a JSON file' : 'a spreadsheet'} of records.`;
+      if (!records || !c) return { ok: false, message: `${what} Records are imported into a collection of records: choose Import… in its options in Content.` };
+      const r = await this.readRecordFile(opening, c.settings.id, path, kind.format);
+      return gone() ?? (r.ok ? { ok: true, kind: 'records', collectionId: c.settings.id, table: r.table } : r);
+    }
+    // From Pages, a WordPress export's pages become the site's, and its posts (or a Markdown folder's) go into Posts.
+    // With `requestId`, its read's progress comes as `posts:readProgress` events, and stopPostRead cancels it (#3691).
+    const r = await this.reviewPostImport(kind.kind, opening, target.pages ? null : target.collectionId, path, requestId);
+    // Read while the project closed or became read-only: a review that could never be imported is let go of.
+    const lost = gone();
+    if (lost) {
+      if (r.ok) this.cancelPostImport(r.preview.id);
+      return lost;
+    }
+    return r.ok ? { ok: true, kind: 'posts', preview: r.preview } : r;
+  }
+
+  /**
+   * Read the WordPress export or folder of Markdown posts at `path` in the import reader, and plan the import into
+   * collection `collectionId` (null: Posts, made when the project has none), writing nothing. The review replaces any
+   * earlier one. `requestId` names the read's progress events and its cancel (#3691).
+   */
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string): Promise<PostImportReviewResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // A collection posts can't go into says so before a chooser opens. An import into Posts brings a WordPress export's
-    // pages too (#1847), which need nothing of Posts: one of pages alone still comes in, and the review says why the
-    // posts of any other can't.
+    // A collection posts can't go into says so before anything is read. An import into Posts brings a WordPress
+    // export's pages too (#1847), which need nothing of Posts: one of pages alone still comes in, and the review says
+    // why the posts of any other can't.
     const target = postImportTargetProblem(s.state, collectionId);
     const pagesMayCome = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
     if (target && !pagesMayCome) return { ok: false, message: target };
@@ -6189,36 +6564,31 @@ export class Controller {
     const generation = ++this.postReviews;
     // A read for an earlier review is no one's now: its reader goes at once, not when it finishes.
     this.postRead?.abort.abort();
-    let file = path;
-    if (!file) {
-      // The chooser names the collection the posts go into, when it is there already.
-      const into = collectionId !== null && Object.hasOwn(s.state.collections, collectionId) ? ` into ${s.state.collections[collectionId].settings.name}` : '';
-      const r =
-        kind === 'wordpress'
-          ? await dialog.showOpenDialog(this.getWindow()!, { title: collectionId === null || collectionId === POSTS_COLLECTION_ID ? 'Import posts and pages from WordPress' : `Import posts${into} from WordPress`, buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
-          : await dialog.showOpenDialog(this.getWindow()!, { title: `Import a folder of Markdown posts${into}`, buttonLabel: 'Read', properties: ['openDirectory'] });
-      if (r.canceled || !r.filePaths[0]) return { ok: false };
-      file = r.filePaths[0];
-    }
-    if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
-    return this.planReview(s, opening, { kind, file, collectionId }, undefined, () => generation === this.postReviews, undefined, false, [], requestId);
+    return this.planReview(s, opening, { kind, file: path, collectionId }, undefined, () => generation === this.postReviews, undefined, false, [], requestId);
   }
 
   /**
-   * Read review `id`'s WordPress export again with the post types `postTypes` chosen (#2132), into the same collection,
-   * and put the new review in its place once it is ready. Until then review `id` is still the one under review: one
-   * that can't be read leaves it so, and one canceled or replaced meanwhile is no one's.
+   * Plan review `id`'s WordPress export again with the post types `postTypes` chosen (#2132), into the same collection,
+   * from the site its first read kept (#3699), and put the new review in its place once it is ready. Until then review
+   * `id` is still the one under review: one that can't be planned leaves it so, and one canceled or replaced meanwhile
+   * is no one's.
    */
-  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = []): Promise<PostImportReviewResult> {
+  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[]): Promise<PostImportReviewResult> {
     const s = this.session;
     const pending = this.postImport;
-    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
+    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
     if (!s || pending.session !== s || opening !== pending.opening || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the posts could be read.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     // One read again at a time: the first decides what the review becomes.
-    if (pending.refreshing) return { ok: false, message: 'The export is already being read again.' };
+    if (pending.refreshing) return { ok: false, message: 'The review is already being updated.' };
     const offered = new Set(pending.read.postTypes);
     if (pending.read.kind !== 'wordpress' || postTypes.some((t) => !offered.has(t))) return { ok: false, message: 'Those post types can’t be imported.' };
+    // The custom fields ticked (#3879), among those the review offered; left out, the ones it brings.
+    const fieldsOffered = new Set([...pending.read.customFields, ...pending.read.chosenFields]);
+    if (customFields?.some((k) => !fieldsOffered.has(k))) return { ok: false, message: 'Those custom fields can’t be imported.' };
+    // A tick this review can't show (its post types aren't chosen now) stays as it was.
+    const shown = new Set(pending.read.customFields);
+    const fields = customFields ? [...customFields, ...pending.read.chosenFields.filter((k) => !shown.has(k))] : pending.read.chosenFields;
     // Only the addresses this review showed the author, for the way of importing they chose (#2131).
     const urls = download ? pending.offer[download] : undefined;
     if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
@@ -6228,22 +6598,26 @@ export class Controller {
     const generation = this.postReviews;
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
+    const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id, fields);
+    pending.reading = planned;
     try {
-      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id);
+      return await planned;
     } finally {
       pending.refreshing = false;
+      if (pending.reading === planned) pending.reading = undefined;
     }
   }
 
   /**
    * Read `read.file` in the import reader and plan its import into `read.collectionId`, writing nothing, then put the
    * review in place of any other while `current()` says it is still wanted. `postTypes`: the WordPress post types read
-   * as posts, the reader's default without.
+   * as posts, the reader's default without. A WordPress review's first read keeps the site it read (#3699), and a review
+   * read again converts the site its review kept, never reading the export again.
    */
   private async planReview(
     s: ProjectSession,
     opening: string,
-    { kind, file, collectionId }: Omit<PostReviewRead, 'postTypes'>,
+    { kind, file, collectionId }: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId'>,
     postTypes: string[] | undefined,
     wanted: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
@@ -6253,7 +6627,9 @@ export class Controller {
     /** The starter pages imported pages take the place of (#3097), by the keys the review offered them by. */
     replaceStarter: string[] = [],
     /** Names the read's progress events and its cancel (#3691). */
-    requestId?: string
+    requestId?: string,
+    /** The custom fields the posts bring (#3879), by meta key. */
+    customFields: string[] = []
   ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     // Another review began while the chooser was open: this one is no one's, and its reader never starts.
@@ -6266,10 +6642,36 @@ export class Controller {
     const current = () => wanted() && !signal.aborted;
     const name = basename(file);
     const report = (progress: PostReadProgress | null) => {
-      if (requestId && this.postRead === reading && !signal.aborted) this.send('posts:readProgress', { requestId, name, progress } satisfies PostReadProgressEvent);
+      if (requestId && this.postRead === reading && !signal.aborted) this.send('posts:readProgress', { requestId, name, kind, progress } satisfies PostReadProgressEvent);
     };
     const review = perf.span('posts.review', { kind });
+    // The site this review keeps (#3699): its review's, or one this first read keeps, which is this call's to remove
+    // until the review it makes is put in place.
+    let site = again?.from.site ?? null;
+    let ownSite: StoredPlan | null = null;
+    // Settles once this call has let go of a site it kept (settleReviews waits for it).
+    let settled: (() => void) | undefined;
     try {
+      let keeping: SiteKeeping | undefined;
+      if (site) keeping = { from: { file: site.file, bytes: site.bytes, sha256: site.sha256 } };
+      else if (kind === 'wordpress' && !again) {
+        // From here a close waits for this call to make, and let go of, the site it keeps.
+        void this.trackReview(new Promise<void>((done) => (settled = done)));
+        try {
+          const root = this.postReviewRoot();
+          await (this.reviewsSwept ??= sweepPlans(root));
+          // Closed or let go of meanwhile: nothing is made for it.
+          if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+          if (!current()) return { ok: false };
+          const made = await this.trackReview(siteFolder(root));
+          ownSite = { dir: made.dir, file: made.file, bytes: 0, sha256: '' };
+          keeping = { keep: made.file };
+        } catch {
+          return { ok: false, message: 'The posts could not be read: there was no room on this computer to keep what was read. Check that there is space on the disk, then choose Import… again.' };
+        }
+        if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+        if (!current()) return { ok: false };
+      }
       // The pages the reader links to and the project the plan is made against are the same revision of it.
       const revision = s.revision;
       const pages = readerPages(s.state);
@@ -6282,10 +6684,20 @@ export class Controller {
         const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
         // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
         report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
-        source = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report });
+        const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}) });
+        if (ownSite) {
+          // What the reader says it wrote, taken only as a size and a digest: the file is the one made here.
+          const { kept } = got;
+          if (!kept || !Number.isSafeInteger(kept.bytes) || kept.bytes <= 0 || !/^[0-9a-f]{64}$/.test(String(kept.sha256))) throw new Error(`${basename(file)} was read, but the review could not keep what was read.`);
+          site = { ...ownSite, bytes: kept.bytes, sha256: kept.sha256 };
+        }
+        delete got.kept;
+        source = got;
       } catch (e) {
         // Cancelled, or replaced by another review: nothing to say. Stopped by the project closing: it says so.
         if (e instanceof ReadStopped) return this.session !== s || opening !== this.workspaceKey || this.closing ? closed : { ok: false };
+        // Let go of meanwhile, a read that failed is no one's to explain.
+        if (!current()) return { ok: false };
         return { ok: false, message: (e as Error).message };
       } finally {
         read();
@@ -6295,7 +6707,7 @@ export class Controller {
       if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
       // Another review began meanwhile: this one is no one's, so it is not planned.
       if (!current()) return { ok: false };
-      if (s.revision !== revision) return { ok: false, message: 'The project changed while the posts were being read. Choose Import posts again.' };
+      if (s.revision !== revision) return { ok: false, message: 'The project changed while the posts were being read. Choose Import… again.' };
       // The pictures the author asked to download (#2131), only those still missing from the posts read now, then what
       // came of every download so far. Nothing asks the web otherwise.
       let downloads = again?.from.downloads ?? null;
@@ -6325,14 +6737,14 @@ export class Controller {
           }
           if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
           if (!current()) return { ok: false };
-          if (s.revision !== revision) return { ok: false, message: 'The project changed while the pictures were being downloaded. Choose Import posts again.' };
+          if (s.revision !== revision) return { ok: false, message: 'The project changed while the pictures were being downloaded. Choose Import… again.' };
         }
       }
       applyDownloads(source.media, downloads);
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
-      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}), ...(replaceStarter.length ? { replaceStarter } : {}) });
+      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}), ...(replaceStarter.length ? { replaceStarter } : {}), ...(customFields.length ? { customFields } : {}) });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
       if (!plan.problems.length) {
@@ -6341,13 +6753,13 @@ export class Controller {
           await (this.reviewsSwept ??= sweepPlans(root));
           stored = await this.trackReview(storePlan(plan, root));
         } catch {
-          return { ok: false, message: 'The posts were read, but their review could not be kept on this computer. Check that there is space on the disk, then choose Import posts again.' };
+          return { ok: false, message: 'The posts were read, but their review could not be kept on this computer. Check that there is space on the disk, then choose Import… again.' };
         }
         // Still this project's latest review, and checked against the very revision it was made for.
         const gone = this.session !== s || opening !== this.workspaceKey || this.closing;
         if (gone || !current() || s.revision !== revision) {
           this.dropReview(stored);
-          return gone ? closed : !current() ? { ok: false } : { ok: false, message: 'The project changed while the posts were being read. Choose Import posts again.' };
+          return gone ? closed : !current() ? { ok: false } : { ok: false, message: 'The project changed while the posts were being read. Choose Import… again.' };
         }
       }
       // What the review shows, then the engine's check, which spends the plan's posts: only its problems are read after.
@@ -6375,10 +6787,14 @@ export class Controller {
       }
       // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
       // into its place), each only when it is the very file found.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) }, downloads, offer });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer });
+      ownSite = null;
       return { ok: true, preview };
     } finally {
       if (this.postRead === reading) this.postRead = null;
+      // A first read whose review never came: the site it kept goes, its read having ended.
+      if (ownSite) this.dropReview(ownSite);
+      settled?.();
       review();
     }
   }
@@ -6407,22 +6823,25 @@ export class Controller {
 
   private async commitPostImportNow(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
     const pending = this.postImport;
-    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
-    if (pending.refreshing) return { ok: false, message: 'The export is being read again with the post types chosen. Import once its review shows.' };
-    // Taken, once: its plan on disk and its downloaded pictures go whatever comes of it.
+    if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
+    if (pending.refreshing) return { ok: false, message: 'The review is being updated with the choices made. Import once it shows.' };
+    // Taken, once: its plan on disk and its downloaded pictures go whatever comes of it. The site it kept is not
+    // needed to import it, so it goes now.
     this.postImport = null;
+    this.dropReview(pending.site);
+    pending.site = null;
     try {
       return await this.commitPending(pending, opening, addToNavigation, existing);
     } finally {
       this.dropReview(pending.stored);
-      this.letGoOfDownloads(pending, null);
+      this.letGoOf(pending, null);
     }
   }
 
   private async commitPending(pending: NonNullable<Controller['postImport']>, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
     const s = this.session;
     const closed = { ok: false, message: 'The project was closed before the posts could be imported.' };
-    const stale = { ok: false, message: 'The project changed while the import was being reviewed, so nothing was imported. Choose Import posts again to see what it would do now.' };
+    const stale = { ok: false, message: 'The project changed while the import was being reviewed, so nothing was imported. Choose Import… again to see what it would do now.' };
     const busy = { ok: false, message: 'The AI is making changes. Stop it before importing posts.' };
     const open = () => !!s && this.session === s && s === pending.session && opening === pending.opening && opening === this.workspaceKey && !this.closing;
     if (!s || !open()) return closed;
@@ -6435,7 +6854,7 @@ export class Controller {
     try {
       plan = selectPlan(await loadPlan<PostImportPlan>(pending.stored), existing);
     } catch {
-      return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import posts again.' };
+      return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import… again.' };
     }
     // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
     const newPages = plan.pages.filter((p) => !p.existing).length;
@@ -6635,29 +7054,18 @@ export class Controller {
   }
 
   /**
-   * Choose a spreadsheet (.csv) or JSON file of records to import into collection `collectionId` of the project open as
-   * `opening` (the chooser, unless `path` is given) and read it as a table, writing nothing (#1917). The editor maps its
-   * columns, reviews the import and commits it as one change.
+   * Read the spreadsheet (.csv) or JSON file of records at `file` (`format` says which: by its name without) to import
+   * into collection `collectionId` of the project open as `opening`, as a table, writing nothing (#1917). The editor
+   * maps its columns, reviews the import and commits it as one change.
    */
-  async readRecordFile(opening: string, collectionId: string, path?: string): Promise<RecordFileResult> {
+  async readRecordFile(opening: string, collectionId: string, file: string, format?: RecordFormat): Promise<RecordFileResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the file could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    // A collection the file can't go into says so before a chooser opens.
+    // A collection the file can't go into says so before anything is read.
     const target = recordImportTargetProblem(s.state, collectionId);
     if (target) return { ok: false, message: target };
-    let file = path;
-    if (!file) {
-      const r = await dialog.showOpenDialog(this.getWindow()!, {
-        title: `Import into ${s.state.collections[collectionId].settings.name} from a file`,
-        buttonLabel: 'Read',
-        properties: ['openFile'],
-        filters: [{ name: 'Spreadsheet (CSV) or JSON', extensions: ['csv', 'tsv', 'json'] }]
-      });
-      if (r.canceled || !r.filePaths[0]) return { ok: false };
-      file = r.filePaths[0];
-    }
     if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
     const name = basename(file);
     const read = await readTextFile(file, MAX_RECORD_FILE_BYTES);
@@ -6669,7 +7077,7 @@ export class Controller {
     const text = read.text;
     if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
     try {
-      return { ok: true, table: readRecordTable(name, text) };
+      return { ok: true, table: readRecordTable(name, text, format) };
     } catch (e) {
       return { ok: false, message: e instanceof RecordFileError ? e.message : `${name} can’t be read: ${(e as Error).message}` };
     }

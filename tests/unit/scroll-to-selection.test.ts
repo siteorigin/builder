@@ -5,13 +5,13 @@
  * started, and a section moved from the keyboard is still in its old place until the site's hot update has the move.
  * The author scrolling or clicking meanwhile has the last word.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { bridge as bundled } from './bridge-script';
 
 // The site's hot updates, played by the test: `window.applyRevision(n)` is a batch's revision arriving.
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8').replaceAll('import.meta.hot', 'window.__hot');
+const bridge = bundled.replaceAll('import.meta.hot', 'window.__hot');
 const browserInstalled = existsSync(chromium.executablePath());
 
 const SECTIONS = ['hero', 'about', 'team', 'faq', 'contact', 'footer'];

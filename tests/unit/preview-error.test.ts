@@ -37,7 +37,7 @@ describe('errorComponent', () => {
 
   it('takes the frame nearest the throw', () => {
     const stack = `Error: boom
-    at http://h/src/lib/siteorigin/generated/theme-hero-alt.svelte:3:1
+    at http://h/src/lib/siteorigin/generated/theme-hero_alt.svelte:3:1
     at http://h/src/lib/siteorigin/generated/theme-hero.svelte:9:1`;
     expect(errorComponent([stack], components, DIR)).toBe('theme.hero-alt');
   });

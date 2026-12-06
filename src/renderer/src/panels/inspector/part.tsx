@@ -21,7 +21,7 @@ import { useRevealedItem, CountsLinks, PropField, ScalarField, ContactMismatch }
 import { asCodeTakes } from '../../lib/richtext';
 import { StyleControls } from '../StyleControls';
 import { useStyleCopyItems } from '../StylePaste';
-import { resolveRef, refLabel, placedFeedRows } from '../../lib/model';
+import { resolveRef, refLabel, placedFeedRows } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
 import { openPost } from '../../lib/actions';
 import { unlinkedAt, hideButtonOp, unlinkedNote } from '../../lib/unlinked';

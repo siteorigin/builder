@@ -2,8 +2,7 @@
  * The stress tables (#3448): the shared fixtures, Component Studio's samples and inspect_component's cases made of
  * them, and, in a real browser, what the inspection reports for a table component that clips at phone width.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
@@ -16,9 +15,10 @@ import { tableFixture, tableSamples } from '@engine/table-fixtures';
 import { normalizeProp } from '@engine/values';
 import { digestComponentInspection, inspectionSteps, planComponentInspection, resolveInspectTarget, type InspectTarget } from '@agent/component-inspection';
 import { previewSpec } from '../../src/main/runtime/component-preview';
-import { sampleChanges, studioSampleProps } from '../../src/renderer/src/lib/studio-samples';
-import { studioSpec } from '../../src/renderer/src/lib/studio';
+import { sampleChanges, studioSampleProps } from '@shared/studio-samples';
+import { studioSpec } from '@shared/studio';
 import { removeRendered, serverHtml } from './generated-site';
+import { bridge } from './bridge-script';
 
 const START: TableValue = {
   columns: [{ id: 'col_day', label: 'Day', align: 'end' }],
@@ -167,7 +167,6 @@ describe('stress tables', () => {
   });
 });
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ROUTE = '/__siteorigin/component/abcdefabcdefabcdef/';
 

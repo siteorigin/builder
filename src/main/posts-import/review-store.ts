@@ -1,5 +1,6 @@
 /**
- * A posts import's plan kept on disk while the author reviews it (#1047). A plan carries every post's text (up to 1,000
+ * A posts import's plan kept on disk while the author reviews it (#1047), and the site its first read kept (#3699,
+ * kept-site.ts), which the import reader writes into a folder made here. A plan carries every post's text (up to 1,000
  * posts, each up to what a post holds), and a review can sit open for as long as the author likes, so the main
  * process keeps only where the plan is and the digest of what was written. It is written once, whole, into a private
  * folder of its own under the app's data folder, and read back only by the import it was made for, which takes it
@@ -64,8 +65,21 @@ export async function sweepPlans(root: string): Promise<void> {
   await Promise.all(left.map((name) => fs.rm(join(root, name), { recursive: true, force: true }).catch(() => undefined)));
 }
 
-/** Remove a stored plan's folder; one already gone is fine. */
+/**
+ * A new private folder inside `root` for the site a review's first read keeps (#3699), and the file in it the import
+ * reader writes it to: removed with dropPlan, like a plan's.
+ */
+export async function siteFolder(root: string): Promise<{ dir: string; file: string }> {
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
+  const dir = await fs.mkdtemp(join(root, 'read-'));
+  return { dir, file: join(dir, 'site.bin') };
+}
+
+/**
+ * Remove a stored plan's or kept site's folder; one already gone is fine. A file the import reader had open a moment
+ * ago may still be held while it ends (Windows refuses to remove one held), so the removal is tried again for a while.
+ */
 export async function dropPlan(stored: Pick<StoredPlan, 'dir'> | null | undefined): Promise<void> {
   if (!stored) return;
-  await fs.rm(stored.dir, { recursive: true, force: true }).catch(() => undefined);
+  await fs.rm(stored.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
 }

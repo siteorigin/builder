@@ -5,7 +5,7 @@
  */
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { swapTarget } from '@engine/swap';
-import { definitionRole } from './insert-at';
+import { definitionRole } from '@shared/insert-at';
 import { quickItems } from './inline-insert';
 
 export interface SwapChoice {

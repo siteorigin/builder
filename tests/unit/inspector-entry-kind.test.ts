@@ -13,7 +13,7 @@ import type { EditOperation } from '@shared/ops';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { starterCollectionOps } from '../../src/renderer/src/lib/content';
+import { starterCollectionOps } from '@shared/content';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://inspector-entry-kind.test';

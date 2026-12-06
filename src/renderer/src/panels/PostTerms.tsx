@@ -13,7 +13,7 @@ import { DraftInput, Modal, Tabs } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { trackApply } from '../lib/pending';
 import { postAt, type PostRef } from '../lib/posts';
-import { entriesCount, entryNounLower, pluralNoun, termNoun, termsEmptyNote } from '../lib/content';
+import { entriesCount, entryNounLower, pluralNoun, termNoun, termsEmptyNote } from '@shared/content';
 
 /**
  * The groupings a post is filed under: those its collection declares (the blog starts with categories and tags). One

@@ -1,10 +1,10 @@
 import { ArrowLeft, Eye, Newspaper, FileText, House, MousePointerClick } from 'lucide-react';
 import type { ProjectState } from '@shared/types';
 import { postShown, postAt } from '../../lib/posts';
-import { entryNounLower, isArticleCollection, previewShowingNote, isReadOnlyCollection } from '../../lib/content';
+import { entryNounLower, isArticleCollection, previewShowingNote, isReadOnlyCollection } from '@shared/content';
 import { useStore, setState } from '../../store';
 import { Field } from '../../components/ui';
-import { sampleEntries } from '../../lib/template-view';
+import { sampleEntries } from '@shared/template-view';
 import { Header, LEVEL, Section } from './chrome';
 import { OwnerScope } from './scopes';
 

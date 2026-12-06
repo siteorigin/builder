@@ -47,7 +47,7 @@ const { applyOperations, assetUsages, captureClipboard } = await import('@engine
 const { validateState } = await import('@engine/validate');
 const { createStarterState } = await import('@catalogue/starters');
 const { downloadName, generateProject, resolveLink, RUNTIME_DIR, LINK_SVELTE } = await import('@generator/index').then(async (g) => ({ ...g, LINK_SVELTE: (await import('@generator/runtime-files')).LINK_SVELTE }));
-const { describeLink, findContent, planReplace } = await import('../../src/renderer/src/lib/find-content');
+const { describeLink, findContent, planReplace } = await import('@shared/find-content');
 const { normalizeImage } = await import('@engine/values');
 const { documentLabels } = await import('../../src/renderer/src/lib/documents');
 const { sha } = await import('../../src/main/project/fsutil');

@@ -6,10 +6,10 @@ import type { ComponentDefinition, ElementRef, ImageNode, InstanceNode, LinkNode
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
-import { readField } from '../../src/renderer/src/lib/held';
+import { readField } from '@shared/held';
 import { ProjectSession } from '../../src/main/project/session';
 import { defaultReach, designContent, designContentOp, forwardedProp, propDefaultOp, reachText } from '../../src/renderer/src/lib/design-content';
-import { definitionView, descOf, placementsOn, throughPlacement } from '../../src/renderer/src/lib/model';
+import { definitionView, descOf, placementsOn, throughPlacement } from '@shared/model';
 import { placeSplitHero, servicesGrid, testimonials } from './fixtures/definition-tools-designs';
 
 const home = (s: ProjectState) => s.pages[s.site.homePageId];

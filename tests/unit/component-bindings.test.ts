@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { blocksSaving, validateState } from '@engine/validate';
-import { generateProject } from '@generator/index';
+import { defKey, generateProject } from '@generator/index';
 import { usedIcons } from '@generator/runtime-files';
 import { P, eq, item, ne, prop, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR as FOUNDATION, projectDesign } from './fixtures/packs';
@@ -362,7 +362,7 @@ describe('properties that choose a tag, a variant and an accessible name (#90)',
     const [big, quiet] = placements(await renderHome(s), def);
     const root = nodeClass(def, 'root');
     const gridRoot = nodeClass(grid, grid.tree!.rootIds[0]);
-    const toneClass = (t: string) => `so-${grid.id.replace(/[^a-zA-Z0-9]/g, '-')}--tone-${t}`;
+    const toneClass = (t: string) => `so-${defKey(grid.id)}--tone-${t}`;
     expect(big).toMatch(new RegExp(`^<article\\b[^>]*\\b${root}\\b`));
     expect(big).toMatch(/<h1\b[^>]*>Big welcome<\/h1>/);
     expect(openTag(big, gridRoot)).toContain(toneClass(tones[1]));

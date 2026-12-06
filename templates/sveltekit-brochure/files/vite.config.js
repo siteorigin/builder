@@ -396,6 +396,8 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 	const day = buildDay();
 	const catalog = command === 'build' ? await storeCatalog(settings) : { products: [], collections: [], market: null, digest: '' };
 	return {
+		// Vite's cache is the project's own, beside SvelteKit's generated files, wherever its packages are installed.
+		cacheDir: '.svelte-kit/cache/vite',
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
 		css: { lightningcss: { errorRecovery: true } },

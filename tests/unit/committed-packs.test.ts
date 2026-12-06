@@ -198,6 +198,18 @@ describe('the committed theme releases', () => {
     expect(problems[0]).toMatch(/^resources\/packs\/foundation: its code does not match its manifest\. Component features\.grid: .*eyebrow/);
   });
 
+  it('refuse a release whose code reads CSS variables as the theme contract forbids, as building it would (#3798)', async () => {
+    const root = committedCopy();
+    repin(root, 'foundation', (m) => {
+      const grid = m.components.find((c) => c.componentId === 'features.grid')!;
+      // Another theme's token read with a fallback is fine; a misspelt core token behind one is not.
+      grid.source = grid.source!.replace('</style>', ':global(.x) { color: var(--so-color-sparkle, red); background: var(--so-color-brnd, red); }\n</style>');
+    });
+    const problems = await committedReleaseProblems(root);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^resources\/packs\/foundation: its code reads CSS variables the theme contract refuses\. .*\(foundation\.features\.grid\) line \d+: --so-color-brnd is not a token of this theme\. Did you mean --so-color-brand\?/);
+  });
+
   it('refuse files in a release that its pack.json does not list, which packaging would ship', async () => {
     const root = committedCopy();
     writeFileSync(join(root, 'resources', 'packs', 'foundation', 'previews', 'left-over.webp'), 'x');

@@ -17,7 +17,7 @@ import { selectionTools } from '@agent/selection';
 import { describeSelection } from '@agent/context';
 import { repeatedPartList } from '@shared/item-styles';
 import { entryQueryKey } from '@shared/entry-feed';
-import { computedAt, shownValue } from '../../src/renderer/src/lib/model';
+import { computedAt, shownValue } from '@shared/model';
 import { projectDesign } from './fixtures/packs';
 import { addEntryList, addPosts } from './fixtures/entry-list-design';
 

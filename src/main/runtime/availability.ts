@@ -123,7 +123,8 @@ export const samePackage = (installed: LockEntry, locked: LockEntry): boolean =>
   (installed.integrity !== undefined || installed.resolved === locked.resolved);
 
 /**
- * Whether the website tools in `dir` are a whole install of its lock as it is now, told from npm's own record of what
+ * Whether the website tools in `dir` (the folder they are installed in, with the package files they were installed
+ * from: a project's toolsLocation().root) are a whole install of its lock as it is now, told from npm's own record of what
  * it installed there (`node_modules/.package-lock.json`), with no record of the app's (#3434). npm writes that record
  * last, once every package is in place, and `npm ci` removes it before it removes anything else, so tools an install
  * left part done have none (setup removes it too before it runs npm). The tools pass only when:

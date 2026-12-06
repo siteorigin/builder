@@ -9,7 +9,7 @@ import { applyOperations } from '@engine/apply';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { InspectionLog } from '@agent/report';
 import { narrowedInspection, resolveLayoutTargets } from '@agent/layout-targets';
-import { descOf, inspectionRef } from '../../src/renderer/src/lib/model';
+import { descOf, inspectionRef } from '@shared/model';
 import { makeInstance } from '@engine/install';
 import { P } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';

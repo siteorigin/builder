@@ -11,6 +11,7 @@
 import { decodeEntities } from '@shared/html-entities';
 import { parseVideoUrl } from '@shared/video';
 import type { RichText } from '@shared/types';
+import type { GutenbergLayout } from './gutenberg';
 
 /** The deepest a serialized value or layout is read, and the most values one holds. */
 const MAX_DEPTH = 48;
@@ -236,7 +237,9 @@ export type SoWidget =
   /** A widget the import can't bring: its class, as WordPress named it. */
   | { kind: 'unsupported'; name: string }
   /** Where the widgets past the most a layout brings were left out. */
-  | { kind: 'more' };
+  | { kind: 'more' }
+  /** A block-editor layout of a page (#3874), and the block's own HTML, which the page's text takes in its place. */
+  | { kind: 'gutenberg'; layout: GutenbergLayout; html: string };
 
 const picture = (id: unknown, url: unknown, alt: unknown = ''): SoPicture | null => {
   const a = attachment(id);
@@ -647,6 +650,8 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
       return w.heading + w.pictures.map((p) => widgetHtml(p, src, autop)).join('');
     case 'rule':
       return '<hr>';
+    case 'gutenberg':
+      return w.html;
     case 'unsupported':
     case 'more':
       return '';
@@ -672,6 +677,8 @@ export function unsupportedWidgets(parts: SoPart[]): string[] {
 export interface SoSection {
   componentId: string;
   props: Record<string, unknown>;
+  /** Its options, by axis, where the design's own default isn't the widget's (#3874). */
+  variants?: Record<string, string>;
 }
 
 /** What turning a widget into sections needs from the import: its pictures and links read as a post's text reads them. */

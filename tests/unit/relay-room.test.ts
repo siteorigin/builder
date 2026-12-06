@@ -3,7 +3,7 @@ import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { generateHostKeyPair, signHostChallenge } from '../../src/shared/live/crypto';
 import { SESSION_DURATIONS } from '../../src/shared/live/expiry';
 import { ROOM_ID_RE } from '../../src/shared/live/limits';
-import { admittedGuest, joinGuest, openRoom, reconnectHost, startRelay, wait, type HostPeer, type Relay } from './relay-harness';
+import { admittedGuest, joinGuest, openRoom, previewStatus, reconnectHost, startRelay, wait, type HostPeer, type Relay } from './relay-harness';
 
 /** Room lifecycle on the relay: opening a room, the host proving itself again, being replaced, and ending it. */
 
@@ -18,8 +18,10 @@ describe('opening a room', () => {
     const before = Date.now();
     const { ready, host } = await openRoom(relay, { duration: '30m' });
     expect(ready.roomId).toMatch(ROOM_ID_RE);
-    expect(ready.version).toBe(2);
+    expect(ready.version).toBe(3);
     expect(ready.locked).toBe(false);
+    // How long the room waits for its host after a drop: the relay's setting (1.5 s here), which the host tries for.
+    expect(ready.hostGraceMs).toBe(1500);
     expect(ready.expiresAt - ready.startedAt).toBe(SESSION_DURATIONS['30m']);
     expect(ready.startedAt).toBeGreaterThanOrEqual(before - 1000);
     const second = await openRoom(relay);
@@ -48,7 +50,7 @@ describe('opening a room', () => {
   it('refuses another protocol version', async () => {
     const keys = await generateHostKeyPair();
     const host = await relay.socket<'relay-to-host', 'host-to-relay'>('/ws/host');
-    host.sendRaw(JSON.stringify({ type: 'room:create', version: 3, publicKey: keys.publicKey, duration: '2h', projectName: 'Site' }));
+    host.sendRaw(JSON.stringify({ type: 'room:create', version: 2, publicKey: keys.publicKey, duration: '2h', projectName: 'Site' }));
     expect((await host.next('protocol:error')).code).toBe('UNSUPPORTED_VERSION');
     await host.closed();
   });
@@ -86,7 +88,7 @@ describe('the host proving itself again', () => {
     const stranger = await generateHostKeyPair();
     for (const forge of ['wrong key', 'tampered'] as const) {
       const claimant = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${room.roomId}/ws`);
-      claimant.send('host-to-relay', { type: 'host:reconnect', version: 2, roomId: room.roomId });
+      claimant.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
       const challenge = await claimant.next('host:challenge');
       const signature = await signHostChallenge(forge === 'wrong key' ? stranger.privateKey : room.keys.privateKey, challenge);
       claimant.send('host-to-relay', { type: 'host:proof', roomId: room.roomId, nonce: challenge.nonce, signature: forge === 'tampered' ? `${signature[0] === 'A' ? 'Q' : 'A'}${signature.slice(1)}` : signature });
@@ -98,6 +100,7 @@ describe('the host proving itself again', () => {
     expect(ready.roomId).toBe(room.roomId);
     expect(ready.startedAt).toBe(room.ready.startedAt);
     expect(ready.expiresAt).toBe(room.ready.expiresAt);
+    expect(ready.hostGraceMs).toBe(1500);
     // The new host socket is in charge: it sees the waiting guest and can admit it.
     expect((await host.next('room:roster')).participants).toEqual([{ guestId: guest.guestId, displayName: 'Ann', status: 'pending' }]);
     host.send('host-to-relay', { type: 'guest:admit', guestId: guest.guestId, role: 'viewer', guestExpiresAt: null });
@@ -110,14 +113,14 @@ describe('the host proving itself again', () => {
     const stranger = await generateHostKeyPair();
 
     const wrongKey = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${room.roomId}/ws`);
-    wrongKey.send('host-to-relay', { type: 'host:reconnect', version: 2, roomId: room.roomId });
+    wrongKey.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
     const challenge = await wrongKey.next('host:challenge');
     wrongKey.send('host-to-relay', { type: 'host:proof', roomId: room.roomId, nonce: challenge.nonce, signature: await signHostChallenge(stranger.privateKey, challenge) });
     expect((await wrongKey.next('protocol:error')).code).toBe('AUTH_FAILED');
     expect((await wrongKey.closed()).code).toBe(LIVE_CLOSE_CODES.POLICY);
 
     const tampered = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${room.roomId}/ws`);
-    tampered.send('host-to-relay', { type: 'host:reconnect', version: 2, roomId: room.roomId });
+    tampered.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
     const second = await tampered.next('host:challenge');
     const signature = await signHostChallenge(room.keys.privateKey, second);
     // The first character carries six whole bits of the signature, so changing it always changes a byte.
@@ -128,10 +131,10 @@ describe('the host proving itself again', () => {
 
     // A nonce is good only on the socket it was sent to.
     const asker = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${room.roomId}/ws`);
-    asker.send('host-to-relay', { type: 'host:reconnect', version: 2, roomId: room.roomId });
+    asker.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
     const third = await asker.next('host:challenge');
     const thief = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${room.roomId}/ws`);
-    thief.send('host-to-relay', { type: 'host:reconnect', version: 2, roomId: room.roomId });
+    thief.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
     await thief.next('host:challenge');
     thief.send('host-to-relay', { type: 'host:proof', roomId: room.roomId, nonce: third.nonce, signature: await signHostChallenge(room.keys.privateKey, third) });
     expect((await thief.next('protocol:error')).code).toBe('AUTH_FAILED');
@@ -150,7 +153,7 @@ describe('the host proving itself again', () => {
     room.host.close();
     await wait(50);
     const host = await relay.socket<'relay-to-host', 'host-to-relay'>(`/s/${room.roomId}/ws`);
-    host.send('host-to-relay', { type: 'host:reconnect', version: 2, roomId: room.roomId });
+    host.send('host-to-relay', { type: 'host:reconnect', version: 3, roomId: room.roomId });
     const challenge = await host.next('host:challenge');
     await relay.hibernate(room.roomId);
     host.send('host-to-relay', { type: 'host:proof', roomId: room.roomId, nonce: challenge.nonce, signature: await signHostChallenge(room.keys.privateKey, challenge) });
@@ -194,17 +197,51 @@ describe('ending a session', () => {
     expect((await (room.host as HostPeer).closed()).code).toBe(LIVE_CLOSE_CODES.ENDED);
     expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
     expect((await relay.fetch(`${room.previewOrigin}/`, { headers: { cookie: admitted.cookie } })).status).toBe(404);
+    // Nothing of it is left in storage for a restart to bring back.
+    await relay.reset(room.roomId);
+    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
   });
 });
 
-describe('hibernation', () => {
-  // The other side of keeping the room only in memory and in its sockets: evicting the object while no socket holds a
-  // copy loses the room. It is also what shows the harness really evicts.
-  it('loses a room whose sockets are all gone when its object is evicted', async () => {
+describe('eviction and restarts', () => {
+  it('keeps a room whose sockets are all gone when its object is evicted, for its host to take back', async () => {
     const room = await openRoom(relay);
     room.host.close();
     await wait(100);
     await relay.hibernate(room.roomId);
-    expect((await relay.fetch(`/s/${room.roomId}/ws`, { headers: { upgrade: 'websocket' } })).status).toBe(404);
+    const { host, ready } = await reconnectHost(relay, room.roomId, room.keys);
+    expect(ready).toMatchObject({ roomId: room.roomId, startedAt: room.ready.startedAt, expiresAt: room.ready.expiresAt });
+    host.close();
+  });
+
+  it('keeps the room through a restart that drops every socket: the host proves itself again and guests take their places back', async () => {
+    const room = await openRoom(relay);
+    const ann = await admittedGuest(relay, room, 'Ann', 'collaborator');
+    const bea = await joinGuest(relay, room.roomId, 'Bea');
+    room.host.send('host-to-relay', { type: 'room:set-locked', locked: true });
+    expect((await room.host.next('room:state')).locked).toBe(true);
+
+    await relay.reset(room.roomId);
+    for (const peer of [room.host, ann.guest, bea.guest]) await peer.closed();
+
+    const { host, ready } = await reconnectHost(relay, room.roomId, room.keys);
+    expect(ready).toMatchObject({ roomId: room.roomId, startedAt: room.ready.startedAt, expiresAt: room.ready.expiresAt, locked: true });
+    const roster = (await host.next('room:roster')).participants;
+    expect(roster).toEqual([
+      expect.objectContaining({ guestId: ann.guestId, displayName: 'Ann', status: 'admitted', role: 'collaborator', connected: false }),
+      { guestId: bea.guestId, displayName: 'Bea', status: 'pending' }
+    ]);
+
+    // Each guest takes its own place back with its token, the locked room notwithstanding, and keeps what it was granted.
+    const annBack = await relay.socket(`/s/${room.roomId}/ws`);
+    annBack.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Ann', resumeToken: ann.resumeToken });
+    expect(await annBack.next('guest:status')).toMatchObject({ status: 'admitted', guestId: ann.guestId, role: 'collaborator', sessionExpiresAt: room.ready.expiresAt, previewTicket: expect.any(String) });
+    const beaBack = await relay.socket(`/s/${room.roomId}/ws`);
+    beaBack.send('guest-to-relay', { type: 'guest:join', version: 3, displayName: 'Bea', resumeToken: bea.resumeToken });
+    expect(await beaBack.next('guest:status')).toMatchObject({ status: 'pending', guestId: bea.guestId });
+
+    // The preview cookie Ann was given before the restart still works through the host's new connection.
+    expect(await previewStatus(relay, { ...room, host }, ann.cookie)).toBe(204);
+    for (const peer of [host, annBack, beaBack]) peer.close();
   });
 });

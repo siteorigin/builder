@@ -7,7 +7,7 @@ import { sep } from 'node:path';
  * Folders of the project the dev server does not watch (nor a cloud drive's conflict copies of them), and the build
  * configuration files it does not either.
  */
-const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output', '.svelte-kit/cloudflare', '.vercel', '.netlify', '.wrangler', '.git', 'test-results'];
+const UNWATCHED_DIRS = ['.siteorigin', 'siteorigin', 'build', 'node_modules', '.svelte-kit/output', '.svelte-kit/cloudflare', '.svelte-kit/cache', '.vercel', '.netlify', '.wrangler', '.git', 'test-results'];
 /** Watched themselves in part, so only a cloud drive's conflict copies of them, which nothing uses, are left out. */
 const UNWATCHED_COPIES = ['.svelte-kit'];
 /**

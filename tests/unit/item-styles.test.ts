@@ -11,7 +11,7 @@ import type { ComponentDefinition } from '@shared/types';
 import { contractConflicts } from '@engine/theme-updates';
 import { SELECTION_ARGS } from '@agent/selection';
 import { describeSelection } from '@agent/context';
-import { descOf, selectionFromChain } from '../../src/renderer/src/lib/model';
+import { descOf, selectionFromChain } from '@shared/model';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';

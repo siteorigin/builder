@@ -8,9 +8,9 @@ import type { ProjectSnapshot } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { ProjectSession } from '../../src/main/project/session';
-import { insertAt, insertOps, slotWhere, whereText } from '../../src/renderer/src/lib/insert-at';
+import { insertAt, insertOps, slotWhere, whereText } from '@shared/insert-at';
 import { layerSlots, placeOps } from '../../src/renderer/src/lib/layer-drop';
-import { shownSlots, slotTargetHolds, type SlotTarget } from '../../src/renderer/src/lib/slot-target';
+import { shownSlots, slotTargetHolds, type SlotTarget } from '@shared/slot-target';
 import { insertLanding } from '../../src/renderer/src/lib/command-inserts';
 
 /*

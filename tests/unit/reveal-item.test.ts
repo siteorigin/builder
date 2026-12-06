@@ -4,12 +4,11 @@
  * id and placement, never by label or position. It only ever closes again what it opened itself, and shows typed
  * text without taking the page's own text away from it.
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 
 /** One FAQ question as the generator instruments it: every element of the item carries its item ids. */

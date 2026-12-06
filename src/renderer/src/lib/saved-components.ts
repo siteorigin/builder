@@ -8,7 +8,7 @@ import { api, getState, setState, shownAt, toast, undoAction } from '../store';
 import { insertionPoint } from './actions';
 import { markArrival } from './arrival';
 import { claimForInsert } from './clip-keys';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 
 /** The personal library changed: Insert lists it again. */
 export const libraryChanged = () => setState({ libraryVersion: getState().libraryVersion + 1 });

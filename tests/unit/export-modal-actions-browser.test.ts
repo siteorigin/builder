@@ -2316,6 +2316,27 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.evaluate('window.__calls.at(-1)')).toEqual(['disconnect']);
   });
 
+  it('pushes a site with a server for the host it is imported into, which adds that host’s build tools, then opens the host (#3820)', async () => {
+    const remote = `window.__remote = { bindingId: 'rb_0123456789abcdef01234567', url: 'https://git.example/team/site.git', branch: 'main', acknowledged: null }; window.__author = { name: 'Jane Citizen', email: 'jane@example.com' };`;
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE + remote, ask: { kind: 'export' } });
+    await page.evaluate("window.__setProject({ ...window.__getProject(), site: { ...window.__getProject().site, deployTarget: 'node' } })");
+    await chooseGit();
+    const section = page.getByTestId('git-publish');
+    const hosts = section.getByTestId('git-publish-hosts');
+    await hosts.locator('summary').click();
+    expect(await hosts.innerText()).toContain('Push and import adds them to the project if it lacks them');
+    await hosts.getByRole('button', { name: 'Push and import to Vercel' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Vercel is open in your browser');
+    const calls = await page.evaluate<unknown[][]>('window.__calls');
+    expect(calls.filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1', host: 'vercel' }]]);
+    expect(calls.filter((c) => c[0] === 'open')).toEqual([['open', 'https://vercel.com/new']]);
+    // Refused (offline, say): the reason is said, and the host's page is not opened.
+    await page.evaluate(`window.__publish = { ok: false, code: 'tools', message: 'The build tools for Netlify couldn’t be downloaded (ENOTFOUND). Check the internet connection, then publish again.' }`);
+    await hosts.getByRole('button', { name: 'Push and import to Netlify' }).click();
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('couldn’t be downloaded (ENOTFOUND)');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'open')).toEqual([['open', 'https://vercel.com/new']]);
+  });
+
   it('asks who publishes, leaves the branch to be chosen on connecting, and links the hosts that build from the repository (#2662)', async () => {
     await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE, ask: { kind: 'export' } });
     await chooseGit();

@@ -8,7 +8,7 @@
  * box into a managed design's list, so that page places the managed designs of their contracts
  * (fixtures/component-contract-designs) in place of the release's code.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { chromium, type Browser, type Frame, type Page } from 'playwright';
@@ -20,8 +20,8 @@ import { applyOperations } from '@engine/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
 import { restorePacks } from './fixtures/packs';
 import { registerManaged } from './fixtures/component-contract-designs';
+import { bridge } from './bridge-script';
 
-const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'http://frames.test';
 const SESSION = 'so-test';

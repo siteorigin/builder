@@ -218,8 +218,12 @@ export function Tooltip({
   skip?: (control: HTMLElement) => boolean;
   /** Nothing to show for now (a name that is not cut short): the control keeps its place and its description, and the tooltip stays shut. */
   silent?: boolean;
-  /** For a name the control cuts short: the label shows only while it is cut, and never repeats it whole. */
-  clipped?: boolean;
+  /**
+   * For a name the control cuts short: the label shows only while it is cut, and never repeats it whole. A selector
+   * names the parts of a control with several lines of words (a card's name, its reach): the bubble says whole each of
+   * those the control cuts short as it opens, in place of `label`, and nothing it shows whole.
+   */
+  clipped?: boolean | string;
   children: ReactElement<ControlProps>;
 }) {
   return (
@@ -253,12 +257,25 @@ function Shown({
   offset: number;
   skip?: (control: HTMLElement) => boolean;
   silent?: boolean;
-  clipped: boolean;
+  clipped: boolean | string;
   children: ReactElement<ControlProps>;
 }) {
+  /** The words a selector's parts cut short, each whole, joined; empty when none is cut. */
+  const cutWords = (el: Element) =>
+    typeof clipped === 'string'
+      ? [...el.querySelectorAll(clipped)]
+          .filter(isClipped)
+          .map((e) => e.textContent?.trim() ?? '')
+          .filter(Boolean)
+          .join(' · ')
+      : '';
+  /** Whether the name is cut: anywhere in the control, or in the parts a selector names. */
+  const nameCut = (el: Element) => (typeof clipped === 'string' ? !!cutWords(el) : isClipped(el));
   const [shownNow, setShown] = useState(false);
   /** Whether the name is cut short as the tooltip opens: a `clipped` control's name shows only then. */
   const [cut, setCut] = useState(false);
+  /** With a selector: the words cut short as it opened, said whole in the label's place. */
+  const [cutText, setCutText] = useState('');
   const shownRef = useRef(shownNow);
   shownRef.current = shownNow;
   // Radix types its trigger as a button; the control can be any element that takes focus.
@@ -315,8 +332,9 @@ function Shown({
   // What it names changed while it is up (a picker's choice): whether that is cut short is measured again.
   useEffect(() => {
     if (!shownNow || !clipped || !trigger.current) return;
-    const now = isClipped(trigger.current);
+    const now = nameCut(trigger.current);
     setCut(now);
+    setCutText(cutWords(trigger.current));
     // It fits now and there is nothing else to say: nothing is left to show.
     if (!now && !state && !shortcut) me.close();
   }, [label, state, shortcut, shownNow, clipped, me]);
@@ -335,10 +353,11 @@ function Shown({
       if (vetoed(el)) return;
       // Not while a button is held down elsewhere: a drag out of a tile passes over controls, and Escape is its own.
       if (held && !byFocus && performance.now() - heldAt < HELD_LAPSE) return;
-      const isCut = !!el && isClipped(el);
+      const isCut = !!el && nameCut(el);
       // A name that fits is not repeated: with nothing else to say, nothing shows.
       if (clipped && !isCut && !state && !keys) return;
       setCut(isCut);
+      setCutText(el ? cutWords(el) : '');
       // Not over a press, nor while the control's own menu or popover is open.
       if ((pressed.current && !byFocus) || popupOpen(el)) return;
       // One at a time: a tooltip the keyboard's focus is keeping gives way to the one now asked for.
@@ -352,7 +371,7 @@ function Shown({
   };
 
   /** Nothing to say, or nothing more than the control shows (a `clipped` name that fits, with nothing else to say). */
-  const vetoed = (el: HTMLElement | null) => empty || (!!el && (!!skip?.(el) || (clipped && !state && !keys && !isClipped(el))));
+  const vetoed = (el: HTMLElement | null) => empty || (!!el && (!!skip?.(el) || (clipped && !state && !keys && !nameCut(el))));
 
   const own = children.props;
   // Only a button with something to say is kept focusable when unavailable; any other control keeps its native `disabled`.
@@ -370,8 +389,8 @@ function Shown({
     ...(state && !(own as Record<string, unknown>)['aria-description'] && { 'aria-description': state })
   } as Partial<ControlProps>);
 
-  /** The name on show: a `clipped` control's only while it is cut short. */
-  const name = label && (!clipped || cut) ? label : undefined;
+  /** The name on show: a `clipped` control's only while it is cut short (with a selector, the words cut). */
+  const name = typeof clipped === 'string' ? (cut && cutText) || undefined : label && (!clipped || cut) ? label : undefined;
   /** No name on show: the state is the main line, beside the keys, rather than a muted line under keys alone. Its first
    *  line leads in full ink; any further lines (a second thing to know, a key to learn) stay muted under it. */
   const lead = !name && !!state;

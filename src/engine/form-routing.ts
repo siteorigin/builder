@@ -124,14 +124,15 @@ export function formRoutingReview(error: { code?: string; details?: unknown } | 
 
 /**
  * Whether a design is one the app ships, exactly as it ships it: a theme's own contact form, say, installed with its
- * first placement. Its defaults and code are the app's, not the batch's. An installed pack's are not.
+ * first placement. Its defaults and code are the app's, not the batch's. An installed pack's are not, nor are a development
+ * release's (#3781), whose defaults may send a form's messages somewhere the shipped release does not.
  */
 function shipped(def: ComponentDefinition): boolean {
   if (def.owner !== 'theme') return false;
   const props = JSON.stringify(def.properties);
   const tree = JSON.stringify(def.tree ?? null);
   return listThemes().some(
-    (t) => t.source !== 'user' && t.components.some((c) => c.id === def.id && c.kind === def.kind && c.source === def.source && JSON.stringify(c.properties) === props && JSON.stringify(c.tree ?? null) === tree)
+    (t) => t.source !== 'user' && t.source !== 'dev' && t.components.some((c) => c.id === def.id && c.kind === def.kind && c.source === def.source && JSON.stringify(c.properties) === props && JSON.stringify(c.tree ?? null) === tree)
   );
 }
 

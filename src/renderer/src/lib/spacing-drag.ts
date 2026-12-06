@@ -9,7 +9,7 @@ import { MEDIA_QUERIES, STYLE_PROP_MAP, tokenVar } from '@shared/styles';
 import { liveItemStyles, repeatedPartList } from '@shared/item-styles';
 import { effectiveTokens } from '@generator/index';
 import { styleSelection, type ReachChoice } from './style-copy';
-import { treeFor } from './model';
+import { treeFor } from '@shared/model';
 
 export type SpacingSide = 'top' | 'bottom' | 'left' | 'right';
 export type SpacingBox = 'padding' | 'margin';

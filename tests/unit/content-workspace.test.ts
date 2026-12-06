@@ -56,7 +56,7 @@ import {
   schemaUpdateOp,
   settleDraft,
   starterCollectionOps
-} from '../../src/renderer/src/lib/content';
+} from '@shared/content';
 import { newPostOps } from '../../src/renderer/src/lib/posts';
 import { emptyCollectionNote, emptyCollectionTitle, firstEntryLabel } from '../../src/renderer/src/lib/entry-list';
 

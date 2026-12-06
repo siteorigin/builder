@@ -31,7 +31,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { Inspector } from ${renderer('panels/Inspector')};`,
   `import { useStore } from ${renderer('store')};`,
-  `import { keepViewValid } from ${renderer('lib/model')};`,
+  `import { keepViewValid } from ${JSON.stringify(resolve('src/shared/model'))};`,
   `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
   `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
   // As the editor does before it first renders.

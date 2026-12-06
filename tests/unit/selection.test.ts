@@ -6,7 +6,7 @@ import { applyOperations } from '@engine/apply';
 import { P } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
 import { withManaged } from './fixtures/component-contract-designs';
-import { clickTargetIn, definitionPick, descOf, listPropFor, placementsOn, resolveRef, selectionFromChain, throughPlacement, toDefinitionRef } from '../../src/renderer/src/lib/model';
+import { clickTargetIn, definitionPick, descOf, listPropFor, placementsOn, resolveRef, selectionFromChain, throughPlacement, toDefinitionRef } from '@shared/model';
 
 /**
  * The business starter, its Split hero and Services grid the managed designs of their contracts

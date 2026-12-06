@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toolsRun } from '../../src/main/runtime/project-tools';
 
 /** A stand-in for Electron's utility process: tests decide what the worker says and when it exits. */
 class FakeWorker extends EventEmitter {
@@ -118,7 +119,7 @@ describe('production build worker', () => {
     workers[0].emit('message', { type: 'built', ok: false, error: failure.message, failure, logs: [] });
     workers[1].emit('message', { type: 'built', ok: true, logs: [] });
     expect(await Promise.all(builds)).toMatchObject([{ ok: false, failure }, { ok: true }]);
-    expect(workers.map((w) => w.posted)).toEqual([[{ type: 'build', dir: '/project', bundlePackages: true }], [{ type: 'build', dir: '/project' }]]);
+    expect(workers.map((w) => w.posted)).toEqual([[{ type: 'build', dir: '/project', tools: toolsRun('/project'), bundlePackages: true }], [{ type: 'build', dir: '/project', tools: toolsRun('/project') }]]);
   });
 
   it('builds a static website with the public variables it is given, and nothing else of them (#3041)', async () => {
