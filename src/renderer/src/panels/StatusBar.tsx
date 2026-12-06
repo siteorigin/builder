@@ -1441,7 +1441,7 @@ export function HealthModal() {
   const withTheme = (c: { id: string; name: string }) => {
     const def = projectState?.components[c.id];
     const src = projectState && def ? themeToName(projectState, def) : undefined;
-    return src ? `${c.name} (${src.removed ? `${src.name}, theme removed` : src.name})` : c.name;
+    return src ? `${c.name} (${src.removed ? `${src.name}, theme not installed` : src.name})` : c.name;
   };
   const saved = snap.savedCopies ?? [];
   const tone = problems ? 'danger' : warnings.length ? 'warn' : starting ? 'busy' : 'ok';

@@ -106,7 +106,7 @@ export function badgeOf(e: LibraryEntry): ComponentBadge | null {
 export function themeNote(e: LibraryEntry, st: ProjectState): string | undefined {
   if (e.source === 'saved' || e.source === 'own') return undefined;
   const src = themeToName(st, e.def);
-  return src ? (src.removed ? `${src.name} (theme removed)` : src.name) : undefined;
+  return src ? (src.removed ? `${src.name} (theme not installed)` : src.name) : undefined;
 }
 
 /** A card's reach line: how far its placements reach ("3 placements on 2 pages"), or where it stands when it has none. */
@@ -142,13 +142,14 @@ export interface ComponentsGroup {
 export function componentsView(library: readonly LibraryEntry[], st: ProjectState, q: ComponentsQuery): ComponentsGroup[] {
   const kept = library.filter((e) => passesFilter(e, q.filter, q.developerMode) && matchesWords(q.query, `${searchText(e)} ${themeNote(e, st) ?? ''}`) && (!q.themeInUse || groupOf(e) !== 'theme' || inUse(e)));
   const mixed = mixesThemes(st);
+  const notes = new Map(library.map((e) => [e, themeNote(e, st)]));
   return COMPONENTS_GROUPS.map(({ id, label }) => {
     const here = kept.filter((e) => groupOf(e) === id);
     const rows: LibraryRow[] =
       id === 'own'
         ? forkFamilies(here, st)
         : id === 'theme'
-          ? [...here].sort((a, b) => (mixed ? (themeNote(a, st) ?? '').localeCompare(themeNote(b, st) ?? '') : 0) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })).map((entry) => ({ entry, depth: 0 as const }))
+          ? [...here].sort((a, b) => (mixed ? (notes.get(a) ?? '').localeCompare(notes.get(b) ?? '') : 0) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })).map((entry) => ({ entry, depth: 0 as const }))
           : here.map((entry) => ({ entry, depth: 0 as const }));
     return { id, label, rows, total: library.filter((e) => groupOf(e) === id).length };
   });

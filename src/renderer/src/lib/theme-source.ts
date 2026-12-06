@@ -12,7 +12,7 @@ export interface ThemeSource {
   id: string;
   /** The theme's name, or its ID when the theme is no longer installed. */
   name: string;
-  /** The theme has since been removed, so only its ID remains. */
+  /** The theme is not installed here (removed since, or a live session's host has it and this computer doesn't), so only its ID remains. */
   removed: boolean;
 }
 
@@ -25,10 +25,16 @@ export function themeSourceOf(state: ProjectState, def: ComponentDefinition): Th
 }
 
 /** Whether the site's theme components come from more than one theme, or from one that is not its current theme. */
+const mixing = new WeakMap<ProjectState['components'], boolean>();
 export function mixesThemes(state: ProjectState): boolean {
-  const packs = new Set<string>();
-  for (const def of Object.values(state.components)) if (def.owner === 'theme') packs.add(definitionPack(state, def));
-  return packs.size > 1 || [...packs].some((p) => p !== state.site.themeId);
+  let known = mixing.get(state.components);
+  if (known === undefined) {
+    const packs = new Set<string>();
+    for (const def of Object.values(state.components)) if (def.owner === 'theme') packs.add(definitionPack(state, def));
+    known = packs.size > 1 || [...packs].some((p) => p !== state.site.themeId);
+    mixing.set(state.components, known);
+  }
+  return known;
 }
 
 /**
@@ -40,8 +46,8 @@ export function themeToName(state: ProjectState, def: ComponentDefinition): Them
   return src && (src.removed || mixesThemes(state)) ? src : undefined;
 }
 
-/** "From Foundation", "From Foundation (theme removed)", or "From the theme". */
+/** "From Foundation", "From Foundation (theme not installed)", or "From the theme". */
 export function themeOriginLabel(state: ProjectState, def: ComponentDefinition): string {
   const src = themeToName(state, def);
-  return !src ? 'From the theme' : src.removed ? `From ${src.name} (theme removed)` : `From ${src.name}`;
+  return !src ? 'From the theme' : src.removed ? `From ${src.name} (theme not installed)` : `From ${src.name}`;
 }

@@ -37,21 +37,27 @@ describe('themeOriginLabel', () => {
   });
 
   it('names each theme once the site mixes installed themes', () => {
-    const other = listThemes().find((t) => t.id !== base().site.themeId);
-    if (!other) return;
-    const { s, own, other: o } = mixed(other.id);
-    expect(themeOriginLabel(s, own)).toBe(`From ${getTheme(s.site.themeId).name}`);
-    expect(themeOriginLabel(s, o)).toBe(`From ${other.name}`);
+    const all = listThemes();
+    const site = getTheme(base().site.themeId);
+    registerPacks([...all, { ...structuredClone(site), id: 'second-theme', name: 'Second Theme' }]);
+    try {
+      const { s, own, other: o } = mixed('second-theme');
+      expect(themeOriginLabel(s, own)).toBe(`From ${site.name}`);
+      expect(themeOriginLabel(s, o)).toBe('From Second Theme');
+      expect(themeToName(s, o)?.removed).toBe(false);
+    } finally {
+      registerPacks(all);
+    }
   });
 
   it('still says where a component came from after its theme was removed', () => {
     const { s, other } = mixed('gone-theme');
-    expect(themeOriginLabel(s, other)).toBe('From gone-theme (theme removed)');
+    expect(themeOriginLabel(s, other)).toBe('From gone-theme (theme not installed)');
     const single = base();
     const def = themeDef(single);
     def.provenance = { ...def.provenance, pack: 'gone-theme' };
     single.components[def.id] = def;
-    expect(themeOriginLabel(single, def)).toBe('From gone-theme (theme removed)');
+    expect(themeOriginLabel(single, def)).toBe('From gone-theme (theme not installed)');
   });
 
   it('never names a theme for the project’s own components', () => {
@@ -65,7 +71,7 @@ describe('Components tab', () => {
     const { s, other } = mixed('gone-theme');
     const lib = componentLibrary(s, { saved: [] });
     const entry = lib.find((e) => e.source === 'theme' && e.def.id === other.id)!;
-    expect(themeNote(entry, s)).toBe('gone-theme (theme removed)');
+    expect(themeNote(entry, s)).toBe('gone-theme (theme not installed)');
     const q = {
       query: 'gone-theme',
       filter: 'all' as const,
