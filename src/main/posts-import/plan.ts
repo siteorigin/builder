@@ -1210,8 +1210,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const { sections, cut, textCut, sectionsCut } = pageTexts[i];
     // A layout that opens with a hero has it for the top of the page: its heading is the page's, with no introduction
     // above it (#3653). Below sections Home has already, it stays under them.
-    const heroFirst = pageTexts[i].widgets[0]?.at === 0 && pageTexts[i].widgets[0].componentId.startsWith('hero.') && !(p === intoHome && homePage!.rootIds.length);
-    const widgets = heroFirst ? pageTexts[i].widgets.map((w, j) => (j || !Object.hasOwn(w.props, 'headingLevel') ? w : { ...w, props: { ...w.props, headingLevel: 'h1' } })) : pageTexts[i].widgets;
+    const first = pageTexts[i].widgets[0];
+    const heroFirst = first?.at === 0 && first.componentId.startsWith('hero.') && !(p === intoHome && homePage!.rootIds.length) && takesPageHeading(state, first.componentId);
+    const widgets = heroFirst ? [{ ...first, props: { ...first.props, headingLevel: 'h1' } }, ...pageTexts[i].widgets.slice(1)] : pageTexts[i].widgets;
     notes.push(...pageTexts[i].notes);
     const socialImage = sharingPicture(p, media, missing, notes);
     const draft = p.draft || cut;
@@ -1964,6 +1965,13 @@ function pageTextHeadingMax(state: ProjectState): number | null {
   const def = catalogueComponent(state.site.themeId, PAGE_TEXT_SECTION);
   const heading = def ? (state.components[def.id] ?? def).properties.heading : undefined;
   return heading?.type === 'string' ? (heading.maxLength ?? DEFAULT_TEXT_MAX) : null;
+}
+
+/** Whether section `componentId` of the site's design can head a page: its heading's level can be the page's own, h1. */
+function takesPageHeading(state: ProjectState, componentId: string): boolean {
+  const def = catalogueComponent(state.site.themeId, componentId);
+  const level = def ? (state.components[def.id] ?? def).properties.headingLevel : undefined;
+  return level?.type === 'enum' && level.options.some((o) => o.value === 'h1');
 }
 
 /** The introduction a new page takes, headed by `title`, as the site's design has it; nothing when it has none. */

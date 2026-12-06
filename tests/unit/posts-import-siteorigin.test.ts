@@ -339,6 +339,25 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(replaced.pages[0].replaces).toBeDefined();
     const after = applyOperations(s, planOperations(replaced, new Map())).state;
     expect(sections(after, '/about/').map((x) => [x.componentId, x.props.heading, x.props.headingLevel])).toEqual([['hero.centered', 'Oak, by hand', 'h1']]);
+
+    // Below the sections Home has already, the hero stays under them.
+    const held = s.pages[s.site.homePageId];
+    const below = selectPlan(planPostImport(s, await read(wxr([front]), s), '2026-11-24', { frontPage: 'home' }), 'skip');
+    expect(below.pages[0].intoHome).toEqual({ importedFrom: expect.any(String) });
+    const added = sections(applyOperations(s, planOperations(below, new Map())).state, '/');
+    expect(added.map((x) => x.id)).toEqual([...held.rootIds, expect.any(String)]);
+    expect(added.at(-1)!.props).toMatchObject({ heading: 'Oak, by hand', headingLevel: 'h2' });
+
+    // A design whose hero can't head a page keeps the title section above it.
+    const fixed = site();
+    const level = Object.values(fixed.components).find((c) => c.componentId === 'hero.split')!.properties.headingLevel;
+    if (level?.type !== 'enum') throw new Error('The hero has no heading level.');
+    level.options = level.options.filter((o) => o.value !== 'h1');
+    level.default = 'h2';
+    const pictured = ser(layout(['SiteOrigin_Widget_Hero_Widget', { frames: [{ content: '<h2>Oak, by hand</h2>', buttons: [], background: { image: 50 } }] }]));
+    const plain = await read(wxr([entry('page', 20, 'Home', 'workshop', '', meta('panels_data', pictured)), attachment(50, '2020/01/oak.jpg', 'Oak')], ['2020/01/oak.jpg']), fixed);
+    const kept = sections(commit(fixed, plain).after, '/workshop/');
+    expect(kept.map((x) => [x.componentId, x.props.headingLevel])).toEqual([['intro.page', 'h1'], ['hero.split', 'h2']]);
   });
 
   it('keeps an accordion’s formatting and links in its drawers, and puts one with a picture into the page’s text (#2178)', async () => {
