@@ -2642,8 +2642,6 @@ export class HostingPublishing {
         const same = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound) && (b.receipt?.deployId ?? null) === was;
         if (!(await this.recordHostingReceipt(s, owner, same, receipt))) return { ok: false, code: s.readOnly ? 'read-only' : 'failed', message: `The rollback went through on ${label}, but the project could not record it. Publishing again will ask before replacing it.` };
         this.hostingRollbacks.delete(rollbackKey);
-        // The receipt says what the site serves now: a publish looked for before is no longer what it would record.
-        this.hostingUnknown.delete(rollbackKey);
         await this.exports.refreshPublishing(s);
         return { ok: true, status: 'recorded', message: `The rollback went through on ${label} after all, and the earlier deployment is recorded as what the site serves. Its home page wasn’t checked: open the site to check it.`, live, binding: { ...bound, receipt, replaces: null } };
       }
@@ -3186,11 +3184,8 @@ export class HostingPublishing {
       const receipt = HostingPublishing.rollbackReceipt(bound, confirmed.deployId, url);
       const same = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound) && (b.receipt?.deployId ?? null) === before;
       const kept = await this.recordHostingReceipt(s, owner, same, receipt);
-      // Kept, the receipt says what the site serves now: neither the rollback nor a publish looked for before is still to find.
-      if (kept) {
-        this.hostingRollbacks.delete(key);
-        this.hostingUnknown.delete(key);
-      }
+      // Kept, the rollback is no longer to look for. A publish still looked for is kept: it may yet go live over this.
+      if (kept) this.hostingRollbacks.delete(key);
       say('smoke');
       // The same check a static site's publish has (#2815), of the home page at the address visitors use: what the site
       // was then is not known, so nothing else of it is asked.
@@ -3201,10 +3196,7 @@ export class HostingPublishing {
       const sameRollback = (b: HostingBinding | null) => !!b && b.id === bound.id && sameHostingTarget(b, bound) && b.receipt?.deployId === receipt.deployId && b.receipt.publishedAt === receipt.publishedAt;
       // Over the rollback's receipt kept above; or, when that could not be kept, over the one it would have replaced.
       const receiptSaved = await this.recordHostingReceipt(s, owner, kept ? sameRollback : same, checked);
-      if (receiptSaved && !kept) {
-        this.hostingRollbacks.delete(key);
-        this.hostingUnknown.delete(key);
-      }
+      if (receiptSaved && !kept) this.hostingRollbacks.delete(key);
       await this.exports.refreshPublishing(s);
       const unrecorded = receiptSaved ? [] : [{ message: `${label} serves the earlier deployment again, but the project could not record it, so publishing again will ask before replacing it.` }];
       const done = { receipt: checked, receiptSaved, firstPublish: false, formTests: [], warnings: unrecorded.map((n) => n.message), notes: unrecorded };

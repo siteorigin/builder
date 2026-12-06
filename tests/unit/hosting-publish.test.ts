@@ -4670,6 +4670,31 @@ describe('rolling back to an earlier deployment (#3880)', () => {
     expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_2' });
   });
 
+  it('sends nothing when the project closes while the deployments are read', async () => {
+    const { c, host, binding } = await published();
+    let release!: () => void;
+    host.duringList = () => new Promise<void>((r) => (release = r));
+    const going = c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2', id: 'r1' });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    const closing = c.closeProject();
+    release();
+    expect(await going).toMatchObject({ ok: false, code: 'closed' });
+    await closing;
+    expect(host.rollbacks).toEqual([]);
+  });
+
+  it('leaves a rollback the host stopped once asked to be found by Check what’s live', async () => {
+    const { c, host, binding, key } = await published();
+    host.duringRollback = async () => {
+      throw new HostingError('cancelled', 'Stopped as it was sent.');
+    };
+    expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'outcome-unknown', message: expect.stringContaining('may be live') });
+    // It went through after all: found, and recorded over the receipt it was asked over.
+    host.live.set(key, { ...host.live.get(key)!, deployId: 'dpl_1' });
+    expect(await c.hostingCheckLive(binding.id)).toMatchObject({ ok: true, status: 'recorded' });
+    expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_1', revision: null });
+  });
+
   it('is called off before the host is asked, and too late to call off once it is', async () => {
     const { c, host, binding } = await published();
     const going = c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2', id: 'r1' });

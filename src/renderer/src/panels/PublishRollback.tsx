@@ -104,7 +104,7 @@ function RollbackFold({ binding, host, disabled, published, onRollback }: FoldPr
                 )}
                 {chosen && confirming === d.deployId && (
                   <div className="publish-rollback-confirm" id={confirmId} data-testid="publish-rollback-confirm">
-                    <p>
+                    <p id={`${confirmId}-q`}>
                       Roll {binding.siteName} back to the deployment from {deployedOn(chosen.createdAt)}? Visitors get it in place of what {host} serves now, and its home page is checked.
                     </p>
                     <span className="publish-rollback-actions">
@@ -113,6 +113,7 @@ function RollbackFold({ binding, host, disabled, published, onRollback }: FoldPr
                         ref={confirmGo}
                         className="btn btn-primary"
                         aria-disabled={disabled || undefined}
+                        aria-describedby={`${confirmId}-q`}
                         data-testid="publish-rollback-confirm-go"
                         onClick={() => {
                           if (disabled) return;
