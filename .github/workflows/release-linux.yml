@@ -75,6 +75,9 @@ jobs:
           fi
       - run: npm ci
       - run: npm run dist -- --linux --x64 --publish never
+      # The Electron fuses and app.asar hash the packaged app must carry (build/fuses.cjs).
+      - name: Check the Electron fuses
+        run: node scripts/release/verify-fuses.mjs dist
       - uses: ./.github/actions/resolve-update-metadata-prefix
       # The AppImage carries its blockmap inside it, which the feed records.
       - name: Write the update feed
