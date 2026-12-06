@@ -275,6 +275,12 @@ export interface HostingDomain {
    * but could not add them itself (#3352): the help names it, in place of the company the domain was registered with.
    */
   cloudflareDns?: { zone: string; account: string };
+  /**
+   * What a browser sign-in can do about the record it waits for (#4006): `allow`, sign in again allowing `permission`, as
+   * the sign-in sees no zone for a name whose DNS Cloudflare serves; `add`, add the record itself in `cloudflareDns`, as
+   * the sign-in allows that now. None when neither applies, or for a pasted token.
+   */
+  dnsAction?: { kind: 'allow'; permission: HostingPermissionNeed } | { kind: 'add' };
 }
 
 /** A company that runs DNS, and its help on changing DNS records. */

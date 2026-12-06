@@ -7416,6 +7416,33 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
       expect(await domain('shop.test-studio.org').getByTestId('publish-domain-hint').innerText()).toBe('If your DNS provider shows .test-studio.org beside Name/Host, enter only shop.');
     });
 
+    it('offers a sign-in DNS Write for a domain on Cloudflare DNS, then adding its record, refreshing the domain once allowed (#4006)', async () => {
+      const ID = 'hc_0f0123456789abcdef012345';
+      const need = { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: ID };
+      const record = { type: 'CNAME', name: 'shop.test-studio.org', value: 'studio-7qx.pages.dev' };
+      await open({
+        setup: `${DOMAINS} window.__connected = ['cloudflare']; window.__methods = { cloudflare: 'oauth' }; window.__signIn = ['cloudflare']; window.__cfTargets = { pages: { modes: ['static'], env: false, domains: true } }; window.__binding = { ...window.__binding, connectionId: '${ID}', provider: 'cloudflare', accountId: 'acc-a', kind: 'pages', siteId: 'studio-site', siteName: 'studio-site', mode: 'static' }; window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: [${JSON.stringify(record)}], needsManagedDns: false, dnsAction: { kind: 'allow', permission: ${JSON.stringify(need)} } }];`
+      });
+      await openDomains();
+      const row = domain('shop.test-studio.org');
+      await row.getByRole('button', { name: 'Allow DNS Write' }).click();
+      await expect.poll(() => page.evaluate('typeof window.__settleSignIn')).toBe('function');
+      expect((await page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'signIn')")).at(-1)).toEqual(['signIn', 'cloudflare', { features: ['pages-dns'], connectionId: ID }]);
+      // Allowed: the domain is asked about again, and the zone it now sees offers adding the record there.
+      await page.evaluate(`window.__domains = [{ name: 'shop.test-studio.org', status: 'waiting-dns', records: [${JSON.stringify(record)}], needsManagedDns: false, cloudflareDns: { zone: 'test-studio.org', account: 'Studio' }, dnsAction: { kind: 'add' } }]`);
+      await page.evaluate(`window.__settleSignIn({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, accounts: [{ id: '${ID}', name: 'Studio', method: 'oauth' }], browserSignIn: true, capabilities: { targets: { pages: { modes: ['static'], env: false, domains: true } } } }, connectionId: '${ID}', accounts: [{ id: 'acc-a', name: 'Studio' }] })`);
+      const add = row.getByTestId('publish-domain-add-record');
+      await expect.poll(() => add.count()).toBe(1);
+      expect(await text('shop.test-studio.org')).toMatch(/^SiteOrigin Builder can add this record in the Cloudflare DNS of test-studio\.org \(Studio\), or you can add it there yourself\./);
+      expect(await row.getByRole('button', { name: 'Allow DNS Write' }).count()).toBe(0);
+      // Added: the same domain, with no www asked for, and the offer gone with the record in place.
+      await page.evaluate(`window.__addAnswer = (request) => { window.__domains = [{ name: request.name, status: 'verifying', records: [], needsManagedDns: false }]; return { ok: true, domain: structuredClone(window.__domains[0]), added: 'Added the record in the Cloudflare DNS of test-studio.org (Studio).' }; }`);
+      await add.click();
+      await expect.poll(() => page.evaluate<unknown[][]>("window.__calls.filter((c) => c[0] === 'addDomain')")).toEqual([['addDomain', { bindingId: 'hb_0123456789abcdef01234567', name: 'shop.test-studio.org' }]]);
+      await expect.poll(() => row.getAttribute('data-status')).toBe('verifying');
+      expect(await row.getByTestId('publish-domain-add-record').count()).toBe(0);
+    });
+
     it('says where the host added the domain’s record, as done, beside the domain it added (#3352)', async () => {
       const said = 'Added the record in the Cloudflare DNS of test-studio.org (Agency Co).';
       const ANSWER = `window.__addAnswer = (request) => { const d = window.__makeDomain(request.name); window.__domains = [...window.__domains, d]; return { ok: true, domain: structuredClone(d), added: ${JSON.stringify(said)} }; };`;

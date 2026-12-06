@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import { CLOUDFLARE_API } from '../../src/main/hosting/cloudflare';
 import type { HttpsProbe } from '../../src/main/hosting/production-address';
+import { signInGrant } from '../../src/main/hosting/provider';
 
 export interface FakeRequest {
   method: string;
@@ -451,10 +452,13 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     /** Whether the request's token reaches `zone`: one on its own accounts. */
     const reached = (z: FakeZone) => (other ? other.accounts.includes(z.account) : cf.accounts.some((a) => a.id === z.account));
     const accountName = (id: string) => cf.accounts.find((a) => a.id === id)?.name ?? cf.accountNames.get(id) ?? id;
+    // A browser sign-in without DNS Write is listed no zones, and reaches none, as Cloudflare does (live, #4006).
+    const grant = other ? undefined : signInGrant();
+    const zoneRead = cf.zoneRead && !(grant && grant.lacking('pages-dns').length);
     if (path === '/zones' && req.method === 'GET') {
       const account = query.get('account.id');
       if (!other && (account ? cf.zonesDenied.has(account) : cf.zonesDenied.size)) return denied();
-      const visible = other || cf.zoneRead ? cf.zones.filter((z) => reached(z) && (!query.get('name') || z.name === query.get('name')) && (!query.get('account.id') || z.account === query.get('account.id'))) : [];
+      const visible = other || zoneRead ? cf.zones.filter((z) => reached(z) && (!query.get('name') || z.name === query.get('name')) && (!query.get('account.id') || z.account === query.get('account.id'))) : [];
       return page(visible.map((z) => ({ id: z.id, name: z.name, status: z.status ?? 'active', type: z.type ?? 'full', account: { id: z.account, name: accountName(z.account) } })), query, true);
     }
     const rs = path.match(/^\/zones\/([^/]+)\/rulesets(.*)$/);
@@ -463,7 +467,7 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     const m = path.match(/^\/zones\/([^/]+)\/dns_records(?:\/([^/]+))?$/);
     const zone = m ? cf.zones.find((z) => z.id === m[1] && reached(z)) : undefined;
     if (!m || !zone) return refusal(404, 7003, `No route for ${req.method} ${path}`);
-    if (!other && (cf.dnsDenied.has(zone.id) || !cf.zoneRead)) return refusal(403, 10000, 'Authentication error');
+    if (!other && (cf.dnsDenied.has(zone.id) || !zoneRead)) return refusal(403, 10000, 'Authentication error');
     if (!m[2] && req.method === 'GET') return page(zone.records.filter((r) => !query.get('name') || r.name === query.get('name')), query, true);
     if (other ? other.readOnly?.has(zone.id) : cf.dnsReadOnly.has(zone.id)) return refusal(403, 10000, 'Authentication error');
     type Posted = { type: string; name: string; content: string; proxied?: boolean; ttl?: number; comment?: string };
