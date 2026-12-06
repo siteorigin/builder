@@ -25,9 +25,9 @@ export function writeSamplePrices(node: InstanceNode, def: ComponentDefinition, 
 }
 
 /**
- * After a change of design (instance.swapComponent): each sample price goes where the new design carried its text, by
- * the same property and field, or for a list item, the item with its ID whose field of the same name, or else whose one
- * price field, holds that text. One the new design did not carry, or not certainly, goes.
+ * After a change of design (instance.swapComponent): each sample price stays where the new design shows its text at
+ * the same place, or for a list item, at the field of the same name of the item with its ID, in whichever list holds
+ * it. One the new design did not carry so goes.
  */
 export function carrySamplePrices(node: InstanceNode, def: ComponentDefinition): void {
   const had = samplePricesOf(node);
@@ -39,17 +39,13 @@ export function carrySamplePrices(node: InstanceNode, def: ComponentDefinition):
       continue;
     }
     if (m.itemId === undefined) continue;
-    // The item, by its ID, in whichever list of the new design holds it: the field of the same name if it holds the
-    // text, or else the one field holding it that is named for a price. Anything less certain lets the mark go.
+    // The item, by its ID, in whichever list of the new design holds it, with its text in the field of the same name.
+    // A field of another name holding the same text may be the author's own price: the mark goes rather than guess.
     let carried: SamplePrice | undefined;
     for (const [prop, schema] of Object.entries(def.properties)) {
-      if (carried || schema.type !== 'list' || !Array.isArray(node.props[prop])) continue;
+      if (carried || schema.type !== 'list' || !Array.isArray(node.props[prop]) || m.field === undefined || schema.fields[m.field]?.type !== 'string') continue;
       const item = (node.props[prop] as ListItem[]).find((it) => it?.id === m.itemId);
-      if (!item) continue;
-      const fields = Object.keys(schema.fields).filter((f) => schema.fields[f].type === 'string' && item[f] === m.value);
-      const priced = fields.filter((f) => /price/i.test(f));
-      const field = m.field !== undefined && fields.includes(m.field) ? m.field : priced.length === 1 ? priced[0] : undefined;
-      if (field) carried = { prop, itemId: m.itemId, field, value: m.value };
+      if (item && item[m.field] === m.value) carried = { prop, itemId: m.itemId, field: m.field, value: m.value };
     }
     if (carried) out.push(carried);
   }

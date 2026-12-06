@@ -1021,7 +1021,6 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   }
   // The prices each section made up go with it from here too, by its index, as places within its props. A section
   // names them only through the call's samplePrices: what it holds of its own is the page tool's, from a draft.
-  const pricesSent = rawArgs.samplePrices !== undefined;
   if (rawArgs.sections?.some((s) => s.samplePrices !== undefined)) rawArgs = { ...rawArgs, sections: rawArgs.sections.map(({ samplePrices: _p, ...s }) => s) };
   if (rawArgs.samplePrices) {
     const { samplePrices, ...rest } = rawArgs;
@@ -1062,15 +1061,14 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       else if (index >= merged.length) issues.push({ field: `sections[${n}].index`, message: `the draft has sections 0 to ${merged.length - 1}` });
       // Its placement fields not sent again stay as the draft held them, as the sections not repaired keep theirs.
       else {
-        // The prices it made up: those the repair names when it names any, or else those of the draft's still at the
-        // same place with the same text in the section sent again.
+        // The prices it made up: those the repair names, and those of the draft's still at the same place with the same
+        // text in the section sent again.
         const draft = merged[index];
-        const prices = pricesSent
-          ? section.samplePrices
-          : draft.samplePrices?.filter((p) => {
-              const was = priceTextIn(draft.props ?? {}, p);
-              return typeof was === 'string' && priceTextIn(section.props ?? {}, p) === was;
-            });
+        const kept = (draft.samplePrices ?? []).filter((p) => {
+          const was = priceTextIn(draft.props ?? {}, p);
+          return typeof was === 'string' && priceTextIn(section.props ?? {}, p) === was;
+        });
+        const prices = [...new Set([...kept, ...(section.samplePrices ?? [])])];
         const { samplePrices: _p, ...rest } = section;
         merged[index] = { ...(draft.placement ? { ...rest, placement: { ...draft.placement, ...section.placement } } : rest), ...(prices?.length ? { samplePrices: prices } : {}) };
       }

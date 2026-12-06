@@ -156,7 +156,7 @@ describe('sample prices the AI writes (#3961)', () => {
     expect(out.content.samplePrices).toMatchObject({ prices: ['$90'], note: expect.stringContaining('sample prices for the author to replace') });
   });
 
-  it('names a made-up price on a plan that matches one its design starts with, rather than the plan whole', async () => {
+  it('names a made-up price on a plan that matches one its design starts with, beside the plan whole', async () => {
     const { host, now } = hostFor(createStarterState('blank', 'Garden Co', false));
     const seeded = (catalogueComponent(now().site.themeId, 'pricing.plans')!.properties.plans as { default: ListItem[] }).default[0];
     const first = Object.fromEntries(Object.entries(seeded).filter(([k]) => k !== 'id'));
@@ -172,7 +172,8 @@ describe('sample prices the AI writes (#3961)', () => {
     expect(findings()).toEqual([['SAMPLE_DEFAULT', 'name']]);
     const made = await runUpsert({ ...pricing([first]), samplePrices: ['sections[1].props.plans[0].price'] }, host, 'c1', newMacroMemory());
     expect(made.ok).toBe(true);
-    expect(findings()).toEqual([['SAMPLE_PRICE', 'price']]);
+    // Marked, its price is named too, so keeping the plan as it is still leaves the made-up price to replace.
+    expect(findings()).toEqual([['SAMPLE_DEFAULT', 'name'], ['SAMPLE_PRICE', 'price']]);
   });
 
   it('carries a sample price through a change of design that carries its text', async () => {
@@ -241,6 +242,11 @@ describe('sample prices the AI writes (#3961)', () => {
     const after = applyOperations(now(), ops).state;
     expect(plansOn(after).samplePrices).toBeUndefined();
     expect(copyEditorBatchProblem(now(), after, ops)).toBeNull();
+    // Written over and back in one batch, the price is still the sample: the mark may not go.
+    const roundTrip: EditOperation[] = [ops[0], { ...ops[0], value: '$90' } as EditOperation];
+    const back = applyOperations(now(), roundTrip).state;
+    expect(plansOn(back).samplePrices).toBeUndefined();
+    expect(copyEditorBatchProblem(now(), back, roundTrip)).not.toBeNull();
     // Naming the other plan's price a sample is no edit of its words.
     const naming: EditOperation[] = [{ type: 'instance.setProp', owner, nodeId: n.id, prop: 'plans', value: itemsOf(n), samplePrices: ['plans[1].price'] }];
     const named2 = applyOperations(now(), naming).state;

@@ -395,10 +395,14 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
     // A field's design defaults: what a new item holds, and what the items the list starts with hold.
     const defaults = (field: string) => [own(schema.fields, field)?.default, ...(Array.isArray(schema.default) ? schema.default.map((it) => own(it as Record<string, unknown>, field)) : [])];
     const starter = new Set(row.fields.filter((f) => starterWrote(copy, p.contract, `${row.prop}|${f.field}`, f.value, defaults(f.field), names)));
-    // A price made up as a placeholder is named as one, so the item is not taken whole for a design's sample.
-    const priced = row.fields.some((f) => samplePrice(p.n, row.prop, row.itemId, f.field, f.value));
-    if (!starter.size && !priced && schema.sampleDefault && seededRows(row.nodeId, row.prop, schema, list).has(row.itemId)) {
+    if (!starter.size && schema.sampleDefault && seededRows(row.nodeId, row.prop, schema, list).has(row.itemId)) {
       found('SAMPLE_DEFAULT', `${item} is still one of the sample items its design starts with, ${quoted(lead.words)}. Write your own, remove it, or keep it as it is.`, row.nodeId, at(lead.field), list[index], naming(itemShort, lead.words));
+      // A price in it made up as a placeholder is named as well, so keeping the item does not keep the price.
+      for (const f of row.fields)
+        if (f !== lead && samplePrice(p.n, row.prop, row.itemId, f.field, f.value)) {
+          const label = own(schema.fields, f.field)?.label ?? f.field;
+          found('SAMPLE_PRICE', priceMessage(`${item} → ${label}`, f.words), row.nodeId, at(f.field), f.value, naming(`${itemShort} → ${label}`, f.words));
+        }
       continue;
     }
     // A new item's sample figure (a plan's "$0", a stat's "100") is also a real value an author writes: it is the
