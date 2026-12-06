@@ -73,6 +73,14 @@ describe('telling a Duplicator backup by its files', () => {
     }
     // Its name says nothing: a backup renamed is one still, and a ZIP file named as one is not.
     expect((await identifyImport(await backup({}, 'site.bin'))).kind).toBe('wordpress');
+    // An export left at the site's top is one of the backup's files: the backup is what is read, not that export (#3702).
+    const leftExport = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/"><channel><wp:wxr_version>1.2</wp:wxr_version></channel></rss>\n');
+    expect(await identifyImport(await backup({ pictures: { 'export.xml': leftExport } }))).toEqual({ kind: 'wordpress', backup: { format: 'duplicator', stamp: expect.any(String) } });
+    // A description left behind without any database, beside an export and its uploads: the export is what is read.
+    expect(await identifyImport(await backup({ noDump: true, pictures: { ...PICTURES, 'export.xml': leftExport } }))).toEqual({ kind: 'wordpress', zip: { member: 'export.xml', stamp: expect.any(String) } });
+    // Its description is never opened to look for one: what it holds (here an export's start) is never read here.
+    for (const layout of ['hashed', 'oldest'] as const)
+      expect(await identifyImport(await backup({ layout, noDump: true, description: leftExport.toString('utf8') })), layout).toMatchObject({ kind: 'other', looks: expect.stringContaining('Duplicator backup') });
     // A site's files and a database without Duplicator's description are a ZIP file like any other.
     const plain = join(scratch, 'riverside_archive.zip');
     writeFileSync(plain, await zipEntries([{ name: 'wp-content/uploads/2026/03/loaf.jpg', data: LOAF }, { name: 'database.sql', data: Buffer.from(databaseDump()) }]));
@@ -277,6 +285,19 @@ describe('reading a Duplicator backup', () => {
       expect(found(first.source), JSON.stringify(f)).toEqual(['media/originals/2026/03/loaf.jpg', 'media/originals/2026/03/snow.jpg']);
       expect(secretsIn(JSON.stringify(first.source)), JSON.stringify(f)).toEqual([]);
       expect(secretsIn(readFileSync(kept)), JSON.stringify(f)).toEqual([]);
+      const again = await read(file, { from: { file: kept, bytes: first.source.kept!.bytes, sha256: first.source.kept!.sha256 } });
+      expect(found(again.source), JSON.stringify(f)).toEqual(found(first.source));
+    }
+  });
+
+  it('looks for its pictures in WordPress’s own uploads folder before a folder of that name at the site’s top, read again too', async () => {
+    // Named at its own address, or at another site's `wp-content/uploads` (the site's old address).
+    for (const f of [{}, { postedUploads: 'https://old-riverside.example/wp-content/uploads' }]) {
+      const file = await backup({ ...f, pictures: { ...PICTURES, 'uploads/2026/03/loaf.jpg': SNOW } });
+      const kept = join(scratch, `kept-${++n}`);
+      const first = await read(file, { keep: kept });
+      const found = (s: typeof first.source) => s.media.filter((m) => m.path).map((m) => m.path).sort();
+      expect(found(first.source), JSON.stringify(f)).toEqual(['wp-content/uploads/2026/03/loaf.jpg', 'wp-content/uploads/2026/03/snow.jpg']);
       const again = await read(file, { from: { file: kept, bytes: first.source.kept!.bytes, sha256: first.source.kept!.sha256 } });
       expect(found(again.source), JSON.stringify(f)).toEqual(found(first.source));
     }

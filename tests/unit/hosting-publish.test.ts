@@ -4671,6 +4671,18 @@ describe('rolling back to an earlier deployment (#3880)', () => {
     expect(await receiptOf(c)).toMatchObject({ deployId: 'dpl_2' });
   });
 
+  it('sends nothing once the project has lost its lock while the deployments are read', async () => {
+    const { c, host, binding } = await published();
+    const original = ProjectSession.prototype.stillOwner;
+    host.duringList = async () => void (ProjectSession.prototype.stillOwner = async () => false);
+    try {
+      expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_1', expectedLive: 'dpl_2' })).toMatchObject({ ok: false, code: 'read-only' });
+    } finally {
+      ProjectSession.prototype.stillOwner = original;
+    }
+    expect(host.rollbacks).toEqual([]);
+  });
+
   it('sends nothing when the project closes while the deployments are read', async () => {
     const { c, host, binding } = await published();
     let release!: () => void;
@@ -4724,7 +4736,8 @@ describe('rolling back to an earlier deployment (#3880)', () => {
     let sent!: () => void;
     host.duringUpload = () => new Promise<void>((r) => (sent = r));
     const publishing = publish(c, 'p4');
-    await vi.waitFor(() => expect(sent).toBeTypeOf('function'));
+    // A publish builds before it uploads, which takes a while on a loaded machine.
+    await vi.waitFor(() => expect(sent).toBeTypeOf('function'), { timeout: 10_000 });
     expect(await c.hostingRollback({ bindingId: binding.id, deployId: 'dpl_2', expectedLive: 'dpl_1' })).toMatchObject({ ok: false, code: 'busy' });
     sent();
     await publishing;

@@ -58,7 +58,10 @@ export interface CloudflareOAuthConfig {
  * The least each publishing workflow needs, as the live checks of 4 December 2026 found it (#2628): provisional until
  * the owner's checks of each grant on its own (#2637) settle it, so tuned here and nowhere else. The client's only
  * required scope is `account-settings.read` (listing the accounts, `GET /accounts`); every other scope is optional on
- * Cloudflare's consent page. `zone.read` is asked for by none: `/zones` lists a sign-in's zones without it.
+ * Cloudflare's consent page. `zone.read` is asked for by none. `/zones` lists a sign-in's zones only once it has a zone
+ * scope: with Pages Write alone it lists none, and with DNS Write it lists them (live, #4006). So a custom domain on
+ * Cloudflare's name servers with no zone in sight is offered DNS Write (cloudflare-domains.ts, unseenZone), which shows
+ * the zone when it is the sign-in's.
  *
  * - pages: a static site to a Pages project (its projects, uploads, deployments and custom domains).
  * - workers: a full site to a Worker (scripts, assets, secrets, the workers.dev subdomain, reading `/workers/domains`).

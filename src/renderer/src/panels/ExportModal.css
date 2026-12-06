@@ -592,7 +592,6 @@
   .publish-domains-fold > summary + * { margin-top: 8px; }
   .publish-domains-summary { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
   .publish-domains-state { font-size: 12px; font-weight: 400; color: var(--text-2); overflow-wrap: anywhere; }
-  .host-panel-sep { color: var(--text-3); }
   /* Earlier deployments (#3880): a fold on the target card, each deployment one row, the live one marked, and Roll back
      asked once under the list. */
   .publish-rollback > summary + * { margin-top: 8px; }
@@ -650,6 +649,7 @@
   .host-panel-mark { flex: none; width: 20px; height: 20px; color: var(--text); }
   .host-panel-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
   .host-panel-title > .host-panel-state { align-self: center; color: var(--text); font-weight: 500; }
+  .host-panel-detail { flex-basis: 100%; }
   .host-panel-title strong { font-size: 13px; font-weight: 600; color: var(--text); }
   .host-panel-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); }
   .host-panel-state > svg { width: 13px; height: 13px; flex: none; color: var(--green); }

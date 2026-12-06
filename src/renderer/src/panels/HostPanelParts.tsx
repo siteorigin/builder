@@ -50,7 +50,7 @@ export const HostStateId = createContext<string | undefined>(undefined);
  * before it is connected: the steps to connect it say that it isn't. This line is the one place a chosen destination's
  * connection is said: the select's button shows no state of its own (#4003).
  */
-export function HostHead({ title, titleId, status, statusTestId, detail, connected, refused, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** After the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** The host refuses the saved token (#3073): the status says so, never as connected. */ refused?: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
+export function HostHead({ title, titleId, status, statusTestId, detail, connected, refused, children }: { /** Unused: the select above draws the mark. */ mark?: ReactNode; title: string; titleId?: string; status: string; statusTestId?: string; /** On its own line under the status: how the account was connected, say. */ detail?: ReactNode; connected: boolean; /** The host refuses the saved token (#3073): the status says so, never as connected. */ refused?: boolean; /** Disconnect, when connected. */ children?: ReactNode }) {
   const stateId = useContext(HostStateId);
   if (!connected)
     return (
@@ -70,14 +70,7 @@ export function HostHead({ title, titleId, status, statusTestId, detail, connect
             {status}
           </span>
         </span>
-        {detail && (
-          <>
-            <span className="host-panel-sep" aria-hidden>
-              ·
-            </span>
-            {detail}
-          </>
-        )}
+        {detail && <span className="host-panel-detail">{detail}</span>}
       </span>
       {children}
     </div>

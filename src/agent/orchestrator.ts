@@ -71,6 +71,7 @@ import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { completenessNudge, describePage, findStubPages, missingPages, pageCreatesIn, rememberPage, savedPage, upsertCreatesIn, type MissingPage, type WantedPage } from './completeness';
 import { blueprintSection, exampleSection, retrieveBlueprints, retrieveExamples } from './examples';
 import { changedComponents, introducedReusability, reusabilityNudge } from './reusability';
+import { introducedMissingAlt, missingAltCheck, missingAltNudge } from './alt-text';
 import { modelInfo } from './models';
 import { chooseRoute, routeFacts, type Route, type RouteTarget } from './routing';
 import { ESCALATION_TEXT, type EscalationReason } from '@shared/ai-routing';
@@ -844,6 +845,7 @@ export class Orchestrator extends ConversationStore {
         ...(ask ? { ask: true } : {}),
         ...(extra.locations?.length ? { locations: extra.locations } : {}),
         ...(extra.repair ? { repair: extra.repair } : {}),
+        ...(extra.resend ? { resend: true } : {}),
         ...(extra.needs ? { needs: extra.needs } : {}),
         ...(sourceDrafts.length ? { sourceDrafts } : {}),
         ...(extra.reviewEdition ? { reviewEdition: extra.reviewEdition } : {}),
@@ -1737,6 +1739,8 @@ export class Orchestrator extends ConversationStore {
       const remaining = sortErrors(diags).known.length;
       // A component the run left showing the same fixed content everywhere still works, so it is said, not refused.
       const reuse = freshReusability(diags);
+      // A picture the run placed without alt text is said, never refused (#3967): the author may set it later.
+      const blankAlt = introducedMissingAlt(startDiagnostics, diags, startState, session.state);
       return [
         ...inspections.checks(session.state),
         ...unchecked,
@@ -1744,6 +1748,7 @@ export class Orchestrator extends ConversationStore {
         { status: 'pass', text: baseline.size ? 'No new build errors.' : 'All components build without errors.' },
         ...reuse.slice(0, REUSABILITY_CHECKS).map((d): ChatCheck => ({ status: 'issue', text: d.message })),
         ...(reuse.length > REUSABILITY_CHECKS ? [{ status: 'issue' as const, text: `${reuse.length - REUSABILITY_CHECKS} more places in the changed components show the same fixed content or styles in every placement. Open Project health to see them.` }] : []),
+        ...blankAlt.map((d): ChatCheck => ({ status: 'issue', text: missingAltCheck(d) })),
         ...(remaining ? [{ status: 'issue' as const, text: `${remaining} pre-existing issue${remaining === 1 ? '' : 's'} remain.` }] : [])
       ];
     };
@@ -1785,6 +1790,8 @@ export class Orchestrator extends ConversationStore {
     let lookedUp = false;
     /** Told once about components that are not reusable yet; apart from `nudged`, so neither nudge uses up the other. */
     let reuseNudged = false;
+    /** Sent back once to ask the author what the pictures it left without alt text show (#3967). */
+    let altNudged = false;
     /** Whether the run was sent back to choose a product or collection for a shop section it left showing nothing (#3604). */
     let shopNudged = false;
     // Content the motion check found hidden was sent back to the model (#3512): once a run.
@@ -2622,15 +2629,16 @@ export class Orchestrator extends ConversationStore {
     };
 
     /**
-     * `repair`: the AI setup failed, not the request, and the card offers the way to fix it and send it again.
+     * `repair`: the AI setup failed, not the request, and the card offers the way to fix it and send it again. `resend`
+     * in its place: the provider could not take the request (#3974), and the card offers it again unchanged.
      * `escalate`: why a routed attempt failed, when a stronger tier may succeed (#3866): once its changes are undone and
      * the project is exactly as it was, the request goes to that tier instead of ending here.
      */
-    const revertAndFinish = async (status: RunStatus, summary: string, error?: string, repair?: NonNullable<ChatMessage['result']>['repair'], evidence: ChatCheck[] = [], escalate?: EscalationReason) => {
+    const revertAndFinish = async (status: RunStatus, summary: string, error?: string, repair?: NonNullable<ChatMessage['result']>['repair'] | 'resend', evidence: ChatCheck[] = [], escalate?: EscalationReason) => {
       const handOff = escalate && status === 'failed' && (await readyToHandOff()) ? escalate : null;
       // A question holds nothing and changed nothing, so it just ends.
       if (ask) {
-        await finish(status, summary, { error, usage, repair });
+        await finish(status, summary, { error, usage, ...sendAgain(repair) });
         return;
       }
       // A saved version the run restored stays, however the run ends after it (#1947): it is the change the card reports,
@@ -2709,11 +2717,14 @@ export class Orchestrator extends ConversationStore {
       // Pages the request still lacks are named, so "Edit and try again" knows what is left.
       const lost = [...evidence, ...keptFiles, ...(status === 'failed' ? missing().map((w): ChatCheck => ({ status: 'issue', text: notCreated(w) })) : [])];
       // A setup failure says plainly whether the site changed, since the request is about to be sent again. Changes
-      // that could not be confirmed undone are checked first, so the request is not offered again until they are.
+      // that could not be confirmed undone are checked first, so the request is not offered again until they are. One
+      // the provider could not take is offered again as it was only when the run left nothing a rollback cannot take
+      // back (a version saved, a component kept in the library, a file changed outside it), which sending it again
+      // would make twice, and was not stopped meanwhile (#3974).
       // A request that ends changing nothing (#2838) says so only once its changes are confirmed undone.
       const unconfirmed = status === 'no-changes' && mutated && !r.restored;
       const outcome = mutated && r.restored ? ' The project was restored to how it was before this request.' : mutated && keptFiles.length ? ' The rest of its changes were undone.' : unconfirmed ? ' Its changes could not be confirmed undone. Check the project before going on.' : repair && !mutated ? ` ${UNCHANGED}` : '';
-      await finish(unconfirmed ? 'failed' : status, `${summary}${outcome}`, { error, usage, repair: mutated && !r.restored ? undefined : repair, ...(lost.length ? { checks: lost } : {}) });
+      await finish(unconfirmed ? 'failed' : status, `${summary}${outcome}`, { error, usage, ...sendAgain(mutated && !r.restored ? undefined : repair === 'resend' && (savedVersions.size || keptOutside || keptFiles.length || signal.aborted) ? undefined : repair), ...(lost.length ? { checks: lost } : {}) });
     };
 
     /** Connect links whose page now exists, recording the change like any other step of the run. */
@@ -3356,7 +3367,9 @@ export class Orchestrator extends ConversationStore {
           // The free SiteOrigin tier has no key: a refused session is tested in Settings, and a used-up allowance waits
           // for its reset or another provider, neither on a billing page (#3865).
           const free = ad.provider === 'siteorigin';
-          const repair = failed.billing && !free ? 'billing' : failed.code === 'auth' ? (free ? 'settings' : 'key') : failed.setup || failed.code === 'quota_exhausted' ? 'settings' : undefined;
+          // A request the provider could not take (offline, overloaded, rate limiting) was fine: it is offered again as it
+          // was once the provider is back (#3974).
+          const repair = failed.billing && !free ? 'billing' : failed.code === 'auth' ? (free ? 'settings' : 'key') : failed.setup || failed.code === 'quota_exhausted' ? 'settings' : RESEND.has(failed.code) ? 'resend' : undefined;
           const said = failed.code === 'auth' && !free ? 'The AI provider rejected the API key. Update it in Settings.' : `The AI request failed: ${failed.message}`;
           // A lower tier that stopped answering, answered with nothing usable, could not fit the request, or whose service
           // could not take it, hands it on (#3866).
@@ -3514,6 +3527,18 @@ export class Orchestrator extends ConversationStore {
               this.setStatus('running');
               addActivity('Checking the components can be reused', 'reusability').status = 'done';
               items.push({ kind: 'user', text: reusabilityNudge(fixable, current.mode === 'definition') });
+              continue outer;
+            }
+            // Pictures the run placed without alt text (#3967) are sent back once, while the model can ask the author what
+            // they show: it cannot see them. What it still leaves blank is listed on the result, never refused.
+            const blankAlt = !unfinished.length && !altNudged && roomToFix() && current.tools.some((t) => t.name === 'request_clarification') ? introducedMissingAlt(startDiagnostics, diags, startState, session.state) : [];
+            if (blankAlt.length) {
+              altNudged = true;
+              finalText = '';
+              msg.text = '';
+              this.setStatus('running');
+              addActivity('Checking the pictures have alt text', 'completeness').status = 'done';
+              items.push({ kind: 'user', text: missingAltNudge(blankAlt) });
               continue outer;
             }
             // After the reusability repair is decided, which the shop sections never hold up.
@@ -4016,6 +4041,10 @@ const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not m
 const STALLS: Partial<Record<string, EscalationReason>> = { 'turn limit': 'stalled', 'tool limit': 'stalled', 'time limit': 'stalled', 'context limit': 'context' };
 /** Model errors that say the tier could not take the request (after its retries), not that the request is wrong. */
 const UNAVAILABLE = new Set<string>(['network', 'overloaded', 'rate_limit', 'unreachable', 'quota_exhausted']);
+/** Provider failures the request did not cause and no setting fixes (#3974): the same request is offered again. */
+const RESEND = new Set<string>(['network', 'overloaded', 'rate_limit', 'unreachable']);
+/** How a failed result offers its request again: a way to fix the setup first (`repair`), or as it was (`resend`). */
+const sendAgain = (again: NonNullable<ChatMessage['result']>['repair'] | 'resend' | undefined): Pick<NonNullable<ChatMessage['result']>, 'repair' | 'resend'> => (again === 'resend' ? { resend: true } : again ? { repair: again } : {});
 /** Tool errors that are the model's own mistakes, which a stronger model may not make. */
 const MODEL_MISTAKES = new Set<string>(['INVALID_ARGUMENT', 'VALIDATION_FAILED']);
 

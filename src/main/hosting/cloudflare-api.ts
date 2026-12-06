@@ -9,7 +9,7 @@
 import { posix } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3';
 import { bytesToHex } from '@noble/hashes/utils';
-import { HOSTING_SIGNIN_FEATURE_DOING, namesInWords, type HostingAccount, type HostingPermissionNeed, type HostingSignInFeature } from '@shared/hosting';
+import { HOSTING_SIGNIN_FEATURE_DOING, namesInWords, type DnsManager, type HostingAccount, type HostingPermissionNeed, type HostingSignInFeature } from '@shared/hosting';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
@@ -248,6 +248,11 @@ export interface CloudflareOptions {
    * or null when DNS did not say: asked only of a custom domain whose zone is not on the account (cloudflare-domains.ts).
    */
   dnsApex?(name: string, signal?: AbortSignal): Promise<boolean | null>;
+  /**
+   * Who runs `name`'s DNS, as its public name servers say (dns-manager.ts), or null when that can't be said: asked only for
+   * a sign-in that does not allow DNS Write and finds no zone for a custom domain, as it sees none until it does (#4006).
+   */
+  dnsManager?(name: string): Promise<DnsManager | null>;
   /** The app's Cloudflare sign-in (cloudflare-oauth.ts): CLOUDFLARE_OAUTH unless a test gives its own. */
   oauth?: CloudflareOAuthConfig;
 }

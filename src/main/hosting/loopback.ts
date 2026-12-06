@@ -87,7 +87,7 @@ export interface Loopback {
 
 /** A page of the app's own: nothing loaded from anywhere, never cached, never sent as a referrer. */
 function page(res: ServerResponse, status: number, content: Pick<StatusPage, 'title' | 'heading' | 'text' | 'next' | 'icon' | 'tone'>) {
-  const html = statusPage({ ...content, brand: { mark: 'inline', label: 'Sign-in' } });
+  const html = statusPage({ ...content, brand: { mark: 'inline' } });
   res.writeHead(status, {
     'Content-Type': 'text/html; charset=utf-8',
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",

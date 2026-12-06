@@ -529,6 +529,9 @@ describe('encrypted credentials that are locked', () => {
     expect((await providerStatuses()).filter((p) => p.id === 'openai' || p.id === 'anthropic').map((p) => p.configured)).toEqual([false, false]);
     expect((await localEndpoint()).apiKey).toBeNull();
     expect(await credentialProtection(env.userData)).toMatchObject({ on: true, available: true, problem: expect.stringMatching(/locked/) });
+    // One message names every locked file, so they are all removed in one go (#3998).
+    const problem = (await credentialProtection(env.userData)).problem ?? '';
+    for (const f of ['api-keys.json', 'remote-credentials.json', 'hosting-credentials.json', 'web-server-credentials.json', 'source-secrets.json']) expect(problem).toContain(f);
 
     keys.locked = false;
     expect(await readAll()).toEqual(ALL);

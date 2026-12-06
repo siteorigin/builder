@@ -213,8 +213,12 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
       if (!again.ok) throw new Error(again.message);
       expect(env.exportReads).toBe(reads);
       expect(again.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
+      // And again from that one: a review read again is still the backup's.
+      const twice = await c.refreshPostImport(again.preview.id, key(), ['post']);
+      if (!twice.ok) throw new Error(twice.message);
+      expect(twice.preview).toMatchObject({ kind: 'wordpress', pictures: 2 });
 
-      const done = await c.commitPostImport(again.preview.id, key(), false);
+      const done = await c.commitPostImport(twice.preview.id, key(), false);
       expect(done).toMatchObject({ ok: true, imported: 2, importedPages: 1 });
       const assets = Object.values(c.snapshot()!.state.assets.assets);
       expect(assets.map((a) => a.originalName).sort()).toEqual(['loaf.jpg', 'snow.jpg']);
@@ -246,6 +250,8 @@ describe('importing a Duplicator backup (#3704)', { timeout: 60_000 }, () => {
     if (!r.ok || r.kind !== 'posts') throw new Error(JSON.stringify(r));
     // Made again in its place before the import: its pictures are not read from a file the review never saw.
     writeFileSync(file, await duplicatorZip({ pictures: { 'wp-content/uploads/2026/03/loaf.jpg': await jpeg(30) } }));
+    // Nor read again for other post types: the review stands on the file it read.
+    expect(await c.refreshPostImport(r.preview.id, key(), ['post'])).toEqual({ ok: false, message: 'network_archive.zip changed after it was chosen. Choose Import… again.' });
     const done = await c.commitPostImport(r.preview.id, key(), false);
     expect(done).toMatchObject({ ok: true, imported: 2 });
     expect(Object.values(c.snapshot()!.state.assets.assets)).toEqual([]);

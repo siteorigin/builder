@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { createCloudflareAdapter } from '../../src/main/hosting/cloudflare';
 import { grantOf, HostingDnsConflict, HostingError, HostingPermissionRequired, signedInAdapter, type EnvTarget, type HostingProviderAdapter } from '../../src/main/hosting/provider';
+import type { DnsManager } from '../../src/shared/hosting';
 import { fakeCloudflare, PENDING_TO_ACTIVE, refusal, type FakeRedirectRule, type FakeZone } from './fake-cloudflare';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
@@ -19,25 +20,33 @@ type Domains = Required<Pick<HostingProviderAdapter, 'addDomain' | 'listDomains'
 
 /**
  * A Cloudflare with one account and its project `bookshop`, the zones given on that account, and the adapter; public
- * DNS says a name is an apex as `apex` does (null: it does not say).
+ * DNS says a name is an apex as `apex` does (null: it does not say), and who runs a name's DNS as `ns` does: by
+ * default Cloudflare, for a name in any of the fake's zones (on any account), and no one it can say otherwise.
  */
-function setup(opts: { zones?: Partial<FakeZone>[]; apex?: (name: string) => boolean | null } = {}) {
+function setup(opts: { zones?: Partial<FakeZone>[]; apex?: (name: string) => boolean | null; ns?: (name: string) => DnsManager | null } = {}) {
   const cf = fakeCloudflare({ token: TOKEN });
   cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
   cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: PAGES_DEV }]);
   for (const [i, z] of (opts.zones ?? []).entries()) cf.zones.push({ id: `zone${i + 1}`.padEnd(32, '0'), name: 'example.com', account: ACCOUNT, records: [], ...z });
   const asked: string[] = [];
+  const managed: string[] = [];
   const adapter = createCloudflareAdapter({
     fetch: cf.fetch,
     sleep: async () => {},
     dnsApex: async (name) => {
       asked.push(name);
       return opts.apex ? opts.apex(name) : name.split('.').length === 2;
+    },
+    dnsManager: async (name) => {
+      managed.push(name);
+      if (opts.ns) return opts.ns(name);
+      const zone = cf.zones.find((z) => name === z.name || name.endsWith(`.${z.name}`));
+      return zone ? { zone: zone.name, companies: [{ name: 'Cloudflare', help: 'https://developers.cloudflare.com/dns/' }], nameservers: [] } : null;
     }
   }) as HostingProviderAdapter & Domains;
   const attached = () => (cf.domains.get(`${ACCOUNT}/bookshop`) ?? []).map((d) => d.name);
   const writes = () => cf.requests.filter((r) => r.method !== 'GET').map((r) => `${r.method} ${r.path}`);
-  return { cf, adapter, asked, attached, writes };
+  return { cf, adapter, asked, managed, attached, writes };
 }
 
 const failure = async (p: Promise<unknown>): Promise<HostingError> => {
@@ -1749,6 +1758,123 @@ describe('Cloudflare Pages custom domains with a browser sign-in (#2637)', () =>
     expect(role).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/your role in this Cloudflare account/) });
     // A pasted token is told as before.
     expect(await failure(adapter.addDomain(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Zone › DNS › Edit permission for example.com') });
+  });
+
+  it('asks to allow DNS Write for a subdomain or bare domain on Cloudflare DNS, though a sign-in without it is listed no zones (#4006)', async () => {
+    for (const name of ['www.example.com', 'shop.example.com', 'example.com']) {
+      const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com' }] });
+      const e = await failure(signedIn(adapter, PAGES).addDomain(TOKEN, TARGET, name));
+      expect(e).toBeInstanceOf(HostingPermissionRequired);
+      expect(e).toMatchObject({ code: 'permission-required', need: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: CONNECTION } });
+      // Cloudflare listed the sign-in no zones, and nothing changed.
+      expect(cf.requests.some((r) => r.path.startsWith('/zones') && r.method === 'GET')).toBe(true);
+      expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+      expect(attached()).toEqual([]);
+      // Allowed: the zone is seen, and its record added.
+      expect(await signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, name)).toMatchObject({ name, status: 'verifying', records: [], added: { zone: 'example.com' } });
+      expect(attached()).toEqual([name]);
+      expect(cf.zones[0].records).toMatchObject([{ type: 'CNAME', name, content: PAGES_DEV }]);
+    }
+  });
+
+  it('gives a name on Cloudflare DNS in an account the sign-in never sees its record to add, once DNS Write is allowed', async () => {
+    const { adapter, cf, attached } = setup({ zones: [{ name: 'example.com', account: 'f'.repeat(32) }] });
+    expect(await failure(signedIn(adapter, PAGES).addDomain(TOKEN, TARGET, 'www.example.com'))).toMatchObject({ code: 'permission-required' });
+    const added = await signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'www.example.com');
+    expect(added).toMatchObject({ status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: PAGES_DEV }] });
+    expect(added).not.toHaveProperty('dnsAction');
+    expect(added).not.toHaveProperty('cloudflareDns');
+    expect(attached()).toEqual(['www.example.com']);
+    expect(cf.zones[0].records).toEqual([]);
+  });
+
+  it('never asks public DNS for a pasted token, or a sign-in that allows DNS Write, and asks nothing more for outside DNS', async () => {
+    const { adapter, managed } = setup({ apex: () => false });
+    await adapter.addDomain(TOKEN, TARGET, 'shop.bookshop.example');
+    await signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'blog.bookshop.example');
+    expect(managed).toEqual([]);
+    const outside = await signedIn(adapter, PAGES).addDomain(TOKEN, TARGET, 'news.bookshop.example');
+    expect(managed).toEqual(['news.bookshop.example']);
+    expect(outside).not.toHaveProperty('dnsAction');
+  });
+
+  it('offers an attached domain DNS Write, then adding its record, as the sign-in can (#4006)', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    // Attached before, with no record in its zone: waiting for its CNAME.
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: [PENDING_TO_ACTIVE[0]], read: 0 }]);
+    const cname = { type: 'CNAME', name: 'www.example.com', value: PAGES_DEV };
+    const pagesOnly = signedIn(adapter, PAGES);
+    const [before] = await pagesOnly.listDomains(TOKEN, TARGET);
+    expect(before).toEqual({ name: 'www.example.com', status: 'waiting-dns', records: [cname], needsManagedDns: false, dnsAction: { kind: 'allow', permission: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: CONNECTION } } });
+    expect(await pagesOnly.getDomain(TOKEN, TARGET, 'www.example.com')).toEqual(before);
+    // Allowed: the zone is seen, and adding its record offered there.
+    const withDns = signedIn(adapter, [...PAGES, 'dns.write'].sort());
+    const [after] = await withDns.listDomains(TOKEN, TARGET);
+    expect(after).toEqual({ name: 'www.example.com', status: 'waiting-dns', records: [cname], needsManagedDns: false, cloudflareDns: { zone: 'example.com', account: 'Bookshop Ltd' }, dnsAction: { kind: 'add' } });
+    // Added again: the attached domain keeps its one attachment, and gets its record.
+    expect(await withDns.addDomain(TOKEN, TARGET, 'www.example.com')).toMatchObject({ name: 'www.example.com', added: { zone: 'example.com' } });
+    expect(cf.domains.get(`${ACCOUNT}/bookshop`)!.map((d) => d.name)).toEqual(['www.example.com']);
+    expect(cf.zones[0].records).toMatchObject([{ type: 'CNAME', name: 'www.example.com', content: PAGES_DEV }]);
+    const [done] = await withDns.listDomains(TOKEN, TARGET);
+    expect(done).not.toHaveProperty('dnsAction');
+    // A pasted token is offered neither.
+    cf.zones[0].records = [];
+    const [pasted] = await adapter.listDomains(TOKEN, TARGET);
+    expect(pasted).not.toHaveProperty('dnsAction');
+  });
+
+  it('asks for DNS Write though another connection sees a parent zone that hands the name to Cloudflare on the sign-in’s account', async () => {
+    const OTHER = 'cfut_Zr4Wq8Hn2Mv6Tb1Kx9Pc3Ld7Gs5Fy0Ja';
+    const THEIRS = 'e'.repeat(32);
+    const ns = (name: string): DnsManager | null => (name.endsWith('shop.example.com') ? { zone: 'shop.example.com', companies: [{ name: 'Cloudflare', help: 'https://developers.cloudflare.com/dns/' }], nameservers: [] } : null);
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', account: THEIRS, records: [{ id: 'ns1', type: 'NS', name: 'shop.example.com', content: 'ada.ns.cloudflare.com', proxied: false }] }, { name: 'shop.example.com' }], ns });
+    cf.others.set(OTHER, { accounts: [THEIRS] });
+    const dns = async () => [OTHER];
+    expect(await failure(signedIn(adapter, PAGES).addDomain(TOKEN, TARGET, 'www.shop.example.com', undefined, undefined, dns))).toMatchObject({ code: 'permission-required', need: { feature: 'pages-dns' } });
+    expect(cf.requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    expect(await signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'www.shop.example.com', undefined, undefined, dns)).toMatchObject({ added: { zone: 'shop.example.com' } });
+  });
+
+  it('gives an attached bare domain on Cloudflare DNS its CNAME and the offer, in place of moving its DNS (#4006)', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'example.com', states: [PENDING_TO_ACTIVE[0]], read: 0 }]);
+    const [d] = await signedIn(adapter, PAGES).listDomains(TOKEN, TARGET);
+    expect(d).toEqual({ name: 'example.com', status: 'waiting-dns', records: [{ type: 'CNAME', name: 'example.com', value: PAGES_DEV }], needsManagedDns: false, dnsAction: { kind: 'allow', permission: { feature: 'pages-dns', permissions: ['DNS Write'], connectionId: CONNECTION } } });
+    // A pasted token sees no zone of it here: it is told to move its DNS, as before.
+    cf.zoneRead = false;
+    const [pasted] = await adapter.listDomains(TOKEN, TARGET);
+    expect(pasted).toMatchObject({ needsManagedDns: true, records: [] });
+    expect(pasted).not.toHaveProperty('dnsAction');
+  });
+
+  it('offers adding the record only in a zone the project’s own sign-in found, never another connection’s', async () => {
+    const OTHER = 'cfut_Zr4Wq8Hn2Mv6Tb1Kx9Pc3Ld7Gs5Fy0Ja';
+    const THEIRS = 'e'.repeat(32);
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com', account: THEIRS }] });
+    cf.others.set(OTHER, { accounts: [THEIRS], readOnly: new Set([cf.zones[0].id]) });
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: [PENDING_TO_ACTIVE[0]], read: 0 }]);
+    const [d] = await signedIn(adapter, [...PAGES, 'dns.write'].sort()).listDomains(TOKEN, TARGET, undefined, async () => [OTHER]);
+    expect(d).toMatchObject({ status: 'waiting-dns', cloudflareDns: { zone: 'example.com' } });
+    expect(d).not.toHaveProperty('dnsAction');
+  });
+
+  it('says the refusal when the record of a domain attached already is asked for again and Cloudflare refuses it', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    cf.dnsReadOnly.add(cf.zones[0].id);
+    cf.domains.set(`${ACCOUNT}/bookshop`, [{ name: 'www.example.com', states: [PENDING_TO_ACTIVE[0]], read: 0 }]);
+    const e = await failure(signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'www.example.com'));
+    expect(e).toMatchObject({ code: 'auth-rejected', message: expect.stringMatching(/your role in this Cloudflare account.* www\.example\.com stays attached to the project/) });
+    expect(cf.domains.get(`${ACCOUNT}/bookshop`)!.map((d) => d.name)).toEqual(['www.example.com']);
+    // A pasted token adding it again is given the record to add, as before (#3352).
+    expect(await adapter.addDomain(TOKEN, TARGET, 'www.example.com')).toMatchObject({ status: 'waiting-dns', records: [{ type: 'CNAME', name: 'www.example.com', value: PAGES_DEV }], cloudflareDns: { zone: 'example.com' } });
+  });
+
+  it('offers no adding of a record the sign-in was just refused, though it allows DNS Write', async () => {
+    const { adapter, cf } = setup({ zones: [{ name: 'example.com' }] });
+    cf.dnsReadOnly.add(cf.zones[0].id);
+    const added = await signedIn(adapter, [...PAGES, 'dns.write'].sort()).addDomain(TOKEN, TARGET, 'www.example.com');
+    expect(added).toMatchObject({ status: 'waiting-dns', cloudflareDns: { zone: 'example.com' } });
+    expect(added).not.toHaveProperty('dnsAction');
   });
 
   it('asks to allow DNS Write before removing a domain whose DNS is on Cloudflare, with nothing changed', async () => {

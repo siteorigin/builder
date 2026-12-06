@@ -462,10 +462,10 @@ const MAX_UPLOADS_FOLDERS = 16;
 function uploadsFolders(uploadPath: string): string[][] {
   const absolute = SERVER_PATH.test(uploadPath);
   const path = untrailed(uploadPath.replace(/\\/g, '/').replace(/^\.\//, ''));
-  // WordPress's own folder is where any upload is looked for already, in the order an export's pictures are.
-  if (!path || path === 'wp-content/uploads') return [];
+  if (!path) return [];
   const segments = segmentsWithin([], absolute ? path.replace(/^[A-Za-z]:/, '') : path);
-  if (!segments) return [];
+  // WordPress's own folder, however spelled, is where any upload is looked for already, in the order an export's are.
+  if (!segments || (!absolute && segments.join('/') === 'wp-content/uploads')) return [];
   if (!absolute) return [segments];
   return segments.slice(-MAX_UPLOADS_FOLDERS).map((_, i, all) => all.slice(i));
 }
