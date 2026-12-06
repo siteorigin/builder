@@ -123,6 +123,14 @@
   /* What an option does, under its label and in line with its words, not its control. */
   .post-import-option-note { display: flex; align-items: flex-start; gap: 6px; padding-left: 24px; font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
   .post-import-option-note svg { flex: none; width: 13px; height: 13px; margin-top: 2px; }
+  .post-import-wpmenu { display: flex; flex-direction: column; gap: 6px; }
+  .post-import-wpmenu + .post-import-wpmenu { margin-top: 8px; }
+  .post-import-wpmenu-name { font-size: 12px; font-weight: 600; line-height: 18px; color: var(--text); overflow-wrap: anywhere; }
+  .post-import-wpmenu-name .muted { font-weight: 400; }
+  .post-import-wpmenu-items { margin: 0; padding: 0 0 0 24px; list-style: none; font-size: 12px; line-height: 1.6; color: var(--text); }
+  .post-import-wpmenu-items li { overflow-wrap: anywhere; }
+  .post-import-wpmenu-items li.left { color: var(--text-2); }
+  .post-import-wpmenu-left { color: var(--text-2); }
   /* Chosen, an option that puts the export over what is here says so in reading ink, beside the warning mark, which
      hangs in the indent so the words do not move. */
   .post-import-option.warn .post-import-option-note { padding-left: 2px; gap: 9px; color: var(--text); }

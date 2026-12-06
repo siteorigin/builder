@@ -68,7 +68,7 @@ describe('custom post types in a WordPress export (#2132)', () => {
       '1 reusable block (“Call to action”): only posts are imported.',
       '1 other item (“theme”): only posts are imported.',
       '1 other item (“Fields”): only posts are imported.',
-      '1 menu item: only posts are imported.'
+      '1 menu item: it is in no menu the import can bring.'
     ]);
     expect(['portfolio', 'jetpack-portfolio', 'tribe_events', 'case_study'].every(isCustomPostType)).toBe(true);
     expect(['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'wp_block', 'custom_css', 'customize_changeset', 'wp_template', 'acf-field', 'elementor-hf', 'Not A Key'].some(isCustomPostType)).toBe(false);

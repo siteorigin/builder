@@ -1066,8 +1066,8 @@ export class Controller {
     return this.posts.cancelPostImport(id);
   }
 
-  commitPostImport(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting = 'skip'): Promise<PostImportResult> {
-    return this.posts.commitPostImport(id, opening, addToNavigation, existing);
+  commitPostImport(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting = 'skip', choices: PostImportChoices = {}): Promise<PostImportResult> {
+    return this.posts.commitPostImport(id, opening, addToNavigation, existing, choices);
   }
 
   // -------------------------------------------------------------------------

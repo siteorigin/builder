@@ -15,6 +15,7 @@ import { ReadStopped } from '../posts-import/client';
 import type { SiteKeeping } from '../posts-import/wxr';
 import { redirectRecords } from '@shared/redirects';
 import { checkPlan, fileLinks, knownPosts, pageFileLinks, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, settingsUpdate, widgetPictures, type PostImportPlan } from '../posts-import/plan';
+import { menuOperations, type MenuOffer } from '../posts-import/menus';
 import { offeredDownloads, postImportPreview } from '../posts-import/preview';
 import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from '../posts-import/download';
 import type { ImageFetcher } from '../sources/run';
@@ -86,8 +87,13 @@ interface PendingPostImport {
   reading?: Promise<unknown>;
   downloads: DownloadStore | null;
   offer: Record<PostImportExisting, string[]>;
+  /** The old site's menus as each way of importing leaves them (#3706): what the header or footer takes of each. */
+  menus: Record<PostImportExisting, MenuOffer[]>;
   downloading?: { abort: AbortController; done: Promise<void> };
 }
+
+/** The menus an import puts in the header and footer (#3706), by the ID of the menu the review offered for each. */
+type MenuChoice = NonNullable<PostImportChoices['menus']>;
 
 /** A posts import: its review, its refresh and its commit. */
 export class PostsImport {
@@ -507,9 +513,14 @@ export class PostsImport {
       const update = preview.update ? selectPlan(plan, 'update') : null;
       // The addresses the review offers to download for each way of importing, and only those (#2131).
       const offer = { skip: offeredDownloads(skip), update: offeredDownloads(update ?? skip) };
+      // Each way's menus (#3706), as the project the import leaves has their links.
+      const menus: Record<PostImportExisting, MenuOffer[]> = { skip: [], update: [] };
       if (stored) {
-        if (update) checkPlan(s.state, skip);
-        checkPlan(s.state, update ?? skip, { spend: true });
+        if (update) menus.skip = checkPlan(s.state, skip);
+        menus.update = checkPlan(s.state, update ?? skip, { spend: true });
+        if (!update) menus.skip = menus.update;
+        if (menus.skip.length) preview.menus = menus.skip.map((m) => m.preview);
+        if (update && preview.update && menus.update.length) preview.update.menus = menus.update.map((m) => m.preview);
         preview.problems = [...skip.problems];
         if (update && preview.update) preview.update.problems = [...update.problems];
         if (skip.problems.length && (!update || update.problems.length)) {
@@ -525,7 +536,7 @@ export class PostsImport {
       }
       // Pictures are read later from where the reader found them (the very folder it checked them in, never one moved
       // into its place), each only when it is the very file found.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}), postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, pictures: source.pictures, read: { kind, file, collectionId, ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}), postTypes: (source.postTypes ?? []).map((t) => t.type), customFields: (preview.customFields ?? []).map((f) => f.key), chosenFields: customFields }, site, downloads, offer, menus });
       ownSite = null;
       return { ok: true, preview };
     } finally {
@@ -553,13 +564,14 @@ export class PostsImport {
    * Import the posts of review `id`: their pictures become library images (checked, with their responsive copies),
    * then the collection, its categories and tags, the entries and their old addresses land as one change, or nothing
    * does. The posts already in the project are skipped, or with `update` each takes its source's details. Refused once
-   * the project has changed since the review.
+   * the project has changed since the review. `choices.menus` puts the old site's menus the review offered in the
+   * header and footer (#3706).
    */
-  commitPostImport(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting = 'skip'): Promise<PostImportResult> {
-    return timed('controller.commitPostImport', () => this.commitPostImportNow(id, opening, addToNavigation, existing), (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0 }))();
+  commitPostImport(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting = 'skip', choices: PostImportChoices = {}): Promise<PostImportResult> {
+    return timed('controller.commitPostImport', () => this.commitPostImportNow(id, opening, addToNavigation, existing, choices.menus ?? {}), (r) => ({ ok: !!r?.ok, imported: r?.imported ?? 0, updated: r?.updated ?? 0 }))();
   }
 
-  private async commitPostImportNow(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
+  private async commitPostImportNow(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting, menus: MenuChoice): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
     if (pending.refreshing) return { ok: false, message: 'The review is being updated with the choices made. Import once it shows.' };
@@ -569,14 +581,14 @@ export class PostsImport {
     this.dropReview(pending.site);
     pending.site = null;
     try {
-      return await this.commitPending(pending, opening, addToNavigation, existing);
+      return await this.commitPending(pending, opening, addToNavigation, existing, menus);
     } finally {
       this.dropReview(pending.stored);
       this.letGoOf(pending, null);
     }
   }
 
-  private async commitPending(pending: NonNullable<PostsImport['postImport']>, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
+  private async commitPending(pending: NonNullable<PostsImport['postImport']>, opening: string, addToNavigation: boolean, existing: PostImportExisting, menuChoice: MenuChoice): Promise<PostImportResult> {
     const s = this.context.session;
     const closed = { ok: false, message: 'The project was closed before the posts could be imported.' };
     const stale = { ok: false, message: 'The project changed while the import was being reviewed, so nothing was imported. Choose Import… again to see what it would do now.' };
@@ -588,6 +600,20 @@ export class PostsImport {
     if (problem || !pending.stored) return { ok: false, message: problem ?? 'These posts can’t be imported.' };
     if (this.context.aiBusy()) return busy;
     if (s.revision !== pending.revision) return stale;
+    // The menus chosen for the header and footer (#3706), as the review offered them for this way of importing: one
+    // menu for each part, and only where it could go.
+    const chosen: Partial<Record<'header' | 'footer', { nodeId: string; links: Array<Record<string, unknown>> }>> = {};
+    const chosenNames: MenuChoice = {};
+    for (const part of ['header', 'footer'] as const) {
+      const id = menuChoice[part];
+      if (id === undefined) continue;
+      const offer = pending.menus[existing].find((m) => m.preview.id === id);
+      const rows = offer?.rows[part];
+      if (!offer || !rows) return { ok: false, message: `That menu can’t go in the ${part}, so nothing was imported. Choose Import… again.` };
+      chosen[part] = rows;
+      chosenNames[part] = offer.preview.name;
+    }
+    const withMenus = !!(chosen.header || chosen.footer);
     let plan: PostImportPlan;
     try {
       plan = selectPlan(await loadPlan<PostImportPlan>(pending.stored), existing);
@@ -602,7 +628,7 @@ export class PostsImport {
     const none = (): PostImportResult => (!open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 });
     // Every picture a setting chose standing in for the one it would bring, by a name no asset has: whether anything
     // could come at all.
-    if (nothing(new Map(plan.media.map((m) => [m.key, `\0${m.key}`])))) return none();
+    if (!withMenus && nothing(new Map(plan.media.map((m) => [m.key, `\0${m.key}`])))) return none();
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.peers.assets.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -726,10 +752,14 @@ export class PostsImport {
         // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
         const brings = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
         const updates = [updated ? (updated === 1 ? 'a post' : `${updated} posts`) : '', updatedPages ? (updatedPages === 1 ? 'a page' : `${updatedPages} pages`) : ''].filter(Boolean).join(' and ');
-        // Settings alone (#3705), when no picture they would bring came in either: nothing changes.
-        if (nothing(assetIds) && !added.length) return { ...none(), ...(notes.length ? { notes } : {}) };
-        const label = !brings && !updates ? 'Import site settings' : !updates ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages || updatedPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
-        const operations = planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site });
+        // Settings alone (#3705), when no picture they would bring came in either: nothing changes, unless menus come.
+        const menusAlone = nothing(assetIds) && !added.length;
+        if (menusAlone && !withMenus) return { ...none(), ...(notes.length ? { notes } : {}) };
+        const menuWords = chosen.header && chosen.footer ? 'the WordPress menus' : 'the WordPress menu';
+        const label = !brings && !updates ? (menusAlone ? `Import ${menuWords}` : 'Import site settings') : !updates ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages || updatedPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
+        // The chosen menus go in last, in place of each part's links: a Blog link added to a part one replaces is
+        // superseded by it.
+        const operations = [...planOperations(plan, assetIds, added, { addToNavigation, site: s.state.site }), ...menuOperations(s.state, chosen)];
         // The redirects Site settings lists before the import, so the result counts those it added (#3779), a page's
         // published address it brought back included.
         const hadRedirects = new Set(redirectRecords(s.state).map((x) => x.from));
@@ -740,12 +770,12 @@ export class PostsImport {
         }
         // Whether the blog's link joined the header menu, when one was asked for.
         const made = r.results?.[operations.findIndex((o) => o.type === 'collection.create')];
-        const joined = made?.addedToNavigation;
-        const footer = made?.addedToFooter;
+        const joined = chosen.header ? undefined : made?.addedToNavigation;
+        const footer = chosen.footer ? undefined : made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
         // The redirects this import added to Site settings (#3779): some start working only once their post is published.
         const redirects = redirectRecords(s.state).filter((x) => !hadRedirects.has(x.from)).length;
-        return { ok: true, imported: n, updated, importedPages: newPages, updatedPages, pages: plan.pages.map(pageDestination), pictureIssues: [...pictureIssues.values()], redirects, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
+        return { ok: true, imported: n, updated, importedPages: newPages, updatedPages, pages: plan.pages.map(pageDestination), pictureIssues: [...pictureIssues.values()], redirects, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(withMenus ? { menus: chosenNames } : {}), ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
       })
     );
   }

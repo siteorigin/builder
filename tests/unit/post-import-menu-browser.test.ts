@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { PostImportPreview, PostImportResult } from '@shared/api';
+import type { PostImportMenu, PostImportPreview, PostImportResult } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@pipeline/apply';
@@ -518,5 +518,70 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     await mount(site, preview(true, { problems: ['The posts can’t be imported.'] }));
     await page.getByTestId('post-import-problems').waitFor();
     expect(await box().count()).toBe(0);
+  });
+  // The old site's menus (#3706): an export names no theme locations, so each is the author's to place.
+  const menus = (more: Partial<PostImportMenu> = {}): PostImportMenu[] => [
+    {
+      id: '30',
+      name: 'Main',
+      locations: [],
+      items: [
+        { label: 'Home', depth: 0 },
+        { label: 'Services', depth: 0 },
+        { label: 'Workshops', depth: 1 },
+        { label: 'Old post', depth: 1, left: 'what it links to is in the trash or was never published' }
+      ],
+      header: { links: 3 },
+      footer: { links: 3, flattened: 1 },
+      ...more
+    },
+    { id: '31', name: 'Footer', locations: [], items: [{ label: 'Contact', depth: 0 }], header: { links: 1 }, footer: { links: 1 } }
+  ];
+  const menuOf = (name: string) => page.getByTestId('post-import-menu').filter({ hasText: `“${name}”` });
+
+  it('shows each WordPress menu with its links and what is left out, placing none until one is chosen (#3706)', async () => {
+    await mount(site, preview(true, { kind: 'wordpress', menus: menus() }), { ok: true, imported: 1, addedToNavigation: true, addedToFooter: true });
+    const main = menuOf('Main');
+    expect(await main.getByRole('listitem').allTextContents()).toEqual(['Home', 'Services', 'Workshops', 'Old post — left out: what it links to is in the trash or was never published']);
+    expect(await main.getByTestId('post-import-menu-none').isChecked()).toBe(true);
+    expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the header menu and footer links' }).isChecked()).toBe(true);
+    // Imported with no menu chosen: nothing is said of menus.
+    expect(await importing()).toEqual(['review-1', 'w', true, 'skip']);
+  });
+
+  it('puts the menu chosen in place of the header’s links, and the Blog link only in the footer (#3706)', async () => {
+    await mount(site, preview(true, { kind: 'wordpress', menus: menus() }), { ok: true, imported: 1, menus: { header: 'Footer', footer: 'Main' } });
+    const main = menuOf('Main');
+    await main.getByTestId('post-import-menu-header').check();
+    expect(await main.getByText('Its 3 links replace the header menu’s links.').count()).toBe(1);
+    // The header is the menu's now: the Blog link is offered for the footer alone.
+    expect(await page.getByRole('checkbox', { name: 'Add a Blog link to the footer links' }).isChecked()).toBe(true);
+    expect(await page.getByRole('dialog').textContent()).toContain('Replaces the header menu with “Main”');
+    // Choosing another menu for the header leaves this one out.
+    await menuOf('Footer').getByTestId('post-import-menu-header').check();
+    expect(await main.getByTestId('post-import-menu-none').isChecked()).toBe(true);
+    await main.getByTestId('post-import-menu-footer').check();
+    expect(await page.getByRole('checkbox', { name: /Add a Blog link/ }).count()).toBe(0);
+    expect(await importing()).toEqual(['review-1', 'w', false, 'skip', { menus: { header: '31', footer: '30' } }]);
+    await expect.poll(toasts).toEqual(['Imported 1 post. The header menu is now “Footer”, and the footer links are now “Main”.']);
+  });
+
+  it('suggests the part a database’s theme location names, and never one the menu can’t go in (#3706)', async () => {
+    await mount(site, preview(false, { kind: 'wordpress', menus: menus({ locations: ['primary'], suggested: 'header', footer: { refused: 'The footer’s menu is locked.' } }) }));
+    const main = menuOf('Main');
+    expect(await main.textContent()).toContain('its theme location: primary');
+    expect(await main.getByTestId('post-import-menu-header').isChecked()).toBe(true);
+    expect(await main.getByTestId('post-import-menu-footer').isDisabled()).toBe(true);
+    expect(await main.getByText('The footer’s menu is locked.').count()).toBe(1);
+    expect(await importing()).toEqual(['review-1', 'w', false, 'skip', { menus: { header: '30' } }]);
+  });
+
+  it('imports a menu alone when every post is already here (#3706)', async () => {
+    const here = preview(false, { kind: 'wordpress', existing: 1, posts: [{ title: 'Bread', from: 'Bread', route: '/blog/bread/', date: '2026-01-02', draft: false, existing: true, pictures: 0, categories: [], tags: [], notes: [] }], menus: menus() });
+    await mount(site, here, { ok: true, imported: 0, menus: { footer: 'Main' } });
+    await menuOf('Main').getByTestId('post-import-menu-footer').check();
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import the WordPress menu');
+    expect(await importing()).toEqual(['review-1', 'w', false, 'skip', { menus: { footer: '30' } }]);
+    await expect.poll(toasts).toEqual(['The footer links are now “Main”.']);
   });
 });

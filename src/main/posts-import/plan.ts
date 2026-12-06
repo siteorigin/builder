@@ -36,6 +36,7 @@ import { pageLinkUses } from '@engine/page-links';
 import { siteLanguageProblem } from '@shared/languages';
 import { POSTS_COMPONENT_ID } from '@shared/posts-section';
 import type { PostImportFrontPage, PostImportSetting, PostImportSettingKey } from '@shared/api';
+import { menuOffers, planMenus, type MenuOffer, type PlannedMenu } from './menus';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -332,6 +333,11 @@ export interface PostImportPlan {
   archiveTermsLive: { skip: string[]; update: string[] };
   /** The folder the website is published in ("/reading", or "" at the host's root), which old addresses are read under. */
   mount: string;
+  /**
+   * The old site's navigation menus (#3706), each link pointed at what it goes to in the project once imported, or
+   * with why it can't be. Which of them stay is known only against the project the import leaves (see checkPlan).
+   */
+  menus?: PlannedMenu[];
   /** What stops the import. Nothing is imported while there is one. */
   problems: string[];
   /** What stops only updating the posts already in the project. */
@@ -1750,6 +1756,24 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   }
   // The old site's settings (#3705), and the pictures of those chosen.
   const settings = source.settings ? planSettings(state, source.settings, media, used, missing, opts.settings) : undefined;
+  // The menus' links, to the posts, pages and terms as the import makes them (#3706). A menu's link to a term never adds one.
+  let earlier: Record<string, string> | undefined;
+  const menus = source.menus?.length
+    ? planMenus(source.menus, {
+        collectionId,
+        entryIds,
+        pageIds,
+        termId: (tax, label) => byLabel.get(tax)?.get(lower(label.trim().slice(0, 80).trim())),
+        postTypes: new Set((source.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type)),
+        ...(source.siteKey ? { siteKey: source.siteKey } : {}),
+        pages: readerPages(state),
+        earlierEntry: (postId) => {
+          if (!source.siteKey) return undefined;
+          earlier ??= knownPosts(state, collectionId).ids[source.siteKey] ?? {};
+          return Object.hasOwn(earlier, postId) ? earlier[postId] : undefined;
+        }
+      })
+    : [];
   const plan: PostImportPlan = {
     ...(front ? { frontPage: { title: clip(front.title || 'Untitled page', PAGE_TITLE_MAX).text, into: !!intoHome, sections: homePage!.rootIds.length } } : postsHome ? { frontPage: { title: name, into: !!homePosts, sections: homePage.rootIds.length, posts: true } } : {}),
     ...(homePosts ? { homePosts } : {}),
@@ -1779,6 +1803,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     archiveLostSources,
     archiveTermsLive,
     mount,
+    ...(menus.length ? { menus } : {}),
     problems,
     updateProblems
   };
@@ -1965,10 +1990,11 @@ function oldTermAddress(url: string, home: string, mount: string): { address: st
  * What the engine would refuse of `plan`, made against `state`, found before anything changes and added to its
  * problems: every picture stands in for a library image. A plan that already has a problem is not checked. With
  * `spend`, the plan is checked by handing its posts to the engine as they are, without a copy: nothing of it may be
- * read afterwards but its problems.
+ * read afterwards but its problems. Returns its menus (#3706) as the project the import leaves has them: which links
+ * stay, and where each menu can go (none for a plan that can't be imported).
  */
-export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spend?: boolean } = {}): void {
-  if (plan.problems.length) return;
+export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spend?: boolean } = {}): MenuOffer[] {
+  if (plan.problems.length) return [];
   const stand = new Map(plan.media.map((m) => [m.key, m.key]));
   const s = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets } } };
   for (const m of plan.media) {
@@ -1983,9 +2009,11 @@ export function checkPlan(state: ProjectState, plan: PostImportPlan, opts: { spe
       const v = validateOperation(op);
       if (!v.ok) throw new Error(v.message);
     }
-    applyOperations(s, ops, { ownOperations: !!opts.spend });
+    const after = applyOperations(s, ops, { ownOperations: !!opts.spend }).state;
+    return plan.menus ? menuOffers(after, plan.menus) : [];
   } catch (e) {
     plan.problems.push(`The posts can’t be imported: ${(e as Error).message.replace(/^Operation \d+ \([\w.]+\): /, '')}`);
+    return [];
   }
 }
 

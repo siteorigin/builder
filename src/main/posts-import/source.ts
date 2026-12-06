@@ -335,10 +335,52 @@ export interface ParsedSource {
   /** A WordPress export's ordinary pages, read when they were asked for (an import into Posts): never batched. */
   pages?: SourcePage[];
   media: SourceMedia[];
+  /** A WordPress site's navigation menus (#3706), in the site's order: the review offers each for the header or footer. */
+  menus?: SourceMenu[];
   /** What was not imported at all, in plain words ("3 menu items: only posts and pages are imported"). */
   skipped: string[];
   /** The site's own settings, when the source knows them: a database's, never an export's (#3705). */
   settings?: SourceSettings;
+}
+
+/**
+ * Where a WordPress menu item goes (#3706), as the conversion found it:
+ * - `post` or `page`: an item of the site by its ID, with its key when this read brings it, else why it doesn't (the
+ *   plan still links one an earlier import of the site brought);
+ * - `term`: a category's or tag's archive;
+ * - `index`: the archive of the posts of `postType`, which is the blog's index when that type is imported;
+ * - `home`: the old site's own address, which is the project's Home page;
+ * - `url`: an address kept as it is; `none`: a label with no link (WordPress's `#` for a submenu's heading);
+ * - `lost`: nothing an import can link to, and why.
+ */
+export type SourceMenuTarget =
+  | { kind: 'post' | 'page'; postId: string; key?: string; why?: string }
+  | { kind: 'term'; taxonomy: 'categories' | 'tags'; label: string; slug: string }
+  | { kind: 'index'; postType: string }
+  | { kind: 'home' }
+  | { kind: 'url'; url: string }
+  | { kind: 'none' }
+  | { kind: 'lost'; why: string };
+
+/** A link of a WordPress menu: its menu item's ID, the item it is under (none at the top level), its words and target. */
+export interface SourceMenuItem {
+  id: string;
+  parent?: string;
+  label: string;
+  newTab?: true;
+  target: SourceMenuTarget;
+}
+
+/**
+ * A WordPress navigation menu (#3706): its `nav_menu` term's ID (or slug, when the export names no ID), its name, the
+ * theme locations it fills (only a database says: an export never does), and its items in the order the site shows
+ * them, each after the item it is under.
+ */
+export interface SourceMenu {
+  id: string;
+  name: string;
+  locations: string[];
+  items: SourceMenuItem[];
 }
 
 /** The same file of the import's pictures, or of the review's downloads, as two references naming it share it. */

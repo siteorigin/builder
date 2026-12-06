@@ -19,6 +19,7 @@ import { wordpressSiteKey, type WordPressItem, type WordPressSite } from '../../
 import { folderLookup } from '../../src/main/posts-import/pictures';
 import { checkPlan, knownPosts, planOperations, planPostImport, selectPlan, type PostImportPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
+import { suggestedParts } from '../../src/main/posts-import/menus';
 import { applyOperations } from '@pipeline/apply';
 import type { AssetRecord, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -411,11 +412,15 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
     const opts = { label: 'riverside', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, postTypes: ['post', 'project'] };
     const fromExport = await wordpressSource(readWxr(wxrOf(at), 'export.xml'), opts);
     const { settings, ...fromDump } = await wordpressSource(await readDumpSite(chunks(dumpOf(at))), opts);
-    expect(fromDump).toEqual(fromExport);
     // Only the database knows the site's own settings (#3705): its icon and logo are the picture its posts show.
     expect(fromExport.settings).toBeUndefined();
     expect(settings).toEqual({ name: 'Riverside & Co', tagline: 'Bread and cakes', language: 'en-GB', icon: expect.any(String), logo: settings?.icon, front: 'page' });
     expect(fromDump.media.find((m) => m.key === settings?.icon)?.path).toMatch(/[\\/]2019[\\/]03[\\/]loaf\.jpg$/);
+    // Only a database says which of the theme's locations a menu fills (#3706): the primary one suggests the header.
+    expect(fromDump.menus?.map((m) => m.locations)).toEqual([['primary']]);
+    expect(fromExport.menus?.map((m) => m.locations)).toEqual([[]]);
+    expect(suggestedParts(fromDump.menus!)).toEqual(new Map([[fromDump.menus![0].id, 'header']]));
+    expect({ ...fromDump, menus: fromDump.menus!.map((m) => ({ ...m, locations: [] })) }).toEqual(fromExport);
 
     // Read for what the site holds, not as one empty source matching another.
     const paths = PATHS[at.structure];
@@ -447,7 +452,9 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       const page = JSON.stringify(fromDump.pages?.find((p) => p.title === title));
       expect([page.includes(layout), page.includes('Copy ')]).toEqual([true, false]);
     }
-    expect(fromDump.skipped).toEqual(['1 menu item: only posts and pages are imported.']);
+    // Its menu item is a link of its menu, to the page it goes to.
+    expect(fromDump.menus?.map((m) => [m.name, m.items.map((it) => [it.label, it.target.kind])])).toEqual([['Main menu', [['About us', 'page']]]]);
+    expect(fromDump.skipped).toEqual([]);
   });
 
   it('keeps the site’s settings, menus and each item’s address in the model', async () => {
@@ -479,6 +486,7 @@ describe('a WordPress database dump read into the site model (#3700)', () => {
       custom_logo: '5'
     });
     expect(site.menus).toEqual([{ term: { id: '5', taxonomy: 'nav_menu', slug: 'main-menu', name: 'Main menu' }, locations: ['primary'] }]);
+    // By user ID, with the slug of their public archive's address (its nicename): never their login.
     expect(site.authors).toEqual([{ login: '1', name: 'Sam Baker', slug: 'sam' }]);
     // Each item's address as WordPress gives it, the attachment's and the menu item's too.
     expect(Object.fromEntries(site.items.map((i) => [i.id, i.link.slice(at.home.length)]))).toEqual(PATHS[at.structure]);

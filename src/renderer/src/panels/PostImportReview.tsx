@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CircleCheck, Download, FileDown, TriangleAlert } from 'lucide-react';
-import type { ContentImportTarget, PostImportDestination, PostImportExisting, PostImportPreview, PostImportSetting, PostImportSettingKey, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import type { ContentImportTarget, PostImportDestination, PostImportExisting, PostImportMenu, PostImportPreview, PostImportSetting, PostImportSettingKey, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import { formatCalendarDate } from '@shared/dates';
 import { RSS_HREF } from '@shared/rss-files';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
@@ -69,6 +69,28 @@ const needsCheck = (p: PostImportPreviewPost) => !!(p.draftReason || p.wantedSlu
 
 /** The old addresses a post keeps: the one the old site gave it, or those its settings give. */
 const oldOf = (p: PostImportPreviewPost) => [...(p.redirectFrom ? [p.redirectFrom] : []), ...(p.addressRedirects ?? [])];
+
+type MenuPart = 'header' | 'footer';
+
+/** What putting a WordPress menu in a part of the site does (#3706), or leaving it out, said before it is chosen. */
+function menuNote(m: PostImportMenu, part: MenuPart | 'none'): string {
+  if (part === 'none') return 'The site’s own menu stays as it is.';
+  const offer = m[part];
+  if ('refused' in offer) return offer.refused;
+  const where = part === 'header' ? 'header menu’s' : 'footer’s';
+  const said = [`Its ${plural(offer.links, 'link replaces', 'links replace')} the ${where} links.`];
+  if (offer.flattened) said.push(part === 'header' ? `${plural(offer.flattened, 'link nested deeper shows', 'links nested deeper show')} one level up, as the header holds one level under each link.` : `${plural(offer.flattened, 'nested link joins', 'nested links join')} the one list.`);
+  if (offer.shortened) said.push(`${plural(offer.shortened, 'label is', 'labels are')} shortened to fit.`);
+  if (offer.ownOrder) said.push('The header menus then keep their own order, in every language, rather than following Pages.');
+  return said.join(' ');
+}
+
+/** What became of the WordPress menus chosen (#3706): "The header menu is now “Main menu”." Empty when none was. */
+function wpMenusSaid(r: Pick<PostImportResult, 'menus'>): string {
+  const { header, footer } = r.menus ?? {};
+  const said = [header !== undefined && `the header menu is now “${header}”`, footer !== undefined && `the footer links are now “${footer}”`].filter(Boolean).join(', and ');
+  return said ? `${said.charAt(0).toUpperCase()}${said.slice(1)}.` : '';
+}
 
 function PostMeta({ p, language }: { p: PostImportPreviewPost; language?: string }) {
   return (
@@ -420,9 +442,10 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   // is: ticked, while either has room at its top level, where the link goes (#1882, #1931).
   const toHeader = useStore((s) => !!s.snapshot && blogMenuOffer(s.snapshot.state).header);
   const toFooter = useStore((s) => !!s.snapshot && blogMenuOffer(s.snapshot.state).footer);
-  const offer = { header: toHeader, footer: toFooter };
   const [toMenu, setToMenu] = useState(true);
-  const offersMenu = preview.collection.create && (toHeader || toFooter);
+  // The old site's menus (#3706), each put in place of the header's or footer's links, or left out: the part its theme
+  // location suggests until the author chooses, while it can go there. One menu goes in each part.
+  const [menuChoice, setMenuChoice] = useState<Record<string, MenuPart | 'none'>>({});
   // Focus goes back to what asked for Import (#3695), handed over from the dialog this one took the place of.
   const close = () => {
     if (getState().modal === own) setState({ modal: null });
@@ -453,6 +476,31 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   const withPosts = preview.posts.length > 0;
   // What the chosen way of importing brings: the new posts, and the posts already here when they are updated.
   const chosen = updating ?? preview;
+  const menus = chosen.menus ?? [];
+  const canGo = (m: PostImportMenu, part: MenuPart) => !('refused' in m[part]);
+  // Each part holds one menu: the one chosen for it, else the one its theme location suggests, if that part can take it.
+  const placed = new Map<string, MenuPart>();
+  const taken = new Set<MenuPart>();
+  for (const explicit of [true, false])
+    for (const m of menus) {
+      const want = explicit ? menuChoice[m.id] : menuChoice[m.id] === undefined ? m.suggested : undefined;
+      if (!want || want === 'none' || placed.has(m.id) || taken.has(want) || !canGo(m, want)) continue;
+      placed.set(m.id, want);
+      taken.add(want);
+    }
+  const menuPart = (m: PostImportMenu): MenuPart | 'none' => placed.get(m.id) ?? 'none';
+  const headerMenu = menus.find((m) => menuPart(m) === 'header');
+  const footerMenu = menus.find((m) => menuPart(m) === 'footer');
+  // A menu chosen for a part takes the place of the one there before, which is then left out.
+  const chooseMenu = (m: PostImportMenu, part: MenuPart | 'none') =>
+    setMenuChoice((was) => {
+      // Every other menu placed there, or chosen for it before (on the other way of importing, say), is left out.
+      const others = part === 'none' ? [] : [...menus.filter((o) => menuPart(o) === part).map((o) => o.id), ...Object.keys(was).filter((id) => was[id] === part)];
+      return { ...was, ...Object.fromEntries(others.filter((id) => id !== m.id).map((id) => [id, 'none'])), [m.id]: part };
+    });
+  // The new blog's link goes only in a part no menu replaces: a chosen menu supersedes it there.
+  const offer = { header: toHeader && !headerMenu, footer: toFooter && !footerMenu };
+  const offersMenu = preview.collection.create && (offer.header || offer.footer);
   // The posts' old addresses: the new posts' own, and those updating the posts already here adds.
   const postAddresses = {
     kept: preview.redirects + (updating?.addresses.kept ?? 0),
@@ -475,8 +523,13 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   const homePosts = !!preview.frontPage?.posts && preview.frontPage.into;
   // Settings alone: nothing of the posts and pages comes, and the import is named for them.
   const settingsOnly = !n && !updates && !pageUpdates && !newPages.length && (settingsReady.length > 0 || homePosts);
-  // Every post and page is already here, and the posts are skipped, with no setting to bring: importing would do nothing.
-  const nothing = !blocked && !n && !updates && !pageUpdates && !newPages.length && !settingsOnly;
+  // Every post and page is already here, and the posts are skipped, with no setting or menu to bring (#3706): importing
+  // would do nothing.
+  const nothing = !blocked && !n && !updates && !pageUpdates && !newPages.length && !settingsOnly && !headerMenu && !footerMenu;
+  // With nothing else to bring, Import brings the settings, or else the menus chosen.
+  const confirmLabel = importLabel(n, updates, newPages.length, pageUpdates) || (settingsOnly ? 'Import site settings' : headerMenu && footerMenu && headerMenu !== footerMenu ? 'Import the WordPress menus' : 'Import the WordPress menu');
+  // Only what is already here is updated: Import says it updates.
+  const updatesOnly = !n && !newPages.length && !settingsOnly && !!(updates || pageUpdates);
   // A few missing pictures are listed open, since each is a loss to check; many fold behind their count.
   const missing = chosen.missing.filter((m) => !m.file);
   // The files the posts link to that are not imported (#3876): their links go to the old site's addresses.
@@ -584,7 +637,9 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
     setBusy(true);
     let r: PostImportResult;
     try {
-      r = await api.project.commitPostImport(preview.id, opening, offersMenu && toMenu, existing);
+      // The menus chosen go with it; with none, nothing is said of menus.
+      const withMenus = headerMenu || footerMenu ? [{ menus: { ...(headerMenu ? { header: headerMenu.id } : {}), ...(footerMenu ? { footer: footerMenu.id } : {}) } }] : [];
+      r = await api.project.commitPostImport(preview.id, opening, offersMenu && toMenu, existing, ...withMenus);
     } catch {
       r = { ok: false, message: `The ${withPosts || !preview.pages.length ? 'posts' : 'pages'} could not be imported. Try again.` };
     } finally {
@@ -612,9 +667,11 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
     if (r.firstEntryId && (await flushOpenPost()) && getState().snapshot?.workspaceKey === opening && !chose.current)
       setState({ post: { collectionId: preview.collection.id, entryId: r.firstEntryId }, postView: 'write', postReveal: null });
     const leftOut = lostCount ? `${plural(lostCount, 'picture was', 'pictures were')} left out, as the review said.` : '';
-    // Settings alone (#3705) say so, and so does an import of them that changed nothing.
-    const said = !settingsOnly ? importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates) : r.entryId ? 'Imported the old site’s settings.' : 'Nothing was imported: the project has these settings already.';
-    if (!stays) toast([said, leftOut, blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
+    // Settings alone (#3705) say so, and so does an import of them that changed nothing; menus alone (#3706) say only
+    // what became of them.
+    const broughtAny = !!((r.imported ?? n) || r.updated || (r.importedPages ?? newPages.length) || (r.updatedPages ?? pageUpdates));
+    const said = settingsOnly ? (r.entryId ? 'Imported the old site’s settings.' : r.menus ? '' : 'Nothing was imported: the project has these settings already.') : broughtAny || !r.menus ? importedLabel(r.imported ?? n, r.updated ?? 0, r.importedPages ?? newPages.length, r.updatedPages ?? pageUpdates) : '';
+    if (!stays) toast([said, leftOut, wpMenusSaid(r), blogMenuSaid(r, offer)].filter(Boolean).join(' '), 'info', r.entryId && r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: opening }) : undefined);
   };
 
   if (done) {
@@ -633,7 +690,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
     const without = (k: number) => (k <= 1 ? `${itsHome} shows without ${notes.length + lostCount === 1 ? 'it' : 'them'}` : `${plural(k, withPagesDone ? 'post or page' : 'post', withPagesDone ? 'posts and pages' : 'posts')} show without ${notes.length + lostCount === 1 ? 'it' : 'them'}`);
     const dlSaid = downloadFailed ? `, ${downloadFailed === lostCount ? (downloadFailed === 1 ? 'as it' : 'as they') : `${downloadFailed.toLocaleString()} because ${downloadFailed === 1 ? 'it' : 'they'}`} could not be downloaded from the old site` : '';
     const itsHome = withPagesDone ? 'its post or page' : 'its post';
-    const menuSaid = done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? blogMenuSaid(done, offer) : '';
+    const menuSaid = [wpMenusSaid(done), done.addedToNavigation !== undefined || done.addedToFooter !== undefined ? blogMenuSaid(done, offer) : ''].filter(Boolean).join(' ');
     // Pictures that did not come through, or none: an import with only places to go says it is done, plainly.
     const pictureLoss = notes.length > 0 || missing.length > 0;
     const donePages = done.pages ?? [];
@@ -1197,6 +1254,44 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
         ))}
       </div>
     ),
+    !blocked && menus.length > 0 && (
+      <div key="wp-menus" className="post-import-choice" data-testid="post-import-menus">
+        <h4 className="post-import-choice-title">{menus.length === 1 ? 'The WordPress menu' : 'The WordPress menus'}</h4>
+        {menus.map((m, i) => {
+          const id = `post-import-wpmenu-${preview.id}-${i}`;
+          const at = menuPart(m);
+          return (
+            <div key={m.id} className="post-import-wpmenu" data-testid="post-import-menu">
+              <span className="post-import-wpmenu-name" id={`${id}-title`}>
+                {`“${m.name}”`}
+                {m.locations.length > 0 && <span className="muted">{` · ${m.locations.length === 1 ? 'its theme location' : 'its theme locations'}: ${m.locations.join(', ')}`}</span>}
+              </span>
+              <span className="post-import-options" role="radiogroup" aria-labelledby={`${id}-title`}>
+                {(['header', 'footer', 'none'] as const).map((part) => (
+                  <Fragment key={part}>
+                    {option(
+                      <input type="radio" name={id} checked={at === part} disabled={busy || reading || (part !== 'none' && !canGo(m, part))} onChange={() => chooseMenu(m, part)} onKeyDown={enterChooses(() => at !== part && chooseMenu(m, part))} aria-describedby={`${id}-${part}`} data-testid={`post-import-menu-${part}`} />,
+                      part === 'header' ? 'Header menu' : part === 'footer' ? 'Footer links' : 'Leave it out',
+                      menuNote(m, part),
+                      `${id}-${part}`,
+                      part !== 'none' && at === part
+                    )}
+                  </Fragment>
+                ))}
+              </span>
+              <ul className="post-import-wpmenu-items" aria-label={`The links of “${m.name}”`}>
+                {m.items.map((it, k) => (
+                  <li key={k} aria-level={it.depth + 1} style={{ paddingInlineStart: `${Math.min(it.depth, 4) * 16}px` }} className={it.left ? 'left' : undefined}>
+                    {it.label}
+                    {it.left && <span className="post-import-wpmenu-left">{` — left out: ${it.left}`}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    ),
     !blocked && offersMenu && (
       <div key="menu" className="post-import-choice">
         <h4 className="post-import-choice-title">Site menus</h4>
@@ -1208,7 +1303,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
   ].filter(Boolean);
   // One place says what the dialog is doing, there from the start so each change is announced (WCAG 4.1.3).
   const status = busy
-    ? `${!n && !newPages.length ? 'Updating' : 'Importing'}… This can take a minute with many pictures.`
+    ? `${updatesOnly ? 'Updating' : 'Importing'}… This can take a minute with many pictures.`
     : downloading && (readDone || !readProgress)
       ? `Downloading the ${offeredFiles ? (offeredFiles === offered ? 'files' : 'pictures and files') : 'pictures'} from ${hosts.join(', ')}…`
       : reading
@@ -1274,7 +1369,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
                 : already.length === 1
                   ? 'This post is already in the project'
                   : 'These posts are already in the project'
-            : importLabel(n, updates, newPages.length, pageUpdates) || 'Import site settings'
+            : confirmLabel
       }
       icon={blocked ? <TriangleAlert className="import-review-icon-blocked" /> : <FileDown />}
       onClose={cancel}
@@ -1311,7 +1406,7 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
               </button>
             ) : (
               <button key="confirm" className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading}>
-                {busy ? (!n && !newPages.length && !settingsOnly ? 'Updating…' : 'Importing…') : importLabel(n, updates, newPages.length, pageUpdates) || 'Import site settings'}
+                {busy ? (updatesOnly ? 'Updating…' : 'Importing…') : confirmLabel}
               </button>
             )}
             </span>
@@ -1392,7 +1487,10 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
               'None'
             )
           ],
-          !blocked && !nothing && offersMenu && ['Site menus', toMenu ? blogMenuLabel(offer).replace(/^Add /, 'Adds ') : 'Left as they are'],
+          !blocked && !nothing && (offersMenu || headerMenu || footerMenu) && [
+            'Site menus',
+            [headerMenu && `Replaces the header menu with “${headerMenu.name}”`, footerMenu && `Replaces the footer links with “${footerMenu.name}”`, offersMenu && toMenu && blogMenuLabel(offer).replace(/^Add /, 'Adds ')].filter(Boolean).join('. ') || 'Left as they are'
+          ],
           !!checkCount && !blocked && !nothing && ['To check', jump(checkFirst, `${checkCount}, listed below`, `${checkCount} to check: go to the list`)],
           ],
           [
@@ -1480,11 +1578,11 @@ export function PostImportReviewModal({ preview: first, opening, target }: { pre
           ]
         )}
       >
-        {busy ? `You can undo this ${!n && !newPages.length && !settingsOnly ? 'update' : 'import'} in one step once it is done.` : typesChanged && !readingTypes ? <span className="import-summary-stale">These counts are for the post types as they were. Update the review to see the ticked ones.</span> : fieldsChanged && !readingTypes ? <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span> : blocked ? 'Nothing has been imported.' : nothing ? `Nothing new to import. ${offersTypes && preview.postTypes!.some((t) => !t.chosen && t.count) ? 'Tick another post type, or choose' : 'Choose'} to update what is already here to bring in its changes.` : `Nothing changes until you ${!n && !newPages.length && !settingsOnly ? 'update' : 'import'}, and you can undo it in one step.`}
+        {busy ? `You can undo this ${updatesOnly ? 'update' : 'import'} in one step once it is done.` : typesChanged && !readingTypes ? <span className="import-summary-stale">These counts are for the post types as they were. Update the review to see the ticked ones.</span> : fieldsChanged && !readingTypes ? <span className="import-summary-stale">Update the review to bring the custom fields as ticked.</span> : blocked ? 'Nothing has been imported.' : nothing ? `Nothing new to import. ${offersTypes && preview.postTypes!.some((t) => !t.chosen && t.count) ? 'Tick another post type, or choose' : 'Choose'} to update what is already here to bring in its changes.` : `Nothing changes until you ${updatesOnly ? 'update' : 'import'}, and you can undo it in one step.`}
       </ReviewSummary>
       {choices.length > 0 && (
         <section className="import-review-group post-import-choices" aria-labelledby="post-import-choices">
-          <ReviewHeading id="post-import-choices">{blocked || nothing ? 'Choices' : !n && !newPages.length && !settingsOnly ? 'Before you update' : 'Before you import'}</ReviewHeading>
+          <ReviewHeading id="post-import-choices">{blocked || nothing ? 'Choices' : updatesOnly ? 'Before you update' : 'Before you import'}</ReviewHeading>
           {choices}
         </section>
       )}

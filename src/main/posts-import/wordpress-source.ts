@@ -21,6 +21,7 @@ import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from
 import { acfFieldOf, customFieldMeta, customFieldsOf, keptAcfField, type AcfField } from './wordpress-fields';
 import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
 import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite } from './wordpress-site';
+import { MENU_ITEM_META, wordpressMenus } from './wordpress-menus';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -200,6 +201,8 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   const skipped = new Map<string, string[]>();
   const items: WordPressItem[] = [];
   const pageItems: WordPressItem[] = [];
+  // Menu items make the site's menus (#3706), read once every post and page is known.
+  const menuItems: WordPressItem[] = [];
   // The types an import can bring as posts, with how many of each are there to bring (none in the trash), in the
   // site's order: `post` first. The author chooses among them in the review (#2132).
   const available = new Map<string, number>();
@@ -239,6 +242,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
         attachedTo.set(parent, list);
       }
     }
+    else if (type === 'nav_menu_item') menuItems.push(item);
     else if (chosen.has(type)) items.push(item);
     else if (type === 'page' && withPages) pageItems.push(item);
     // A type not chosen is named with the items choosing it would bring: one in the trash never comes.
@@ -371,6 +375,19 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     if (path && path !== sitePath(`${home}/`) && !byPath.has(path.toLowerCase())) byPath.set(path.toLowerCase(), target);
   }
   pageItems.length = 0;
+
+  // The menus, while the site's items are still here for the titles of what they link to.
+  const why = (item: Pick<WordPressItem, 'type' | 'status' | 'password' | 'id'>): string => {
+    if (!statusDraft(item.status, item.password)) return 'what it links to is in the trash or was never published';
+    if (item.id && leftIds.has(item.id)) return 'what it links to is past the most an import brings';
+    if (item.type === 'page') return 'pages come in only when posts are imported into Posts';
+    if (item.type === 'post') return 'posts are not chosen for this import';
+    if (available.has(item.type)) return `its type (“${item.type}”) is not chosen for this import`;
+    return 'it links to a kind of item the import doesn’t bring';
+  };
+  const menuRead = wordpressMenus(site, menuItems, { imported: (id) => byId.get(id), atPath: (path) => byPath.get(path), why, home: site.home });
+  menuItems.length = 0;
+  if (menuRead.left) skipped.set('nav_menu_item', Array.from({ length: menuRead.left }, () => ''));
 
   // From here, consumed, each post is let go of once it is read: the site keeps none of its items.
   if (consume) site.items.length = 0;
@@ -735,9 +752,10 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
       continue;
     }
     const [one, many] = KINDS[type] ?? ['other item', 'other items'];
-    // Pages come in only with posts going into Posts: an import into another collection brings posts alone.
-    const why = type === 'page' ? 'pages come in only when posts are imported into Posts' : withPages ? 'only posts and pages are imported' : 'only posts are imported';
-    out.push(`${n} ${n === 1 ? one : many}${namesOf(titles)}: ${why}.`);
+    // Pages come in only with posts going into Posts: an import into another collection brings posts alone. A menu's
+    // items come as its links (#3706): those left are in no menu, or past the most one takes.
+    const leftOut = type === 'nav_menu_item' ? `${n === 1 ? 'it is' : 'they are'} in no menu the import can bring` : type === 'page' ? 'pages come in only when posts are imported into Posts' : withPages ? 'only posts and pages are imported' : 'only posts are imported';
+    out.push(`${n} ${n === 1 ? one : many}${namesOf(titles)}: ${leftOut}.`);
   }
   if (unpublished.length) out.push(`${unpublished.length} ${unpublished.length === 1 ? 'post' : 'posts'}${namesOf(unpublished)} in the trash or never started.`);
   if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
@@ -747,7 +765,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   if (limit.posts.overHere) out.push(overLimit(limit.posts.overHere, ['post', 'posts'], MAX_IMPORT_POSTS, again, true));
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
   if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
-  return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), ...(dump ? { dump: true } : {}), media: media.items, skipped: out, ...(settings ? { settings } : {}) };
+  return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), ...(dump ? { dump: true } : {}), media: media.items, ...(menuRead.menus.length ? { menus: menuRead.menus } : {}), skipped: out, ...(settings ? { settings } : {}) };
 }
 
 /**
@@ -776,23 +794,30 @@ function keptHome(home: string): string {
 
 /**
  * What a review keeps of `site` between its choices (#3699), without its items (keptItem keeps each): only what
- * wordpressSource reads of it. Its installation's address, its menus, the options it doesn't read and every term but its
- * categories are left out.
+ * wordpressSource reads of it: its menus' locations and every category, tag and menu (#3706) included, with any other
+ * term a menu links to. Its installation's address, the options it doesn't read, and every other term are left out.
  */
 export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'> {
   const options = site.options ? [...site.options].filter(([name]) => SETTING_OPTIONS.has(name)) : null;
-  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })), ...(site.uploads ? { uploads: { url: site.uploads.url, folders: site.uploads.folders.map((f) => [...f]) } } : {}), ...(options ? { options: new Map(options) } : {}) };
+  // A term of another taxonomy that a menu links to, which names the link that has no words of its own.
+  const linked = new Set<string>();
+  for (const it of site.items) if (it.type === 'nav_menu_item' && (it.meta.get('_menu_item_type') ?? '').trim() === 'taxonomy') linked.add(`${(it.meta.get('_menu_item_object') ?? '').trim()}\n${(it.meta.get('_menu_item_object_id') ?? '').trim().replace(/^\+?0*(?=\d)/, '')}`);
+  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => KEPT_TAXONOMIES.has(t.taxonomy) || linked.has(`${t.taxonomy}\n${t.id}`)).map(({ id, taxonomy, slug, name }) => ({ id, taxonomy, slug, name })), authors: site.authors.map((a) => ({ login: a.login, name: a.name, ...(a.slug !== undefined ? { slug: a.slug } : {}) })), ...(site.menus ? { menus: site.menus.map((m) => ({ term: { id: m.term.id, taxonomy: m.term.taxonomy, slug: m.term.slug, name: m.term.name }, locations: [...m.locations] })) } : {}), ...(site.uploads ? { uploads: { url: site.uploads.url, folders: site.uploads.folders.map((f) => [...f]) } } : {}), ...(options ? { options: new Map(options) } : {}) };
 }
 
 /** The options wordpressSource reads of a site that keeps them (#3705): its tagline, front page, icon and logo. */
 const SETTING_OPTIONS: ReadonlySet<string> = new Set(['blogdescription', 'show_on_front', 'page_on_front', 'site_icon', 'custom_logo']);
 
+/** The taxonomies whose terms a review keeps: categories, which posts' addresses and links name, and tags and menus, which menus link to and are (#3706). */
+const KEPT_TAXONOMIES: ReadonlySet<string> = new Set(['category', 'post_tag', 'nav_menu']);
+
 /**
  * What a review keeps of `item` between its choices (#3699): what wordpressSource reads of it, whatever post types are
  * chosen, so converting the items kept gives what converting the items read does. A post, page or custom type's item
  * that can be imported keeps its fields and the meta read of them; an attachment, what its picture is; an ACF field,
- * what it says of the custom fields that keep its values (#3879); anything else (a
- * revision, a menu item, a form entry, an order, an item in the trash) only what the report names it by.
+ * what it says of the custom fields that keep its values (#3879); a menu item, what its menu is made of (#3706); anything
+ * else (a revision, a form entry, an order, an item in the trash) only its ID, which a menu may link to it by, and what
+ * the report names it by.
  */
 export function keptItem(item: WordPressItem): WordPressItem {
   const meta = (keep: (key: string, value: string) => boolean) => {
@@ -802,7 +827,10 @@ export function keptItem(item: WordPressItem): WordPressItem {
   const { type } = item;
   const bare: WordPressItem = { id: '', type, status: '', password: false, date: '', dateGmt: '', modified: '', modifiedGmt: '', slug: '', parent: '', menuOrder: 0, title: '', content: '', excerpt: '', author: '', link: '', terms: NO_TERMS, meta: NO_META };
   if (type === 'attachment') {
-    return { ...bare, id: item.id, parent: item.parent, menuOrder: item.menuOrder, excerpt: item.excerpt, meta: meta((k) => k === '_wp_attachment_image_alt'), ...(item.attachmentUrl !== undefined ? { attachmentUrl: item.attachmentUrl } : {}), ...(item.mimeType !== undefined ? { mimeType: item.mimeType } : {}) };
+    return { ...bare, id: item.id, title: item.title, parent: item.parent, menuOrder: item.menuOrder, excerpt: item.excerpt, meta: meta((k) => k === '_wp_attachment_image_alt'), ...(item.attachmentUrl !== undefined ? { attachmentUrl: item.attachmentUrl } : {}), ...(item.mimeType !== undefined ? { mimeType: item.mimeType } : {}) };
+  }
+  if (type === 'nav_menu_item') {
+    return { ...bare, id: item.id, status: item.status, menuOrder: item.menuOrder, title: item.title, terms: item.terms.filter((t) => t.taxonomy === 'nav_menu').map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })), meta: meta((k) => MENU_ITEM_META.has(k)) };
   }
   const content = type === 'post' || type === 'page' || isCustomPostType(type);
   if (content && statusDraft(item.status, item.password)) {
@@ -811,7 +839,7 @@ export function keptItem(item: WordPressItem): WordPressItem {
   // An ACF field: what it says of the custom fields that hold its values (#3879).
   if (type === 'acf-field') return { ...bare, status: item.status, password: item.password, ...keptAcfField(item) };
   // Counted, and named by its title unless it is one of the many a site holds (revisions, menu items).
-  return { ...bare, status: item.status, password: item.password, title: UNNAMED_KINDS.has(type || 'other') ? '' : item.title };
+  return { ...bare, id: item.id, status: item.status, password: item.password, title: UNNAMED_KINDS.has(type || 'other') ? '' : item.title };
 }
 
 /** An item's own excerpt as plain text; empty when it has none. */

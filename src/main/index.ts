@@ -897,13 +897,21 @@ controller.onSessionClosing = () => orchestrator.close();
 
 /** The editor's own origin: the dev server only in unpackaged builds, otherwise app://editor. */
 const DEV_URL = devServerUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL);
-/** A posts review's choices of the old site's settings (#3705): only the settings an import can bring, each once. */
+/**
+ * A posts review's choices of the old site's settings (#3705): only the settings an import can bring, each once; and
+ * the menus it puts in the header and footer (#3706), each by a menu's ID, kept only as far as it is one.
+ */
 function postImportChoices(v: unknown): PostImportChoices {
   if (!v || typeof v !== 'object') return {};
-  const { settings, content } = v as { settings?: unknown; content?: unknown };
+  const { settings, content, menus } = v as { settings?: unknown; content?: unknown; menus?: unknown };
+  const m = menus && typeof menus === 'object' ? (menus as Record<string, unknown>) : null;
+  const id = (x: unknown) => (typeof x === 'string' && x.length <= 200 ? x : undefined);
+  const header = m ? id(m.header) : undefined;
+  const footer = m ? id(m.footer) : undefined;
   return {
     ...(Array.isArray(settings) ? { settings: POST_IMPORT_SETTING_KEYS.filter((k) => settings.includes(k)) } : {}),
-    ...(typeof content === 'boolean' ? { content } : {})
+    ...(typeof content === 'boolean' ? { content } : {}),
+    ...(m ? { menus: { ...(header !== undefined ? { header } : {}), ...(footer !== undefined ? { footer } : {}) } } : {})
   };
 }
 
@@ -1410,8 +1418,8 @@ function registerIpc() {
           postImportChoices(choices)
         )
   );
-  handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
-    controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
+  handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown, choices: unknown) =>
+    controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip', postImportChoices(choices))
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
   handle('project:stopPostRead', (requestId: unknown) => controller.stopPostRead(String(requestId ?? '')));
