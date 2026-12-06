@@ -792,7 +792,7 @@ export function Editor() {
     const onCmd = (e: Event) => {
       if (openDialogs.length || openMenus.count || getState().leaving) return;
       const cmd = (e as CustomEvent).detail;
-      if (openingProject.current && (cmd === 'open-project' || cmd === 'open-project-folder' || cmd === 'new-project' || cmd === 'duplicate-project' || cmd === 'settings')) return;
+      if (openingProject.current && (cmd === 'open-project' || cmd === 'open-project-folder' || cmd === 'new-project' || cmd === 'duplicate-project' || cmd === 'import-wordpress' || cmd === 'settings')) return;
       // The host's project, as a guest in its live session (#766): nothing of this computer's opens over it, and
       // closing it is leaving the session.
       if (showsRemote()) {
