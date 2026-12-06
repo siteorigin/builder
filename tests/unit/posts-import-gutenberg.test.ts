@@ -308,6 +308,21 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     }
   });
 
+  it('brings a page whose layouts came as its text the same way again on update, every word kept', async () => {
+    const s = site();
+    const rows = Array.from({ length: 25 }, (_, i) => `${paragraph(`Line ${i + 1}.`)}\n${buttons(button(`Button ${i + 1}`, 'https://shop.example/'))}`).join('\n');
+    const page = () => entry('page', 20, 'Long', 'long', rows);
+    const { plan: first, after: made } = commit(s, await read(wxr([page()]), s));
+    expect(first.pages[0].draft).toBe(false);
+    const { after } = commit(made, await read(wxr([page()]), made), 'update');
+    expect(pageAt(after, '/long/').draft).toBeFalsy();
+    const all = words(after, '/long/');
+    for (const n of [1, 24, 25]) {
+      expect(all).toContain(`Line ${n}.`);
+      expect(all).toContain(`Button ${n}`);
+    }
+  });
+
   it('reads a page with footnotes whole, its footnotes under its text as before', async () => {
     const s = site();
     const body = `${paragraph('Baked daily<sup data-fn="fn1" class="fn"><a href="#fn1" id="fn1-link">1</a></sup>.')}\n${buttons(button('Order', 'https://shop.example/'))}\n<!-- wp:footnotes /-->`;
@@ -317,6 +332,9 @@ describe('importing block-editor layouts from a WordPress export (#3874)', () =>
     // A footnote's number alone is enough; the words of one in the text are not.
     const numbered = await read(wxr([entry('page', 20, 'Notes', 'notes', `${paragraph('Baked<sup data-fn="fn1"><a href="#fn1">1</a></sup>.')}\n${buttons(button('Order', 'https://shop.example/'))}`)]), s);
     expect(numbered.pages![0].widgets).toBeUndefined();
+    // Their list alone too.
+    const listed = await read(wxr([entry('page', 20, 'Notes', 'notes', `${paragraph('Baked.')}\n${buttons(button('Order', 'https://shop.example/'))}\n<!-- wp:footnotes /-->`)]), s);
+    expect(listed.pages![0].widgets).toBeUndefined();
     const spoken = await read(wxr([entry('page', 20, 'Notes', 'notes', `${paragraph('Set data-fn= on a sup.')}\n${buttons(button('Order', 'https://shop.example/'))}`)]), s);
     expect(spoken.pages![0].widgets).toHaveLength(1);
   });

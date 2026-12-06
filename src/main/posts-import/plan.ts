@@ -2176,8 +2176,11 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
   // its sections were removed: its words come as text.
   let made = 0;
   const numbered = { so: 0, gb: 0 };
+  // A page with no block-editor section had its layouts come as its text (#3874): they take none of its allowance.
+  const blockSections = !!here?.rootIds.some((id) => /^n_wpgb\d+$/.test(id));
   // One past the most sections a page is given was left out then, and is again (see planPageText).
   const keep = (w: SourceWidget): 'kept' | 'text' | 'over' => {
+    if (w.blocks && !blockSections) return 'text';
     const would = place(w, false);
     if (!would) return 'text';
     if (made + would.length > MAX_PAGE_WIDGETS) return 'over';
