@@ -273,16 +273,19 @@ async function readBundled(bundled: SampleCache['bundled'], sources: ReadonlyArr
 /**
  * Make the entries an app is packaged with (#3833): each of these photos imported as a creation imports it, and kept in
  * `dir` as an entry of its own named by `build` (bundledSampleBuild), so a creation given any of a theme's photos finds
- * them there and encodes nothing. Throws when a photo cannot be read or an import did not make every copy: a build
- * whose encoder fails would fail its first projects too. A photo that is not there is left out, as a creation leaves it.
- * Returns how many entries were written.
+ * them there and encodes nothing. A photo whose import did not make every copy (one whose AVIF set saves too little to
+ * be made, or a failed worker) gets no entry, as the app's own cache keeps none for it, and a creation given it imports
+ * its photos as before; `skipped` names them. Throws when a photo cannot be read, or two would be written as the same
+ * files. A photo that is not there is left out, as a creation leaves it.
  */
-export async function seedSamples(dir: string, build: string, samples: readonly SampleSource[]): Promise<number> {
+export async function seedSamples(dir: string, build: string, samples: readonly SampleSource[]): Promise<{ made: number; skipped: string[] }> {
   const encoder = imageLibrary();
   if (!encoder) throw new Error('The image library\'s version could not be told.');
   const sources = await readSources(samples, true);
   const work = await fs.mkdtemp(join(tmpdir(), 'so-sample-seed-'));
   const written = new Map<string, string>();
+  const skipped: string[] = [];
+  let made = 0;
   try {
     // Each photo in a project folder of its own, as nothing a creation imports beside it changes what it writes.
     await eachAtMost(IMPORTS_AT_ONCE, sources, async (s) => {
@@ -290,19 +293,24 @@ export async function seedSamples(dir: string, build: string, samples: readonly 
       const project = await fs.mkdtemp(join(work, 'p-'));
       await ensureParents(project, [`${ASSETS_FOLDER}/.`]);
       const { record, files } = await importAsset(project, s.path, [], undefined, { keepFiles: true, fingerprint: sha(s.bytes) });
-      if (!files || !complete(record)) throw new Error(`Not every copy of the sample photo ${s.path} was made.`);
+      if (!files) throw new Error(`The import of ${s.path} kept no files.`);
       // Two photos whose files would have the same names are never given together (readBundled): said now, not missed later.
       for (const f of files) {
         const other = written.get(f.rel);
         if (other) throw new Error(`The sample photos ${other} and ${s.path} would both be written as ${f.rel}.`);
         written.set(f.rel, s.path);
       }
+      if (!complete(record)) {
+        skipped.push(s.path);
+        return;
+      }
       await keepSamples({ dir }, sampleKey(build, [{ asset: s.asset, bytes: s.bytes }], encoder), [{ asset: s.asset, record, files }], false);
+      made++;
     });
   } finally {
     await fs.rm(work, { recursive: true, force: true });
   }
-  return sources.length;
+  return { made, skipped };
 }
 
 /**

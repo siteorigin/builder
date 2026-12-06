@@ -6,7 +6,7 @@
  * (controller.ts, sampleCache), so a first creation copies its photos and encodes nothing. build/after-pack.cjs runs it
  * for each app it packages for this machine's platform and architecture, the copies being this image library's bytes.
  */
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -28,6 +28,8 @@ const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const stampFile = join(root, 'out', 'main', 'build-stamp.json');
 if (!existsSync(stampFile)) throw new Error(`${stampFile} is missing: build the app (electron-vite build) before packaging it.`);
 const { commit } = JSON.parse(readFileSync(stampFile, 'utf8')) as { commit: string | null };
+// Only a folder of entries is replaced: anything else named by mistake is left alone.
+if (existsSync(out) && readdirSync(out).some((n) => !/^[0-9a-f]{64}\.bin$/.test(n))) throw new Error(`${out} holds files other than sample photo entries: name an empty or new folder.`);
 rmSync(out, { recursive: true, force: true });
 if (!commit) {
   // The app names its build by the commit (controller.ts): without one it looks for no entries, and none are made.
@@ -38,16 +40,22 @@ if (!commit) {
   const { packs, refused } = await loadPacks([{ dir: join(root, 'resources', 'packs'), source: 'bundled' }]);
   if (refused.length) throw new Error(`A theme the app ships did not load: ${refused.map((r) => `${r.dir}: ${r.reason}`).join('; ')}`);
   let made = 0;
+  let wanted = 0;
   try {
     for (const { pack, files } of packs) {
       const samples = (pack.media ?? []).flatMap((m) => {
         const file = files.get(m.file);
         return file ? [{ asset: { id: sampleAssetId(pack.id, m.id), name: m.name, alt: m.alt }, path: file.abs }] : [];
       });
-      made += await seedSamples(out, build, samples);
+      const result = await seedSamples(out, build, samples);
+      made += result.made;
+      wanted += samples.length;
+      for (const path of result.skipped) console.log(`Not every copy of ${path} was made: a first project given it imports its photos.`);
     }
   } finally {
     stopMediaWorker();
   }
-  console.log(`Sample photos made for ${build}: ${made}.`);
+  // Not one photo kept is an image library that makes no copies here: the app it would ship makes none either.
+  if (wanted && !made) throw new Error('No sample photo was given its copies: the image library is not working on this machine.');
+  console.log(`Sample photos made for ${build}: ${made} of ${wanted}.`);
 }

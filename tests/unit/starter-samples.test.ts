@@ -295,7 +295,7 @@ describe('the sample pictures an app is packaged with (#3833)', () => {
   beforeEach(async () => {
     if (bundledDir && existsSync(bundledDir)) return;
     bundledDir = realpathSync(mkdtempSync(join(tmpdir(), 'so-samples-bundled-')));
-    expect(await seedSamples(bundledDir, BUILD, SAMPLES)).toBe(SAMPLES.length);
+    expect(await seedSamples(bundledDir, BUILD, SAMPLES)).toEqual({ made: SAMPLES.length, skipped: [] });
   }, 180_000);
   afterAll(() => {
     if (bundledDir) rmSync(bundledDir, { recursive: true, force: true });
@@ -341,10 +341,29 @@ describe('the sample pictures an app is packaged with (#3833)', () => {
   }, 240_000);
 
   it('are never made from an import missing copies, or for two photos that would be written as the same files', async () => {
-    worker.fail = true;
-    await expect(seedSamples(temp('failed-seed'), BUILD, SAMPLES)).rejects.toThrow(/Not every copy/);
-    worker.fail = false;
+    // The worker fails for the photos 1024 pixels wide only: those photos are named and get no entry, the others do.
+    worker.failWidth = 1024;
+    const some = temp('some-seed');
+    const { made, skipped } = await seedSamples(some, BUILD, SAMPLES);
+    worker.failWidth = 0;
+    expect(skipped.length).toBeGreaterThan(0);
+    expect(made + skipped.length).toBe(SAMPLES.length);
+    expect(readdirSync(some).filter((n) => n.endsWith('.bin'))).toHaveLength(made);
+    // A creation given a photo without an entry encodes, and keeps its set in the app's cache as before.
+    worker.requests = 0;
+    await importSamples(temp('partly-bundled'), SAMPLES, withBundled(BUILD, some));
+    expect(worker.requests).toBeGreaterThan(0);
+    expect(entries()).toHaveLength(1);
+
     const twice = [SAMPLES[0], { ...SAMPLES[0], asset: { ...SAMPLES[0].asset, id: 'a-twice' } }];
     await expect(seedSamples(temp('twice-seed'), BUILD, twice)).rejects.toThrow(/would both be written/);
-  }, 180_000);
+    // Entries for such photos made apart are never given together: the photos are imported.
+    const apart = temp('apart-seed');
+    await seedSamples(apart, BUILD, [twice[0]]);
+    await seedSamples(apart, BUILD, [twice[1]]);
+    expect(readdirSync(apart).filter((n) => n.endsWith('.bin'))).toHaveLength(2);
+    worker.requests = 0;
+    await importSamples(temp('apart'), twice, withBundled(BUILD, apart));
+    expect(worker.requests).toBeGreaterThan(0);
+  }, 240_000);
 });

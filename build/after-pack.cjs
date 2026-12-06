@@ -96,7 +96,10 @@ function writeSamples(root, resources, platform, arch) {
     console.log(`Sample photos not made for ${platform}-${arch} on ${process.platform}-${process.arch}: its first project makes them.`);
     return;
   }
-  execFileSync(process.execPath, [require.resolve('tsx/cli'), '--tsconfig', join(root, 'tsconfig.node.json'), join(root, 'scripts', 'build-samples.ts'), out], { cwd: root, stdio: 'inherit' });
+  // The image library's settings as the app's media worker has them (src/main/project/assets.ts, workerEnv): none from
+  // the build's environment, where a thread count, say, would change the AVIF copies' bytes.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(VIPS|SHARP)_/i.test(k)));
+  execFileSync(process.execPath, [require.resolve('tsx/cli'), '--tsconfig', join(root, 'tsconfig.node.json'), join(root, 'scripts', 'build-samples.ts'), out], { cwd: root, stdio: 'inherit', env });
 }
 
 /**
