@@ -553,9 +553,11 @@ describe('what a dump keeps private (#3700)', () => {
     expect(site.items.map((i) => i.id)).toEqual(['5', '10', '11', '12', '13', '20', '21', '22', '23', '30', '40']);
     // An order written over a post's ID takes the ID with it, however the ID is written: nothing filed under it is kept.
     const over: Post = { id: '011' as unknown as number, type: 'shop_order', status: 'wc-completed', slug: 'order-2', title: `Order for ${PRIVATE.email}`, date: '2019-03-02 11:00:00', excerpt: PRIVATE.order, meta: [['footnotes', PRIVATE.order]] };
-    const overwritten = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [], [over])));
-    expect(overwritten.items.map((i) => i.id)).not.toContain('11');
-    expect(leaks(JSON.stringify(overwritten, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v)))).toEqual([]);
+    for (const id of ['011', '+11']) {
+      const overwritten = await readDumpSite(chunks(dumpOf(SITES[0], 'wp_', [], [{ ...over, id: id as unknown as number }])));
+      expect(overwritten.items.map((i) => i.id)).not.toContain('11');
+      expect(leaks(JSON.stringify(overwritten, (_, v) => (v instanceof Map ? Object.fromEntries(v) : v)))).toEqual([]);
+    }
 
     const dir = uploadsFolder();
     const source = await wordpressSource(site, { label: 'site.sql', pictures: folderLookup(dir, realpathSync(dir)), pages, withPages: true, postTypes: ['post', 'project'] });

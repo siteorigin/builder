@@ -83,10 +83,10 @@ const BUILT_IN_TYPES = new Set(['post', 'revision', 'nav_menu_item', 'custom_css
 type Row = Record<string, string | null>;
 const text = (row: Row, column: string) => row[column] ?? '';
 const trimmed = (row: Row, column: string) => text(row, column).trim();
-/** An ID as the number it is, however the dump wrote it (`011` is `11`, as MySQL reads it), so one item is never two. */
+/** An ID as the number it is, however the dump wrote it (`011` and `+11` are `11`, as MySQL reads them), so one item is never two. */
 const idOf = (row: Row, column: string) => {
   const id = trimmed(row, column);
-  return /^\d+$/.test(id) ? id.replace(/^0+(?=\d)/, '') : id;
+  return /^\+?\d+$/.test(id) ? id.replace(/^\+?0*(?=\d)/, '') : id;
 };
 const POSITIVE_ID = /^[1-9]\d{0,19}$/;
 
