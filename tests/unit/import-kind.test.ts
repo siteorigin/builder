@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { zipDirectory } from '../../src/main/zip';
+import { zipDirectory, zipEntries } from '../../src/main/zip';
 import { identifyImport, SNIFF_BYTES } from '../../src/main/import-kind';
 
 const FIXTURES = resolve('tests/unit/fixtures/posts-import');
@@ -127,10 +127,103 @@ describe('identifyImport (#3695)', () => {
     mkdirSync(at('zips', 'misc'));
     writeFileSync(at('zips', 'misc', 'export.xml'), '<rss/>');
     await zipDirectory(at('zips', 'misc'), at('misc.zip'));
-    expect(await identifyImport(at('misc.zip'))).toEqual({ kind: 'other', looks: '“misc.zip” is a ZIP file.', instead: 'Extract it with your computer’s own tools, then import the export or folder it holds.' });
+    expect(await identifyImport(at('misc.zip'))).toEqual({ kind: 'other', looks: '“misc.zip” is a ZIP file of 1 XML file, with no WordPress export.', instead: 'Import takes a ZIP file that holds a WordPress export (Tools → Export), with the site’s uploads folder for its pictures.' });
     expect(await identifyImport(write('broken.zip', Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(40)])))).toEqual({ kind: 'other', looks: '“broken.zip” is a ZIP file that is damaged or incomplete.' });
-    // An archive listed by its ZIP64 end record is whole, though not one a project opens from: it is extracted first.
-    expect(await identifyImport(write('large.zip', asZip64(readFileSync(at('misc.zip')))))).toEqual({ kind: 'other', looks: '“large.zip” is a ZIP file.', instead: 'Extract it with your computer’s own tools, then import the export or folder it holds.' });
+    // An archive listed by its ZIP64 end record is whole, though not one a project opens from: what it holds is named.
+    expect(await identifyImport(write('large.zip', asZip64(readFileSync(at('misc.zip')))))).toEqual({ kind: 'other', looks: '“large.zip” is a ZIP file of 1 XML file, with no WordPress export.', instead: 'Import takes a ZIP file that holds a WordPress export (Tools → Export), with the site’s uploads folder for its pictures.' });
+  });
+
+  describe('a WordPress export packed in a ZIP file with its uploads (#3702)', () => {
+    const wxr = readFileSync(join(FIXTURES, 'wordpress', 'export.xml'));
+    const zip = async (name: string, entries: Array<[string, string | Buffer]>) => write(name, await zipEntries(entries.map(([n, d]) => ({ name: n, data: Buffer.from(d) }))));
+    /** `zip` with its first member marked encrypted, in its local header and the central directory. */
+    const encryptFirst = (z: Buffer) => {
+      const central = z.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+      z.writeUInt16LE(z.readUInt16LE(central + 8) | 1, central + 8);
+      z.writeUInt16LE(z.readUInt16LE(6) | 1, 6);
+      return z;
+    };
+    const TAKES = 'Import takes a ZIP file that holds a WordPress export (Tools → Export), with the site’s uploads folder for its pictures.';
+
+    it('knows the export at its top or inside its one folder by its contents, whatever the ZIP file or the export is called', async () => {
+      expect(await identifyImport(await zip('top.zip', [['export.xml', wxr], ['uploads/2019/03/snow.jpg', 'jpg'], ['notes.xml', '<notes/>']]))).toEqual({ kind: 'wordpress', zip: { member: 'export.xml', stamp: expect.any(String) } });
+      expect(await identifyImport(await zip('wrapped.bin', [['riverside/riverside.WordPress.2024-01-01.xml', wxr], ['riverside/wp-content/uploads/2019/03/snow.jpg', 'jpg'], ['__MACOSX/riverside/._export.xml', wxr]]))).toEqual({
+        kind: 'wordpress',
+        zip: { member: 'riverside/riverside.WordPress.2024-01-01.xml', stamp: expect.any(String) }
+      });
+      // Listed by its ZIP64 end record, as a large archive is.
+      expect(await identifyImport(write('large-wp.zip', asZip64(readFileSync(at('top.zip')))))).toEqual({ kind: 'wordpress', zip: { member: 'export.xml', stamp: expect.any(String) } });
+      // Renamed, it is still known by its start; deeper than one folder, it is not the site's export.
+      expect(await identifyImport(await zip('renamed.zip', [['backup/riverside.txt', wxr], ['backup/uploads/2019/03/snow.jpg', 'jpg']]))).toMatchObject({ kind: 'wordpress', zip: { member: 'backup/riverside.txt' } });
+      expect(await identifyImport(await zip('deep.zip', [['a/b/export.xml', wxr]]))).toMatchObject({ kind: 'other', looks: '“deep.zip” is a ZIP file of 1 XML file, with no WordPress export.' });
+    });
+
+    it('names a large project’s ZIP file, which only the reader of large archives lists, as a project', async () => {
+      expect(await identifyImport(write('project64.zip', asZip64(await zipEntries([{ name: 'siteorigin.project.json', data: Buffer.from('{}') }, { name: 'export.xml', data: wxr }]))))).toMatchObject({
+        looks: '“project64.zip” is a SiteOrigin Builder project ZIP file.'
+      });
+    });
+
+    it('names a ZIP file of several exports, and one whose export can’t be read', async () => {
+      expect(await identifyImport(await zip('parts.zip', [['site-1.xml', wxr], ['site-2.xml', wxr]]))).toEqual({
+        kind: 'other',
+        looks: '“parts.zip” holds 2 WordPress exports.',
+        instead: 'Import them one at a time: put each in a ZIP file of its own with the site’s uploads folder, or extract the ZIP file and choose each export.'
+      });
+      const locked = await zipEntries([{ name: 'export.xml', data: wxr }]);
+      // Its general purpose flag says it is encrypted, in the central directory and the local header.
+      const central = locked.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+      locked.writeUInt16LE(locked.readUInt16LE(central + 8) | 1, central + 8);
+      locked.writeUInt16LE(locked.readUInt16LE(6) | 1, 6);
+      expect(await identifyImport(write('locked.zip', locked))).toEqual({
+        kind: 'other',
+        looks: '“locked.zip” holds “export.xml”, which is protected by a password, so it can’t be read.',
+        instead: 'If it is a WordPress export, make the ZIP file again without a password, or extract it and import the export.'
+      });
+      // Compressed in a way that can't be read: method 14 (LZMA) in both headers.
+      const lzma = await zipEntries([{ name: 'export.xml', data: wxr }]);
+      lzma.writeUInt16LE(14, central + 10);
+      lzma.writeUInt16LE(14, 8);
+      expect(await identifyImport(write('lzma.zip', lzma))).toMatchObject({ looks: '“lzma.zip” holds “export.xml”, which is compressed in a way SiteOrigin Builder can’t read.' });
+      // Damaged: its bytes no longer what the ZIP file says they are.
+      const damaged = await zipEntries([{ name: 'export.xml', data: Buffer.from(wxr.subarray(0, 4000)) }]);
+      const at = damaged.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+      damaged.writeUInt32LE((damaged.readUInt32LE(at + 16) ^ 1) >>> 0, at + 16);
+      damaged.writeUInt32LE((damaged.readUInt32LE(14) ^ 1) >>> 0, 14);
+      expect(await identifyImport(write('damaged.zip', damaged))).toMatchObject({ looks: '“damaged.zip” holds “export.xml”, which is damaged in the ZIP file, so it can’t be read.' });
+      // An export past the most files read to find one is not said to be missing.
+      // (The ZIP file lists its files by name: the notes come before the export.)
+      const many = Array.from({ length: 51 }, (_, i): [string, string] => [`a-notes-${i}.xml`, '<notes/>']);
+      expect(await identifyImport(await zip('many.zip', [...many, ['export.xml', wxr]]))).toMatchObject({ looks: '“many.zip” holds too many XML files at its top for a WordPress export to be found among them.' });
+      // Whatever the first of them are: an unreadable one is not taken for the reason.
+      expect(await identifyImport(write('many-locked.zip', encryptFirst(await zipEntries([...many.map(([n, d]) => ({ name: n, data: Buffer.from(d) })), { name: 'export.xml', data: wxr }]))))).toMatchObject({
+        looks: '“many-locked.zip” holds too many XML files at its top for a WordPress export to be found among them.'
+      });
+      // Other files too many to read are not said to hold no export.
+      const texts = Array.from({ length: 51 }, (_, i): [string, string] => [`note-${i}.txt`, 'x']);
+      expect(await identifyImport(await zip('notes.zip', texts))).toMatchObject({ looks: '“notes.zip” is a ZIP file of 51 files.' });
+      // A note that quotes an export's tags in a comment is not one either.
+      expect(await identifyImport(await zip('note.zip', [['export.txt', wxr], ['readme.txt', '<!-- <rss> <wp:wxr_version>1.2</wp:wxr_version> -->\n<p>Notes</p>']]))).toMatchObject({ kind: 'wordpress', zip: { member: 'export.txt' } });
+      // A file that only quotes an export's tags is not one, and a renamed file is read only when no XML file is an export.
+      expect(await identifyImport(await zip('readme.zip', [['export.xml', wxr], ['readme.txt', 'Exports start with <rss> and <wp:wxr_version>1.2</wp:wxr_version>.'], ['copy.dat', wxr]]))).toMatchObject({ kind: 'wordpress', zip: { member: 'export.xml' } });
+    });
+
+    it('names what any other ZIP file holds', async () => {
+      expect(await identifyImport(await zip('photos.zip', [['a.jpg', 'x'], ['b.PNG', 'x'], ['c.webp', 'x'], ['menu.pdf', 'x'], ['readme.txt', 'x']]))).toEqual({
+        kind: 'other',
+        looks: '“photos.zip” is a ZIP file of 3 pictures, 1 PDF document and 1 other file, with no WordPress export.',
+        instead: TAKES
+      });
+      expect(await identifyImport(await zip('blog.zip', [['posts/one.md', '# One'], ['posts/two.md', '# Two'], ['posts/pic.jpg', 'x']]))).toEqual({
+        kind: 'other',
+        looks: '“blog.zip” is a ZIP file of 2 Markdown files and 1 picture, with no WordPress export.',
+        instead: 'Markdown posts come in as a folder: extract the ZIP file, then choose the folder that holds them.'
+      });
+      expect(await identifyImport(await zip('dump.zip', [['site.sql', 'x'], ['a', 'x'], ['b', 'x']]))).toMatchObject({ looks: '“dump.zip” is a ZIP file of 1 database dump and 2 other files, with no WordPress export.' });
+      expect(await identifyImport(await zip('stuff.zip', [['a', 'x']]))).toMatchObject({ looks: '“stuff.zip” is a ZIP file of 1 file, with no WordPress export.' });
+      expect(await identifyImport(await zip('clutter.zip', [['.DS_Store', 'x'], ['posts/', '']]))).toEqual({ kind: 'other', looks: '“clutter.zip” holds no files.', instead: TAKES });
+      expect(await identifyImport(write('empty.zip', await zipEntries([])))).toEqual({ kind: 'other', looks: '“empty.zip” is an empty ZIP file.', instead: TAKES });
+    });
   });
 
   it('says what anything else looks like', async () => {

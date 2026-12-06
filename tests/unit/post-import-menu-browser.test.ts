@@ -241,6 +241,17 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect(await page.locator('.import-result-lead').innerText()).toContain('and 1 was missing');
   });
 
+  it('says a picture not in the ZIP file an export came in is not in it, and offers it from the old site (#3702)', async () => {
+    const missing = [{ post: 'Summer plans', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the ZIP file', notFound: true as const }];
+    await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 1, hosts: ['riverside.example'], from: 'posts', downloaded: 0, failed: 0 } }));
+    expect(await page.locator('.import-summary-loss .import-summary-jump').innerText()).toBe('1 missing');
+    const said = await page.getByRole('dialog').textContent();
+    expect(said).toContain('Summer plans · missing.jpg: it is not in the ZIP file.');
+    expect(said).toContain('it may be downloaded from riverside.example');
+    await importing();
+    await expect.poll(toasts).toEqual([expect.stringContaining('1 picture was left out, as the review said.')]);
+  });
+
   it('calls one failed picture “it”, however many posts show without it (#3647)', async () => {
     const missing = ['Bread', 'Rolls'].map((p) => ({ post: p, ref: 'gone.jpg', problem: 'it could not be downloaded: old.example answered 404' }));
     await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 0, failed: 1 } }));

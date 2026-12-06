@@ -1,6 +1,6 @@
 /**
- * Where an import's pictures come from (#3692): the folder the chosen file is in today, a member of a backup archive
- * later. The import reader looks each picture up there (PictureLookup, in its own process), and the review records
+ * Where an import's pictures come from (#3692): the folder the chosen file is in, or the members of the ZIP file it
+ * came in (#3702), read in place. The import reader looks each picture up there (PictureLookup, in its own process), and the review records
  * where each was found (SourceMedia.path, .stamp) and where the pictures are (ParsedSource.pictures). When the author
  * clicks Import, that record is opened again (openPictures), each picture read from it only when it is the very file
  * the review found, and closed once the import has read them. A review holds nothing open, so letting go of one leaves
@@ -8,7 +8,10 @@
  */
 import { promises as fs } from 'node:fs';
 import { basename } from 'node:path';
-import { containedFile, oversizeFile, readContained } from './files';
+import { openRegularFile } from '../regular-file';
+import { isSystemClutter } from '../unzip';
+import { readZipArchive, type ZipArchive, type ZipMember } from '../zip-members';
+import { containedFile, fileStamp, oversizeFile, readContained } from './files';
 import type { PictureOrigin } from './source';
 
 /** How the review speaks of where pictures were looked for. */
@@ -25,6 +28,12 @@ export const FOLDER_WORDING: PictureWording = {
   restore: 'copy it beside the export at the path its address names (a WordPress site’s uploads folder can go there whole), or add it in Assets'
 };
 
+/** A ZIP file's wording (#3702): the export came in it, and a picture missing from it can be added to it. */
+export const ZIP_WORDING: PictureWording = {
+  place: 'the ZIP file',
+  restore: 'add it to the ZIP file at the path its address names (a WordPress site’s uploads folder can go there whole) and import the ZIP file again, or add it in Assets'
+};
+
 /** Where the import reader looks for pictures, while it reads the posts that show them. */
 export interface PictureLookup extends PictureWording {
   /** The record of where the pictures are, kept with the review. */
@@ -36,6 +45,8 @@ export interface PictureLookup extends PictureWording {
   find(segments: string[], maxBytes: number): Promise<{ path: string; stamp?: string } | null>;
   /** The size of the file at `segments` when it is there but larger than `maxBytes` (what `find` refuses for its size), else null (#3651). */
   oversize?(segments: string[], maxBytes: number): Promise<number | null>;
+  /** Why the file at `segments`, there but not one `find` gives, can't be read at all (an encrypted member), else null. */
+  unreadable?(segments: string[]): Promise<string | null>;
 }
 
 /** Pictures looked for under folder `root` (whose real path is `realRoot`), never outside it or through a link. */
@@ -77,10 +88,118 @@ export function folderReader(realRoot: string): PictureReader {
   };
 }
 
+type ZipOrigin = Extract<PictureOrigin, { kind: 'zip' }>;
+
+/** Said of a ZIP file replaced or written to since a review read it. */
+export const ZIP_CHANGED = 'the ZIP file changed after the review.';
+
+/**
+ * The ZIP file at `file` indexed for reading members in place (zip-members.ts), opened as the imports open a file
+ * (never through a link), with what it was when opened (fileStamp). With `stamp`, only the very file stamped so: one
+ * replaced or written to since is refused with ZIP_CHANGED. The caller closes the archive.
+ */
+export async function openImportZip(file: string, opts: { stamp?: string; signal?: AbortSignal } = {}): Promise<{ archive: ZipArchive; stamp: string }> {
+  const { handle, stat } = await openRegularFile(file);
+  let stamp: string;
+  try {
+    stamp = fileStamp(await handle.stat({ bigint: true }));
+    if (opts.stamp !== undefined && stamp !== opts.stamp) throw new Error(ZIP_CHANGED);
+  } catch (e) {
+    await handle.close().catch(() => undefined);
+    throw e;
+  }
+  // Closed by the archive, and by its reading when that fails.
+  const archive = await readZipArchive({ size: stat.size, read: async (buffer, position) => (await handle.read(buffer, 0, buffer.length, position)).bytesRead, close: () => handle.close() }, { signal: opts.signal });
+  return { archive, stamp };
+}
+
+/** A member as the review found it: another written in its place (the ZIP file made again) has another. */
+const memberStamp = (m: ZipMember) => `${m.offset}:${m.size}:${m.crc >>> 0}`;
+
+/** Why a member that is there can't be read at all, as a picture's problem says it. */
+function memberProblem(archive: ZipArchive, m: ZipMember): string | null {
+  if (!archive.unreadable(m)) return null;
+  if (m.encrypted) return 'it is protected by a password in the ZIP file, so it can’t be read';
+  if (m.special) return 'it is a link in the ZIP file, which is never read';
+  return 'it is kept in the ZIP file in a way SiteOrigin Builder can’t read';
+}
+
+/**
+ * Pictures looked for among the members of the open ZIP file `archive` (#3702), under the folder its uploads are in
+ * (`origin.prefix`): only by their exact names, as the ZIP file spells them, the same on every computer.
+ */
+export function zipLookup(archive: ZipArchive, origin: ZipOrigin): PictureLookup {
+  const at = (segments: string[]) => {
+    const m = archive.get(`${origin.prefix}${segments.join('/')}`);
+    return m && !m.directory ? m : undefined;
+  };
+  return {
+    ...ZIP_WORDING,
+    origin,
+    async find(segments, maxBytes) {
+      const m = at(segments);
+      return m && !archive.unreadable(m) && m.size <= maxBytes ? { path: m.path, stamp: memberStamp(m) } : null;
+    },
+    async oversize(segments, maxBytes) {
+      const m = at(segments);
+      return m && !archive.unreadable(m) && m.size > maxBytes ? m.size : null;
+    },
+    async unreadable(segments) {
+      const m = at(segments);
+      return m ? memberProblem(archive, m) : null;
+    }
+  };
+}
+
+/**
+ * The folder of ZIP file `archive` its uploads are in, for the WordPress export at `exportMember` (#3702): the export's
+ * own folder when its uploads are beside it (`uploads/…` or `wp-content/uploads/…`), else the ZIP file's top when they
+ * are there, else the one folder at its top that holds them. With none of those, the export's folder, where a picture
+ * is then not found.
+ */
+export function zipUploadsPrefix(archive: ZipArchive, exportMember: string): string {
+  const parent = exportMember.slice(0, exportMember.lastIndexOf('/') + 1);
+  const holders = new Set<string>();
+  for (const m of archive.members) {
+    // The computer's own files beside what was zipped (.DS_Store, __MACOSX) hold none of the site's.
+    if (m.directory || m.special || isSystemClutter(m.path)) continue;
+    const parts = m.path.split('/');
+    for (const depth of [0, 1]) {
+      const rest = parts.slice(depth);
+      if ((rest[0] === 'uploads' && rest.length > 1) || (rest[0] === 'wp-content' && rest[1] === 'uploads' && rest.length > 2)) holders.add(depth ? `${parts[0]}/` : '');
+    }
+  }
+  if (holders.has(parent)) return parent;
+  if (holders.has('')) return '';
+  return holders.size === 1 ? [...holders][0] : parent;
+}
+
+/** The members of the ZIP file `origin` records, each read only when it is the very member the review found. */
+export async function zipReader(origin: ZipOrigin): Promise<PictureReader> {
+  const { archive } = await openImportZip(origin.file, { stamp: origin.stamp });
+  return {
+    async read(path, stamp, maxBytes) {
+      const m = path.startsWith(origin.prefix) ? archive.get(path) : undefined;
+      if (!m || m.directory) throw new Error('it is no longer in the ZIP file.');
+      if (stamp !== undefined && memberStamp(m) !== stamp) throw new Error('it changed after the review.');
+      const problem = memberProblem(archive, m);
+      if (problem) throw new Error(`${problem}.`);
+      if (m.size > maxBytes) throw new Error(`it is larger than ${Math.round(maxBytes / (1024 * 1024))} MB.`);
+      const bytes = await archive.readBuffer(m, { maxBytes }).catch(() => {
+        throw new Error('it is damaged in the ZIP file.');
+      });
+      return { bytes, name: m.path.slice(m.path.lastIndexOf('/') + 1) };
+    },
+    close: () => archive.close()
+  };
+}
+
 /** Open the pictures `origin` records, for an import to read. */
 export async function openPictures(origin: PictureOrigin): Promise<PictureReader> {
   switch (origin.kind) {
     case 'folder':
       return folderReader(origin.realRoot);
+    case 'zip':
+      return zipReader(origin);
   }
 }

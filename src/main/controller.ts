@@ -25,6 +25,7 @@ import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import type { AgentFontLibrary, AgentImages, AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import type { ImageFetcher } from './sources/run';
+import type { ZipExport } from './posts-import/source';
 import type { PhotoDecoder } from './project/photo-convert';
 import { safeJoin } from './project/fsutil';
 import type { FontsourceListing, LibraryFontRef } from '@catalogue/font-library';
@@ -1044,8 +1045,8 @@ export class Controller {
     return this.posts.reviewContentImport(opening, target, source, requestId);
   }
 
-  reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string): Promise<PostImportReviewResult> {
-    return this.posts.reviewPostImport(kind, opening, collectionId, path, requestId);
+  reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport): Promise<PostImportReviewResult> {
+    return this.posts.reviewPostImport(kind, opening, collectionId, path, requestId, zip);
   }
 
   refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false, replaceStarter: string[] = [], customFields?: string[]): Promise<PostImportReviewResult> {

@@ -46,7 +46,7 @@ function destination(state: ProjectState, target: ContentImportTarget): string {
 
 /** Each format as the dialog lists it: its name and where to get it. */
 function formatLine(f: ImportFormat, target: ContentImportTarget, state: ProjectState): { name: string; how: string } {
-  if (f === 'wordpress') return { name: 'A WordPress export', how: `In WordPress: Tools → Export.${target.pages || target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID ? ' Its pages come in as pages of the site.' : ''} Put the site’s uploads folder beside it for its pictures.` };
+  if (f === 'wordpress') return { name: 'A WordPress export', how: `In WordPress: Tools → Export.${target.pages || target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID ? ' Its pages come in as pages of the site.' : ''} For its pictures, put the site’s uploads folder beside it, or both in one ZIP file.` };
   if (f === 'markdown') return { name: 'A folder of Markdown posts', how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${postsName(state)}.` : ''}` };
   return { name: 'A spreadsheet (.csv) or JSON file', how: 'A row for each entry: new ones are added, and those already here skipped or updated.' };
 }

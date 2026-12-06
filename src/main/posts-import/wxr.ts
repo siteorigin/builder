@@ -8,8 +8,10 @@ import { basename, dirname } from 'node:path';
 import type { RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { readContained } from './files';
-import { folderLookup } from './pictures';
-import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePost } from './source';
+import { folderLookup, openImportZip, ZIP_CHANGED, ZIP_WORDING, zipLookup, zipUploadsPrefix, type PictureLookup } from './pictures';
+import { MAX_EXPORT_BYTES, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePost, type ZipExport } from './source';
+import { ZipError } from '../unzip';
+import type { ZipArchive } from '../zip-members';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import { authorSlug, wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite, type WordPressTerm } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
@@ -37,6 +39,30 @@ async function exportText(realRoot: string, file: string, label: string, progres
     throw new Error(`${label} can’t be read: ${e.message}`);
   });
   return bytes.toString('utf8');
+}
+
+/**
+ * The text of the export at `member` of ZIP file `archive` (named `label`), read in place (#3702), as exportText reads a
+ * file: no larger than an export is read, its progress told as its bytes arrive.
+ */
+async function zipExportText(archive: ZipArchive, member: string, label: string, progress?: ReportProgress): Promise<string> {
+  const m = archive.get(member);
+  if (!m || m.directory) throw new Error(`${label} no longer holds the WordPress export it was chosen for. Choose Import… again.`);
+  if (m.size > MAX_EXPORT_BYTES)
+    throw new Error(`${label} can’t be read: its WordPress export, “${member.slice(member.lastIndexOf('/') + 1)}”, is larger than ${MAX_EXPORT_BYTES / (1024 * 1024)} MB. In WordPress, export the posts a few months at a time, then import each export.`);
+  progress?.({ phase: 'file', done: 0, total: m.size });
+  const chunks: Buffer[] = [];
+  let done = 0;
+  try {
+    for await (const chunk of archive.open(m, { maxBytes: MAX_EXPORT_BYTES })) {
+      chunks.push(chunk as Buffer);
+      done += (chunk as Buffer).length;
+      progress?.({ phase: 'file', done, total: m.size });
+    }
+  } catch (e) {
+    throw new Error(e instanceof ZipError ? e.message : `${label} can’t be read: ${(e as Error).message}`);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 /** An export item as the site model holds it. */
@@ -147,20 +173,48 @@ export type WordPressRead = ParsedSource & { kept?: Pick<KeptSite, 'bytes' | 'sh
  * them: `postTypes` names the post types read as posts (#2132), and with `emit` posts are handed to it in batches as
  * they are read, the source returned holding only those read after the last batch. `progress` is told how far the read
  * has got (#3691). With `keeping.from`, the site is the one a review kept (#3699): `file` is not read, and its pictures
- * are looked for beside it as a fresh read does.
+ * are looked for beside it as a fresh read does. With `zip`, `file` is a ZIP file holding the export and its uploads
+ * (#3702), read in place.
  */
-export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[], progress?: ReportProgress, keeping?: SiteKeeping): Promise<WordPressRead> {
-  const root = dirname(file);
-  const realRoot = await fs.realpath(root);
+export async function readWordPress(
+  file: string,
+  pages: RichPages,
+  emit?: (posts: SourcePost[]) => void,
+  known?: KnownPosts,
+  withPages = false,
+  postTypes?: readonly string[],
+  progress?: ReportProgress,
+  keeping?: SiteKeeping,
+  /** The export is this member of ZIP file `file`, its pictures the ZIP file's uploads, all read in place (#3702). */
+  zip?: ZipExport
+): Promise<WordPressRead> {
   const label = basename(file);
-  const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : readWxr(await exportText(realRoot, file, label, progress), label, progress);
-  let kept: WordPressRead['kept'];
-  if (keeping && 'keep' in keeping) {
-    // Kept before it is converted, which lets go of its items.
-    kept = await keepSite(site, keeping.keep, progress).catch(() => {
-      throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
-    });
+  const read = async (lookup: PictureLookup, text: () => Promise<string>): Promise<WordPressRead> => {
+    const site = keeping && 'from' in keeping ? await keptSite(keeping.from, progress) : readWxr(await text(), label, progress);
+    let kept: WordPressRead['kept'];
+    if (keeping && 'keep' in keeping) {
+      // Kept before it is converted, which lets go of its items.
+      kept = await keepSite(site, keeping.keep, progress).catch(() => {
+        throw new Error(`${label} was read, but the review could not keep what was read on this computer. Check that there is space on the disk, then try again.`);
+      });
+    }
+    const source = await wordpressSource(site, { label, pictures: lookup, pages, emit, known, withPages, postTypes, consume: true, progress });
+    return kept ? { ...source, kept } : source;
+  };
+  if (!zip) {
+    const root = dirname(file);
+    const realRoot = await fs.realpath(root);
+    return read(folderLookup(root, realRoot), () => exportText(realRoot, file, label, progress));
   }
-  const source = await wordpressSource(site, { label, pictures: folderLookup(root, realRoot), pages, emit, known, withPages, postTypes, consume: true, progress });
-  return kept ? { ...source, kept } : source;
+  // Opened once for the export and its pictures, and closed once they are read, however the read ends. A review read
+  // again reads the same ZIP file only, never one put in its place.
+  const { archive, stamp } = await openImportZip(file, zip.stamp === undefined ? {} : { stamp: zip.stamp }).catch((e: Error) => {
+    throw new Error(e.message === ZIP_CHANGED ? `${label} changed after it was read. Choose Import… again.` : e instanceof ZipError ? e.message : `${label} can’t be read: ${e.message}`);
+  });
+  try {
+    const lookup = zipLookup(archive, { kind: 'zip', place: ZIP_WORDING.place, file, stamp, prefix: zipUploadsPrefix(archive, zip.member) });
+    return await read(lookup, () => zipExportText(archive, zip.member, label, progress));
+  } finally {
+    await archive.close();
+  }
 }

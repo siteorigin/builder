@@ -2743,7 +2743,7 @@ describe('last review: what a draft setting, an address or a name can hide', () 
 });
 
 describe('reading a static site folder (#1517)', () => {
-  const pictures = (source: ParsedSource) => source.media.map((m) => [m.ref, m.path ? m.path.slice(source.pictures.root.length + 1) : undefined, m.problem]);
+  const pictures = (source: ParsedSource) => source.media.map((m) => [m.ref, m.path && source.pictures.kind === 'folder' ? m.path.slice(source.pictures.root.length + 1) : undefined, m.problem]);
 
   it('reads a Jekyll site’s _posts and finds its pictures at the site’s root', async () => {
     const dir = mdFolder({
