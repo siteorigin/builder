@@ -2,7 +2,7 @@ import './Canvas.css';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
-import { Lock, LockOpen, ArrowDown, Repeat, ArrowLeft, ArrowRight, ArrowUp, Ban, BookmarkPlus, CircleHelp, Download, Component, Copy, Eye, GripVertical, Image, Library, PanelRight, Pencil, Plus, Sparkles, Square, Trash2, TriangleAlert, Unlink } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, CircleHelp, Eye, GripVertical, Image, Pencil, Plus, Sparkles, Square, TriangleAlert } from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { VIEWPORT_PRESETS } from '@shared/styles';
@@ -20,7 +20,6 @@ import { aiActivity, api, errorText, getOverlay, getState, markDraft, openRunThr
 import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/preview-error';
 import { newSessionId, postToFrame, type BridgeMessage, type FrameView } from '../lib/bridge';
 import { selectedTextsOf, measuredRects, pointedAt, spaceSizes, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../lib/payload';
-import { dropAt, dropReaches, moveIndex, shownOrder } from '../lib/reorder';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
 import { insertOps, insertRole, whereText, type InsertAt, type Where } from '../lib/insert-at';
@@ -33,22 +32,17 @@ import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib
 import { setStylePreviewSink } from '../lib/style-preview';
 import { ARRIVAL_MS } from '../lib/arrival';
 import { hasDarkPalette } from '@shared/color-scheme';
-import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { marksAnnouncement, marksNow, PeerMarks, SpotlightPrompts, trackedMarks, useCanvasMarks } from './CanvasMarks';
 import { presenceOf } from '../lib/live-host';
-import { createComponentTarget, definitionPick, descOf, designCtx, inDefinition, itemStep, needsStudio, placementsOn, refExists, refLabel, resolveRef, selectionFromChain, stepItem, studioDescOf, studioDesignCtx, studioPick, throughPlacement, toDefinitionRef, withoutSlot, type BridgeDesc, type CodeTextTarget } from '../lib/model';
+import { definitionPick, descOf, designCtx, inDefinition, itemStep, needsStudio, placementsOn, refLabel, resolveRef, selectionFromChain, stepItem, studioDescOf, studioDesignCtx, studioPick, throughPlacement, toDefinitionRef, type BridgeDesc, type CodeTextTarget } from '../lib/model';
 import { NEW_STUDIO, StudioLoads, studioBoard, studioSpec, swapHold } from '../lib/studio';
 import { StudioBoard } from './StudioBoard';
 import { ComponentPreviewPane } from './ComponentPreviewPane';
 import { componentPreviewShown } from '../lib/component-open';
 import { titleOnlyPage } from '../lib/page-start';
 import { chipLeft } from '../lib/chip-place';
-import { partDeletable } from '../lib/part-delete';
-import { askAiAbout, deletePart, setShownPageReturn, writePageWithAi, canInlineEdit, chromeCodeText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateSelection, insertHere, moveLayers, moveSelection, planOne, setMode, selectOnPage, setStudioView, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
-import { lockCommand, selectionLock, structuralLockWhy } from '../lib/locks';
-import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
-import { wrapItems } from './WrapItems';
-import { styleCopyItems } from './StylePaste';
+import { setShownPageReturn, writePageWithAi, canInlineEdit, chromeCodeText, dropAsset, dropAssetAt, insertHere, moveLayers, setMode, selectOnPage, setStudioView, structuralTarget, takeUnscrolled } from '../lib/actions';
+import { selectionLock, structuralLockWhy } from '../lib/locks';
 import { handleShortcut } from '../Editor';
 import { notePointerInput, openMenus, Spinner, useMenu } from '../components/ui';
 import { Tooltip, quietFocus } from '../components/Tooltip';
@@ -68,35 +62,29 @@ import { practiceSentNote, type FormSend, type PracticeResult, type PreviewForm 
 import { FormPractice } from './FormPractice';
 import { aiChatOffered, editWithAiOffered, isRemoteShell, loadedRevision, structureOffered } from '../lib/remote-session';
 import { canvasPickPanel } from '../lib/right-rail';
-import { elementMenu } from '../lib/element-menu';
-import { contentJumpsOffered, entryTitle, openEntryFrom, openSourceCollection, sectionOf } from '../lib/collection-jumps';
-import { entryAt, sectionSources } from '../lib/entry-source';
-import { isReadOnlyCollection } from '../lib/content';
-import { loopCollection } from '@engine/collection-sources';
 import { SpacingHandles } from './SpacingHandles';
 import { QuickInsert } from './QuickInsert';
 import { addPoints, offeredAt, pointLabel, resolvePoint, type AddPoint, type QuickItem } from '../lib/inline-insert';
 import { placeAdds, underHeader, type AddBox } from '../lib/add-place';
 import { headerClip, inHeader, TAG_H, tagPlace } from '../lib/header-clip';
-import { copyPasteItems, PasteHere } from './CopyPaste';
-import { copySelection, pasteFromMenu } from '../lib/clipboard';
+import { PasteHere } from './CopyPaste';
 import { isShellPart, showsPart } from '@shared/page-shell';
 import { shownView, templateOwner, viewAt, viewKey } from '../lib/template-view';
 import { arrivedPreviewAt } from '../lib/preview-place';
 import { addressPath, NO_HISTORY, startJourney, stepTarget, type FrameEntry, type VisitorHistory } from '../lib/preview-history';
-import { askAiHint } from '../lib/ask-ai-key';
 import { perfCount, perfMark, perfOn } from '../lib/perf';
 import { aiRunning } from '../lib/blocked';
 import { copyGrant } from '../lib/copy-only';
 import { contentMode } from '../lib/content-mode';
 import { traceEditor } from '../lib/trace';
-import { keys } from './canvas/shortcut-text';
 import { TemplateNoEntries, TemplateStrip, layoutScope, layoutTitle } from './canvas/TemplateStrip';
 import { DragGhost, type DragPoint, TAG_MAX_W, TAG_TALL, addListHolds, chromeLabel, elideAddress, kindIcon, siblings, stepKey, wrapLabel } from './canvas/SelectionChrome';
 import { clearWantedVisit, setFrameVisit, setVisitorStep, showEditedPage, siteNow, visitWanted } from './canvas/navigation';
 import { editDescKey, frameTextFocus, inlineEdit } from './canvas/inline-edit-state';
 import { SelectionChip } from './canvas/SelectionChrome';
 import { type HeldPick, useBridgeMessages } from './canvas/useBridgeMessages';
+import { openCanvasContextMenu } from './canvas/context-menu';
+import { startSiblingReorder } from './canvas/reorder';
 
 export { frameTextFocus, inlineEdit } from './canvas/inline-edit-state';
 export { showEditedPage, stepVisitor, visitAddress } from './canvas/navigation';
@@ -1721,108 +1709,9 @@ export function Canvas() {
     setState({ selection: hit?.ref ?? null });
   }, [definitionMode?.definitionId, selection && refKey(selection)]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** See openCanvasContextMenu. */
   function openContextMenu(x: number, y: number, ref: ElementRef | null, trigger?: HTMLElement, focusLast?: boolean) {
-    if (!ref || !state) return;
-    const t = structuralTarget(ref);
-    // Elements and basic elements, and a section together with its content: the same as Layers and the inspector.
-    const create = createComponentTarget(getState().snapshot, t);
-    // A container of the design edited everywhere: the same as Layers and the inspector.
-    const repeat = repeatAsListTarget(getState().snapshot, t);
-    const parent =
-      ref.slot !== undefined
-        ? withoutSlot(ref)
-        : ref.instancePath.length
-          ? { owner: ref.owner, instancePath: ref.instancePath.slice(0, -1), nodeId: ref.instancePath[ref.instancePath.length - 1] }
-          : null;
-    const locked = !t || t.owner.kind === 'shell';
-    const lockCmd = mode === 'edit' ? lockCommand(state, ref) : null;
-    // Locked (#2404), inside a locked layer or holding one: never moved, wrapped, made a component or deleted here.
-    const fixed = !!t && !!structuralLockWhy(state, t);
-    // Inside a locked layer: a copy beside it would go into the locked layer, which takes none.
-    const within = !!t && selectionLock(state, t)?.own === false;
-    const kept = definitionMode ? undefined : placedDefinition(state, t, devMode);
-    const sib = siblings(state, t);
-    const reorderable = !fixed && !!sib && sib.count > 1;
-    const name = chromeLabel(state, ref);
-    // Commands act on the element the menu names, even if the selection moved on while it was open (a
-    // Duplicate that finished selects its copy); one that no longer exists does nothing.
-    const on = (fn: () => unknown) => () => {
-      const now = getState().snapshot?.state;
-      if (!now || !resolveRef(now, ref).node) return;
-      // The menu names one element: layers selected with it in Layers are let go, so it acts on that one alone.
-      if (!sameRef(getState().selection, ref) || getState().layerSet) setState({ selection: ref });
-      void fn();
-    };
-    // A menu left open while the project changed (the AI, the files on disk) never selects what has gone since.
-    const live = (target: ElementRef, fn: () => unknown) => () => {
-      const now = getState().snapshot?.state;
-      if (now && refExists(now, target)) void fn();
-    };
-    // Text that can be edited on the page can be reached without a double-click: the keyboard's way in. Focus goes
-    // into the page with the text, where Tab reaches its formatting toolbar.
-    const editable = mode === 'edit' && canEditTextFromChrome(ref);
-    const editText = live(ref, () => startTextEditFromChrome(ref));
-    // Copy takes content from a page; Paste goes after (or inside) what the menu names, here or in a component edited
-    // everywhere. The shared header and footer take neither.
-    const clipboard = ref.owner.kind === 'shell' ? [] : copyPasteItems({ copy: t && t.owner.kind === 'page' ? on(() => copySelection()) : null, paste: on(() => pasteFromMenu()) });
-    // Wrap the element in a Stack, Row or Grid, or ungroup it, where it is: the same as Layers and the inspector.
-    const wraps = locked ? [] : wrapItems(planOne(t), { wrap: (k) => on(() => wrapLayers(k))(), ungroup: on(() => ungroupLayers()) });
-    // Copy style and Paste style for what the menu names, a section, part or element: the same as Layers and the inspector.
-    // A menu left open while the element went (the AI, the files on disk) copies nothing and opens no review for it.
-    const styleItems = styleCopyItems(ref).map((it) => (it.onSelect ? { ...it, onSelect: live(ref, it.onSelect) } : it));
-    // A live session's viewer or copy editor is offered only what its role can use (#2778).
-    const shown = getState();
-    const partSeen = partDeletable(shown, ref);
-    // A card or row showing one entry of a collection opens that entry in Content's writer; a section or loop showing a
-    // collection opens its list there, one for each collection it shows (#3018). None for whoever has no Content.
-    const fromEntry = contentJumpsOffered(shown) ? entryAt(state, ref, shown.templateMode && !shown.templateMode.archive ? shown.templateMode.entryId : null) : null;
-    const placed = contentJumpsOffered(shown) && !fromEntry && !ref.instancePath.length && ref.slot === undefined ? resolveRef(state, ref).node : undefined;
-    const shows = placed?.kind === 'instance' ? sectionSources(state, ref.owner, placed).map((x) => x.collection) : placed?.kind === 'repeat' ? [loopCollection(state, ref.owner, placed)].filter((c) => !!c) : [];
-    const entryItems = fromEntry
-      ? [{ label: `${isReadOnlyCollection(fromEntry.collection) ? 'View' : 'Edit'} ${entryTitle(fromEntry)}`, icon: <Library />, onSelect: () => void openEntryFrom(fromEntry, { section: sectionOf(state, ref), item: ref }) }]
-      : [...new Map(shows.map((c) => [c!.settings.id, c!])).values()].map((c) => ({ label: `${isReadOnlyCollection(c) ? 'View' : 'Open'} ${c.settings.name}`, icon: <Library />, onSelect: () => void openSourceCollection(c.settings.id, { section: ref }) }));
-    const items = elementMenu({ ai: editWithAiOffered(shown), structure: structureOffered(shown) }, {
-      heading: { heading: name },
-      editText: editable ? [{ label: 'Edit text', icon: <Pencil />, onSelect: editText }] : [],
-      entry: entryItems,
-      selectParent: parent ? [{ label: `Select ${chromeLabel(state, parent)}`, icon: <Component />, onSelect: live(parent, () => setState({ selection: parent })) }] : [],
-      inspect: { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
-      ask: { label: 'Edit with AI…', icon: <Sparkles />, shortcut: keys(askAiHint()), onSelect: live(ref, () => askAiAbout(ref)) },
-      style: styleItems,
-      structure: [
-        // A part of a placed section has no place of its own to paste at (nor a Duplicate): only a component's own root, edited everywhere, does.
-        ...(!t && clipboard.length && ref.owner.kind === 'component' && !ref.instancePath.length ? [{ separator: true }, ...clipboard] : []),
-        ...(t
-          ? [
-              ...(reorderable || !locked || (create && !fixed) ? [{ separator: true }] : []),
-              ...(reorderable
-                ? [
-                    { label: 'Move up', icon: <ArrowUp />, shortcut: keys('⇧⌘↑'), disabled: sib!.index === 0, onSelect: on(() => announcedMove(() => moveSelection(-1))) },
-                    { label: 'Move down', icon: <ArrowDown />, shortcut: keys('⇧⌘↓'), disabled: sib!.index >= sib!.count - 1, onSelect: on(() => announcedMove(() => moveSelection(1))) }
-                  ]
-                : []),
-              ...(wraps.length ? [...(reorderable ? [{ separator: true }] : []), ...wraps, { separator: true }] : []),
-              ...(locked ? [] : [...clipboard, ...(within ? [] : [{ label: 'Duplicate', icon: <Copy />, shortcut: keys('⌘D'), onSelect: on(duplicateSelection) }])]),
-              ...(create && !fixed ? [{ label: 'Create component…', icon: <Component />, onSelect: on(() => setState({ modal: { kind: 'create-component' as const, ref: create } })) }] : []),
-              ...(repeat && !fixed ? [{ label: 'Repeat as list…', icon: <Repeat />, onSelect: on(() => setState({ modal: { kind: 'repeat-as-list' as const, ref: repeat, workspaceKey: getState().snapshot?.workspaceKey } })) }] : []),
-              ...(!definitionMode && !fixed && detachable(state, ref) ? [{ label: 'Detach component', icon: <Unlink />, onSelect: on(() => detachPlacement(ref)) }] : []),
-              // Kept for every project, or sent as a file (#372).
-              ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: live(ref, () => saveToLibrary(kept)) }, { label: 'Export component…', icon: <Download />, onSelect: live(ref, () => exportComponentFile(kept)) }] : []),
-              ...(locked || fixed ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: on(deleteSelection) }])
-            ]
-          : // A part of a placed section that shows an optional property (#3356).
-            partSeen !== null
-            ? [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: live(ref, () => deletePart(ref, partSeen)) }]
-            : [])
-      ],
-      // Lock it against every change, or unlock it (#2404): inside a locked section, that section is unlocked by name.
-      lock: lockCmd ? [{ separator: true }, { label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: live(ref, () => lockCmd.run()) }] : []
-    });
-    if (trigger) return menu.openAt(trigger, items, `${name} actions`, { focusLast });
-    // A right-click on the page: once the chip for the new selection has rendered, its More actions button
-    // is where focus returns, so the keyboard picks up in the toolbar rather than inside the page.
-    // A workspace that covered the canvas meanwhile (#700) leaves the menu unopened: it would act on the page out of sight.
-    requestAnimationFrame(() => !canvasCovered(activeWorkspace(getState())) && menu.open(x, y, items, `${name} actions`, wrapRef.current?.querySelector<HTMLElement>('.ov-chip [aria-haspopup="menu"]') ?? canvasRef.current));
+    openCanvasContextMenu({ state, mode, devMode, definitionMode, menu, wrapRef, canvasRef, startTextEditFromChrome, canEditTextFromChrome, announcedMove }, x, y, ref, trigger, focusLast);
   }
 
   /**
@@ -1839,118 +1728,9 @@ export function Canvas() {
     return { wrap, scroller, view, clip: { left: view.left - wrap.left, top: view.top - wrap.top, right: view.right - wrap.left, bottom: view.bottom - wrap.top } };
   };
 
-  /** Drag a selected element to reorder it among its siblings, with a live insertion indicator. */
-  async function startReorder(e: React.PointerEvent) {
-    e.preventDefault();
-    const s = getState();
-    const t = structuralTarget(s.selection);
-    const st = s.snapshot?.state;
-    if (!t || !st || pageBehind() || structuralLockWhy(st, t)) return;
-    const revision = s.snapshot!.revision;
-    const tree = treeFor(st, t.owner);
-    const info = tree && findParent(tree, t.nodeId);
-    if (!info || info.list.length < 2) return;
-    // A quick press can be released before the siblings are measured: catch it, so the drag never starts.
-    let released = false;
-    const early = () => (released = true);
-    window.addEventListener('pointerup', early, { once: true });
-    window.addEventListener('pointercancel', early, { once: true });
-    window.addEventListener('blur', early, { once: true });
-    // Where the pointer is while they are measured, so what it carries first shows beside it.
-    const pointer = { x: e.clientX, y: e.clientY };
-    const follow = (ev: PointerEvent) => {
-      pointer.x = ev.clientX;
-      pointer.y = ev.clientY;
-    };
-    window.addEventListener('pointermove', follow);
-    const requestId = Math.random().toString(36).slice(2);
-    const rects = await new Promise<Array<(Rect & { order: number }) | null> | null>((resolve) => {
-      measureWaiters.current.set(requestId, (raw) => resolve(measuredRects(raw, info.list.length)));
-      // A sibling the page cannot show (no placement) is asked for by a descriptor that matches nothing.
-      // Siblings share the selection's repeated item, so every box comes from the same copy of the list.
-      const itemPath = s.selection?.itemPath;
-      post('measure', { requestId, descs: info.list.map((id) => descFor({ owner: t.owner, instancePath: [], nodeId: id, ...(itemPath?.length ? { itemPath } : {}) }) ?? { ctx: '', node: '', items: '' }) });
-      setTimeout(() => resolve(null), 1500);
-    });
-    window.removeEventListener('pointerup', early);
-    window.removeEventListener('pointercancel', early);
-    window.removeEventListener('blur', early);
-    window.removeEventListener('pointermove', follow);
-    const from = info.index;
-    // Siblings hidden at this width take no space on the page: the drag moves among the visible ones, in the
-    // order the page shows them (an Order style can show one before siblings the document puts first).
-    const visible = rects ? rects.flatMap((r, i) => (r ? [i] : [])) : [];
-    if (released || !rects?.[from] || visible.length < 2) return;
-    const order = (i: number) => rects[i]?.order ?? 0;
-    const shown = shownOrder(visible, order);
-    const boxes = shown.map((i) => rects[i]!);
-    const name = chromeLabel(st, t);
-    let to: number | null = null;
-    setDragging(true);
-    // Keys reach this window, not the page, while dragging: Escape cancels.
-    canvasRef.current?.focus({ preventScroll: true });
-    // The gesture's cursor holds over the whole window, as for the other drags.
-    document.documentElement.classList.add('insert-dragging');
-    insertPoint.current.x = pointer.x;
-    insertPoint.current.y = pointer.y;
-    // The line shows only where a drop would change the order; over the element's own place there is none.
-    setReorder({ line: null, name });
-    const move = (ev: PointerEvent) => {
-      const seen = shownFrame();
-      if (!seen) return;
-      const box = seen.wrap;
-      const z = currentZoom();
-      // On the part of the page the canvas shows: a frame larger than the canvas runs on under the panels beside it.
-      const v = seen.view;
-      const inside = ev.clientX >= v.left && ev.clientX <= v.right && ev.clientY >= v.top && ev.clientY <= v.bottom;
-      const drop = dropAt(boxes, (ev.clientX - box.left) / z, (ev.clientY - box.top) / z);
-      // Outside the page, or over the element's own place, a release moves nothing. A gap among siblings of
-      // another order is one no move reaches: no line shows there either.
-      to = inside ? drop.to : null;
-      // A gap its Order style keeps it out of says so while it is held there, as a refused place does: no line, the
-      // strip and what it carries in the refusal's red, the no-drop pointer, and why, hung from the gap. Its own place
-      // stays quiet.
-      const refused = to !== null && !dropReaches(shown, from, to, order) ? drop.line : null;
-      document.documentElement.classList.toggle('drop-refused', !!refused);
-      const p = insertPoint.current;
-      p.x = ev.clientX;
-      p.y = ev.clientY;
-      p.moved?.();
-      setReorder({ line: to !== null && moveIndex(shown, from, to, order) !== null ? drop.line : null, name, clip: seen.clip, refused });
-    };
-    const end = (commit: boolean) => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
-      window.removeEventListener('blur', cancel);
-      window.removeEventListener('keydown', key, true);
-      setDragging(false);
-      setReorder(null);
-      document.documentElement.classList.remove('insert-dragging', 'drop-refused');
-      if (commit && to !== null && !dropReaches(shown, from, to, order)) {
-        toast('Its Order style keeps it out of that spot at this size, so it stays where it was. Change Order in its styles to move it there.', 'info');
-        return;
-      }
-      const index = commit && to !== null ? moveIndex(shown, from, to, order) : null;
-      if (index === null) return;
-      // The siblings were measured on the page before a save that has since reached the editor (#755): where it would
-      // go was read from the page before the save.
-      if (getState().snapshot?.revision !== revision || pageBehind()) return void toast(`${name} wasn’t moved: the page was still updating. Drag it again.`, 'info');
-      void announcedMove(() => applyOps([{ type: 'node.move', owner: t.owner, nodeId: t.nodeId, parentId: info.parentId, slot: info.slot, index }], editLabel(st, 'Move', t), undefined, revision));
-    };
-    const up = () => end(true);
-    const cancel = () => end(false);
-    const key = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      end(false);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
-    window.addEventListener('blur', cancel);
-    window.addEventListener('keydown', key, true);
+  /** See startSiblingReorder. */
+  function startReorder(e: React.PointerEvent): Promise<void> {
+    return startSiblingReorder({ canvasRef, insertPoint, measureWaiters, setDragging, setReorder, pageBehind, post, descFor, shownFrame, currentZoom, announcedMove }, e);
   }
 
   /** The chip's grip: the selection moves anywhere on the page a drop can take it, or else among its siblings. */
