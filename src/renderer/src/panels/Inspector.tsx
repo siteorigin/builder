@@ -91,6 +91,7 @@ import { stateActionRuns, wordsCapable } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
 import { previewedState, studioChoices, studioVariants } from '../lib/studio';
 import { codeParents, componentLineage, importedNote, overviewPlaces, showOverviewPlace } from '../lib/component-overview';
+import { themeOriginLabel } from '../lib/theme-source';
 import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
@@ -1540,7 +1541,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const componentActions = copyable || def.kind === 'managed' || canMakeUnique || canDuplicate(def, dev) || dev;
   // An entrance lands on the design's root element, or where code places data-appear={so_appear}.
   const entrance = entranceCapable(state, def);
-  const origin = def.owner === 'project' ? (def.kind === 'code' ? 'Code component' : 'Your component') : 'From the theme';
+  const origin = def.owner === 'project' ? (def.kind === 'code' ? 'Code component' : 'Your component') : themeOriginLabel(state, def);
   // Inside a column, container or slot, or made to go inside layouts, a placement is a component, not a section (#661).
   const noun = placementNoun(state, selection);
   const here = refTo(owner, node.id);
