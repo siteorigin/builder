@@ -33,7 +33,8 @@ const { PUBLISH_BRANCH } = await import('../../src/main/publication');
 const { captureSnapshotInventory } = await import('../../src/main/project/snapshot-inventory');
 const { setKey } = await import('../../src/main/settings');
 const { readProject } = await import('../../src/main/project/documents');
-const { editedGeneratedFile } = await import('../../src/main/export');
+const { editedGeneratedFile, SAMPLE_PICTURES_NOTICE, SAMPLE_PICTURES_NOTICE_FILE } = await import('../../src/main/export');
+const { sampleAssetId } = await import('@engine/theme-content');
 const { validateState } = await import('@engine/validate');
 type GitRepository = import('../../src/main/git/protocol').GitRepository;
 type GitWorkerHandle = import('../../src/main/git/client').GitWorkerHandle;
@@ -284,6 +285,32 @@ describe('preparing a publication', { timeout: 30_000 }, () => {
     // The project itself is as it was: the draft is still there to edit.
     expect(c.snapshot()!.state.pages.pg_launch01.draft).toBe(true);
     expect(existsSync(join(dir, 'src/routes/launch/+page.svelte'))).toBe(true);
+  });
+
+  it('#3803: carries the sample pictures’ notice while the website shows a bundled theme’s sample picture, and only then', async () => {
+    const hero = sampleAssetId('foundation', 'hero');
+    const dir = await project(
+      (s) => {
+        s.assets.assets[hero] = image(hero, 'Hero interior', 'static/assets/hero-44444444.svg', PUBLIC_SVG);
+        return applyOperations(s, [{ type: 'page.update', pageId: s.site.homePageId, socialImage: hero }]).state;
+      },
+      (d) => writeFileSync(join(d, 'static/assets/hero-44444444.svg'), PUBLIC_SVG)
+    );
+    const { c, repo } = await open(dir);
+    const first = await c.preparePublication();
+    expect(first).toMatchObject({ ok: true });
+    const shipped = [...(await reachable(repo, PUBLISH_BRANCH)).paths];
+    expect(shipped).toEqual(expect.arrayContaining(['static/assets/hero-44444444.svg', SAMPLE_PICTURES_NOTICE_FILE]));
+    expect(Buffer.from(await repo.readBlob(first.ok ? first.commit : '', SAMPLE_PICTURES_NOTICE_FILE)).toString('utf8')).toBe(SAMPLE_PICTURES_NOTICE);
+    // Shared no more, the picture leaves the publication, and its notice with it.
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, socialImage: 'shelf' }] })).ok).toBe(true);
+    const second = await c.preparePublication();
+    expect(second).toMatchObject({ ok: true });
+    const paths = [...(await reachable(repo, PUBLISH_BRANCH)).paths];
+    expect(paths).toContain('static/assets/shelf-11111111.svg');
+    const tree = await repo.readTree((await repo.readCommit(second.ok ? second.commit : '')).tree);
+    expect(tree.map((e) => e.path)).not.toContain(SAMPLE_PICTURES_NOTICE_FILE);
+    expect(tree.map((e) => e.path)).not.toContain('NOTICE.md');
   });
 
   it('tells a website change from an edit to what the website does not carry, and follows the last publication', async () => {

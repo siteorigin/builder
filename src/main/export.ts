@@ -17,6 +17,7 @@ import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { checkSiteUrl, publicUrl } from '@shared/public-url';
 import { themeSamples } from '@catalogue/starters';
+import { BUNDLED_SAMPLE_LICENSE } from '@catalogue/content';
 import { findTheme, getTheme, installedThemeRequirement, listThemes, notShipped } from '@catalogue/index';
 import { codeNeeds } from '@engine/definitions';
 import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage, largeFileMessage } from '@engine/validate';
@@ -2293,18 +2294,71 @@ export async function nameExportedProject(dest: string, state: ProjectState): Pr
  * Make an exported source project ready to hand over: the current README and notices, and the sync script its sources
  * need. `bound` is the host the project publishes to, which the README's handover section names (#2642).
  */
-export async function finishExportedSource(dest: string, state: ProjectState, noticePath: string, syncCli: string | null = null, bound: HandoverHost | null = null) {
+export async function finishExportedSource(dest: string, state: ProjectState, syncCli: string | null = null, bound: HandoverHost | null = null) {
   const syncs = await writeSyncScript(dest, state, syncCli);
+  await writeSamplePicturesNotice(dest, state);
   const readmePath = join(dest, 'README.md');
   const readme = await readIfExists(readmePath);
   // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
   const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
   const published = await readHandoverPublication(dest);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), fontNoticesIn(dest), componentThemesNotice(state)), siteEntries(state).some((e) => isDraftEntry(e.entry)), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)));
-  const usesSamples = listThemes().some((t) => themeSamples(t.id).some((a) => state.assets.assets[a.id]));
-  if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId), noticeFilesIn(dest), componentThemesNotice(state)), siteEntries(state).some((e) => isDraftEntry(e.entry)), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals, projectHandover(state, [...siteTrees(state), ...templateTrees(state).map(({ tree, label }) => ({ tree, label }))], bound, published)));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
   if (searchProvider(state.site) === 'searchsocket' && !existsSync(join(dest, SEARCHSOCKET_CONFIG_FILE))) await fs.writeFile(join(dest, SEARCHSOCKET_CONFIG_FILE), SEARCHSOCKET_CONFIG);
+}
+
+/**
+ * The notice a source export carries, beside package.json, for the sample pictures of the themes that ship with the app
+ * (#3803). The name is the app's: an export writes it while the project has such a picture and removes it otherwise,
+ * leaving the owner's own NOTICE.md alone.
+ */
+export const SAMPLE_PICTURES_NOTICE_FILE = 'SAMPLE-PICTURES-NOTICE.md';
+
+/** What it says: true of every bundled theme's pictures, because the loader takes no other licence for them. */
+export const SAMPLE_PICTURES_NOTICE = `# Sample pictures
+
+The sample pictures in this project that came with SiteOrigin Builder's themes are original, fictional, AI-generated images. They do not depict real people or real places.
+
+They are dedicated to the public domain under CC0 1.0 Universal (${BUNDLED_SAMPLE_LICENSE}): https://creativecommons.org/publicdomain/zero/1.0/. Anyone may copy, change, publish and use them for any purpose, without asking permission or giving credit.
+`;
+
+/** Is `rel` a plain file inside `dir`: never a folder or a link, nor a path that climbs out of it? */
+const fileIn = (dir: string, rel: unknown): boolean => {
+  if (typeof rel !== 'string' || !rel || isAbsolute(rel) || rel.split(/[\\/]/).includes('..')) return false;
+  try {
+    return lstatSync(join(dir, rel)).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Whether the copy of a project in `dir` ships a sample picture of a theme that comes with the app: one its library
+ * holds whose file, one of its responsive copies, or (for a cropped picture) the original it was made from, is there.
+ * An installed theme's pictures are under its own licences, which the notice says nothing about.
+ */
+export function shipsSamplePictures(dir: string, state: ProjectState): boolean {
+  return listThemes().some(
+    (t) =>
+      t.source === 'bundled' &&
+      themeSamples(t.id).some((a) => {
+        const record = Object.hasOwn(state.assets.assets, a.id) ? state.assets.assets[a.id] : null;
+        return !!record && [record.file, ...(record.variants ?? []).map((v) => v.file), record.edit?.source.file].some((f) => fileIn(dir, f));
+      })
+  );
+}
+
+/**
+ * Write the sample pictures' notice into a copy of a project that ships one, and take it out of one that ships none
+ * (#3803): an earlier pass over the same copy (a published-only one drops pictures) may have written it. A file there
+ * already is replaced, not written through (it may be read-only); a folder or link of that name is left alone.
+ */
+export async function writeSamplePicturesNotice(dir: string, state: ProjectState): Promise<void> {
+  const file = join(dir, SAMPLE_PICTURES_NOTICE_FILE);
+  const there = await fs.lstat(file).catch(() => null);
+  if (there && !there.isFile()) return;
+  if (there) await fs.rm(file, { force: true });
+  if (shipsSamplePictures(dir, state)) await fs.writeFile(file, SAMPLE_PICTURES_NOTICE);
 }
 
 /** SearchSocket's configuration file, at the root of the project beside package.json. */
@@ -2427,7 +2481,7 @@ export function isGeneratedReadme(text: string): boolean {
   if (title === undefined) return false;
   // The notices name the site's theme: one written for any installed theme, word for word, is still the app's. An
   // owner's change to them (another licence, say) makes the README theirs.
-  const notices = [...new Set([NOTICE, ...listThemes().flatMap((t) => FONT_NOTICE_VARIANTS.map((f) => themeNotice(t, f)))])];
+  const notices = [...new Set([NOTICE, ...listThemes().flatMap((t) => NOTICE_FILE_VARIANTS.map((f) => themeNotice(t, f)))])];
   // The installed theme it names is whatever the project used when it was written, installed here or not: read back
   // from the section, which is the app's only when it says exactly what the app would for that theme.
   const named = normalized.match(/\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /);
@@ -2476,30 +2530,34 @@ A sync also writes again the website's files those entries change, as SiteOrigin
 
 `;
 
-/** Which of the generated font licence files a project has (#2258): the theme fonts' NOTICE.txt beside their files, and the website's font-licenses.txt. */
-export interface FontNotices {
+/**
+ * Which of the generated notice files a project has: the theme fonts' NOTICE.txt beside their files and the website's
+ * font-licenses.txt (#2258), and the bundled themes' sample pictures' notice (#3803).
+ */
+export interface NoticeFiles {
   theme: boolean;
   served: boolean;
+  samples: boolean;
 }
 
-/** The font licence files a project folder holds, for its README to name only those that are there. */
-export function fontNoticesIn(dir: string): FontNotices {
-  return { theme: existsSync(join(dir, FONTS_DIR, 'NOTICE.txt')), served: existsSync(join(dir, FONT_LICENSES_FILE)) };
+/** The notice files a project folder holds, for its README to name only those that are there. */
+export function noticeFilesIn(dir: string): NoticeFiles {
+  return { theme: existsSync(join(dir, FONTS_DIR, 'NOTICE.txt')), served: existsSync(join(dir, FONT_LICENSES_FILE)), samples: fileIn(dir, SAMPLE_PICTURES_NOTICE_FILE) };
 }
 
-/** Every combination of font licence files a README can name. */
-const FONT_NOTICE_VARIANTS: FontNotices[] = [false, true].flatMap((theme) => [false, true].map((served) => ({ theme, served })));
+/** Every combination of notice files a README can name. */
+const NOTICE_FILE_VARIANTS: NoticeFiles[] = [false, true].flatMap((theme) => [false, true].flatMap((served) => [false, true].map((samples) => ({ theme, served, samples }))));
 
 /**
- * The notices of a site with this theme: its name and licence, the icons', and where the licences of the fonts it
- * ships are, naming only the files the project has.
+ * The notices of a site with this theme: its name and licence, the icons', where the licences of the fonts it ships
+ * are, and the sample pictures' notice, naming only the files the project has.
  */
-export function themeNotice(theme: { name: string; license: string }, fonts: FontNotices, componentThemes = ''): string {
+export function themeNotice(theme: { name: string; license: string }, files: NoticeFiles, componentThemes = ''): string {
   const notice = [
     `The ${theme.name} theme is licensed under ${theme.license}. Icons come from Lucide (ISC license).`,
-    fonts.theme && 'The fonts that come with the theme are in `src/lib/siteorigin/fonts/`, whose NOTICE.txt gives their licenses.',
-    fonts.served && '`static/font-licenses.txt` gives the license of every font the website serves, and the build publishes it with the site.',
-    'Sample images from the starters, where still used, are described in NOTICE.md.',
+    files.theme && 'The fonts that come with the theme are in `src/lib/siteorigin/fonts/`, whose NOTICE.txt gives their licenses.',
+    files.served && '`static/font-licenses.txt` gives the license of every font the website serves, and the build publishes it with the site.',
+    files.samples && `The sample pictures that came with SiteOrigin Builder's themes are in the public domain (${BUNDLED_SAMPLE_LICENSE}), as ${SAMPLE_PICTURES_NOTICE_FILE} says.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -2531,7 +2589,7 @@ export function componentThemesNotice(state: ProjectState): string {
   return `${COMPONENT_THEMES_LEAD} ${[...found.values()].sort().join('; ')}.${COMPONENT_THEMES_TAIL}`;
 }
 /** The notices of a site on Foundation, the theme every new project starts with, which ships the theme's fonts. */
-const NOTICE = themeNotice({ name: 'Foundation', license: 'MIT-0' }, { theme: true, served: true });
+const NOTICE = themeNotice({ name: 'Foundation', license: 'MIT-0' }, { theme: true, served: true, samples: false });
 /**
  * What the README says about the rules a static website carries for each host (#3101): `_redirects` for Cloudflare
  * Pages and Netlify, `vercel.json` for Vercel, `.htaccess` for Apache and LiteSpeed (see generator/host-redirects.ts).

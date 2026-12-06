@@ -68,7 +68,7 @@ export type SnapshotPlace =
   | { kind: 'excluded'; reason: SnapshotExclusion };
 
 /** The files at the project's top a snapshot holds: its manifest, the starter's configuration and lockfile, and the files the app writes there (a site with a server's `_headers`, #2956). */
-export const SNAPSHOT_ROOT_FILES: readonly string[] = [MANIFEST_FILE, 'package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', 'vercel.json', '_headers', '.gitignore', 'README.md', 'NOTICE.md'];
+export const SNAPSHOT_ROOT_FILES: readonly string[] = [MANIFEST_FILE, 'package.json', 'package-lock.json', 'jsconfig.json', 'vite.config.js', 'vite.config.ts', 'svelte.config.js', 'vercel.json', '_headers', '.gitignore', 'README.md', 'NOTICE.md', 'SAMPLE-PICTURES-NOTICE.md'];
 const ROOT_FILES = new Set(SNAPSHOT_ROOT_FILES);
 /**
  * The developer's own setup files at the project's top a snapshot holds too (#1484), as an editable export does:

@@ -72,7 +72,7 @@ import { takeInputs } from '../kept-page-inputs';
 import { StarterStandIn, type StarterPicture, type StarterShoot } from '../starter-pictures';
 import { readKeptFrame, readKeptPlace, type KeptFrame, type KeptPageInfo } from '@shared/kept-page';
 import type { ControllerContext, Coordinators } from './context';
-import { READ_ONLY, TRUST_CHANGED, resourcesDir, starterNotice, CONFIG_FILES, readConfig, hashConfig, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type ConfigFiles } from './shared';
+import { READ_ONLY, TRUST_CHANGED, resourcesDir, CONFIG_FILES, readConfig, hashConfig, configHash, isInside, TOOLS_SETTING_UP, TOOLS_MISSING, type ConfigFiles } from './shared';
 import { defaultProjectsFolder, type OpenResult } from './support';
 
 const INSTANCE_ID = randomUUID();
@@ -819,7 +819,6 @@ export class ProjectLifecycle {
         settingUp = perf.span('create.dependencies');
         tools = stageDependencies(dir, { 'package.json': pkgText, 'package-lock.json': lockText }, toolsAbort.signal);
       };
-      const notice = starterNotice();
       const withImages = starterTakesSamples(opts.starter, opts.themeId) && opts.sampleImages;
       const state = createStarterState(opts.starter, name, withImages, opts.themeId, opts.variation);
       // The theme's sample pictures the new site shows: their records were made with it, for the files to fill in.
@@ -849,10 +848,6 @@ export class ProjectLifecycle {
         for (const { asset } of samples) if (!state.assets.assets[asset.id]?.hash) delete state.assets.assets[asset.id];
         // The pictures it was given, as given: one replaced in place later is an edit of the site (#3842).
         markStarterPictures(state);
-        if (existsSync(notice)) {
-          own('NOTICE.md');
-          await fs.copyFile(notice, join(dir, 'NOTICE.md'));
-        }
         importing({ images: Object.keys(state.assets.assets).length });
       }
       // A redesign: the open project's site details, collections and library carried into the new theme's site.

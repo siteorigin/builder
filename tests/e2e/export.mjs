@@ -1293,7 +1293,10 @@ assert.ok(JSON.stringify(draftPost.body).includes(DRAFT_MARK), 'the draft post k
 const sourceManifest = JSON.parse(readFileSync(join(sourceOut, 'siteorigin', 'generated-manifest.json'), 'utf8'));
 assert.deepEqual(Object.keys(sourceManifest.files ?? {}).filter((f) => f.includes('secret-plans')), [], 'the exported project records no generated file for the draft post');
 assert.ok(Object.hasOwn(sourceManifest.files ?? {}, 'src/routes/blog/opening-times/+page.svelte'), 'the exported project records the published post as generated');
-for (const f of ['jsconfig.json', 'NOTICE.md', 'src/lib/siteorigin/paths.json']) assert.ok(srcFiles.includes(f), `source export includes ${f}`);
+for (const f of ['jsconfig.json', 'SAMPLE-PICTURES-NOTICE.md', 'src/lib/siteorigin/paths.json']) assert.ok(srcFiles.includes(f), `source export includes ${f}`);
+// One public-domain notice for the themes' sample pictures (#3803), and no copy of it in the project at creation.
+assert.match(readFileSync(join(sourceOut, 'SAMPLE-PICTURES-NOTICE.md'), 'utf8'), /original, fictional, AI-generated images[^]*public domain under CC0 1\.0 Universal \(CC0-1\.0\)/);
+assert.ok(!srcFiles.includes('NOTICE.md'), 'the export writes no other sample picture notice');
 assert.ok(!srcFiles.includes('svelte.config.js'), 'no svelte.config.js: SvelteKit 3 reads its config from vite.config.js and rejects that file');
 assert.ok(!srcFiles.includes('.npmrc'), 'no engine-strict .npmrc in the export');
 assert.equal(JSON.parse(readFileSync(join(sourceOut, 'package.json'), 'utf8')).engines.node, '>=22.17.0');

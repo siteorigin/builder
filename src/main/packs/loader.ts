@@ -13,7 +13,7 @@ import { APPEAR_PRESETS, COMPONENT_CATEGORIES, LIST_FEEDS, MOTION_SPEEDS, SCHEMA
 import { slotDecl, slotDeclProblem, slotFill } from '@engine/slots';
 import { BUNDLED_PACK_IDS, PACK_FILE_RE, PACK_FORMAT, PACK_ID_RE, PACK_MANIFEST, PACK_VERSION_RE, type PackManifest, type ThemePack } from '@catalogue/pack';
 import { PACK_SIGNATURE, checkPackSignature } from './signing';
-import { CONTENT_REF_RE, PAGE_LAYOUT_CATEGORIES, type PackNode, type PackTree } from '@catalogue/content';
+import { BUNDLED_SAMPLE_LICENSE, CONTENT_REF_RE, PAGE_LAYOUT_CATEGORIES, type PackNode, type PackTree } from '@catalogue/content';
 import { FONT_FAMILY_RE } from '@shared/fonts';
 import { codeAxisProblems, variantIdsValid } from '@shared/variants';
 import { propBindingSchema } from '@shared/bindings';
@@ -475,7 +475,7 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
  * definition), its layouts, variations and sample pictures, and (in a kit) the kit's own pages. Every tree reaches each
  * of its nodes once. What a placement's values hold is checked when it is placed, as any edit is.
  */
-function checkContent(m: PackManifest) {
+function checkContent(m: PackManifest, source: PackRoot['source']) {
   const componentIds = new Set(m.components.map((c) => c.componentId));
   const mediaIds = new Set((m.media ?? []).map((x) => x.id));
   const unique = (kind: string, ids: string[]) => {
@@ -575,6 +575,8 @@ function checkContent(m: PackManifest) {
   for (const x of m.media ?? []) {
     if (x.file !== `media/${x.id}.webp`) refuse(`The sample picture ${x.id} must be the file media/${x.id}.webp.`);
     if (!MEDIA_LICENSE.test(x.license)) refuse(`The sample picture ${x.id} has the license "${x.license}", which does not allow it to be published in websites.`);
+    // One public-domain notice covers every bundled theme's pictures, so it stays true only while each is in it.
+    if (source === 'bundled' && x.license !== BUNDLED_SAMPLE_LICENSE) refuse(`The sample picture ${x.id} has the license "${x.license}", but a theme that ships with SiteOrigin Builder dedicates its sample pictures to the public domain (${BUNDLED_SAMPLE_LICENSE}).`);
   }
 }
 
@@ -634,7 +636,7 @@ export async function loadPackDir(dir: string, root: PackRoot, reviewed: Readonl
   if (!licenseAllowed(m.license, vouched(root.source, signed))) refuse(`The pack's license "${m.license}" does not allow its components to be published in websites.`);
   checkCss(m.baseCss, 'Its base CSS');
   await checkComponents(m, root.source, reviewed, signed);
-  checkContent(m);
+  checkContent(m, root.source);
   if (m.devOnly && root.source === 'user') refuse('Development fixtures cannot be installed.');
 
   // Every file the pack uses is listed, and every listed file is used.

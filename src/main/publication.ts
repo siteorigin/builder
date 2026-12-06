@@ -58,7 +58,8 @@ import {
   SYNC_SCRIPT,
   themeNotice,
   componentThemesNotice,
-  fontNoticesIn,
+  noticeFilesIn,
+  writeSamplePicturesNotice,
   uncleanableMessage,
   unusedComponents,
   variantCredits,
@@ -561,8 +562,10 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   projected = await libraryAsShipped(dir, projected);
   await writePublicationDocs(dir, projected);
   await leaveOutSyncScript(dir);
+  // The sample pictures' notice the library as shipped calls for (#3803), before the README that names it.
+  await writeSamplePicturesNotice(dir, projected);
   const readme = await readIfExists(join(dir, 'README.md'));
-  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId), fontNoticesIn(dir), componentThemesNotice(projected)), false, false, null, runsOnNode(projected.site)));
+  if (readme !== null && isGeneratedReadme(readme)) await fs.writeFile(join(dir, 'README.md'), projectReadme(projected.site.name, false, themeNotice(getTheme(projected.site.themeId), noticeFilesIn(dir), componentThemesNotice(projected)), false, false, null, runsOnNode(projected.site)));
   const listed = await publicationFiles(dir);
   if (!listed.ok) return stop(listed.message);
   return { ok: true, state: projected, files: listed.files };
