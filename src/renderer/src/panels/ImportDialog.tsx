@@ -1,6 +1,6 @@
 import { useRef, useState, type DragEvent } from 'react';
 import { FileDown, FileText, FolderOpen } from 'lucide-react';
-import type { ContentImportResult, ContentImportSource, ContentImportTarget } from '@shared/api';
+import type { ContentImportResult, ContentImportSource, ContentImportTarget, ImportSiteChoice } from '@shared/api';
 import type { ProjectState } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { importOffer, type ImportFormat } from '@pipeline/content-import';
@@ -31,6 +31,14 @@ export function openImport(target: ContentImportTarget, opening: string, opener:
   if (s.snapshot?.workspaceKey !== opening || s.snapshot.readOnly || s.leaving || s.modal) return false;
   setState({ modal: { kind: 'import', id: ++dialogs, opening, target, opener } });
   return true;
+}
+
+/**
+ * Show network backup `choice`'s sites (#3710) in place of whatever dialog is open, for its site's review to import
+ * into `target`, focus going back to `opener` once it closes.
+ */
+export function openSiteChoice(opening: string, choice: ImportSiteChoice, target: ContentImportTarget, opener: HTMLElement | null): void {
+  setState({ modal: { kind: 'import-site', id: ++dialogs, opening, choice, target, opener } });
 }
 
 /** What Posts is called in `state`: its own name once the project has it. */
@@ -110,7 +118,7 @@ export function ImportDialog({ id, opening, target, opener: asked }: { id: numbe
       busy.current = false;
       request.current = null;
     }
-    const letGo = () => r.ok && r.kind === 'posts' && void api.project.cancelPostImport(r.preview.id);
+    const letGo = () => r.ok && r.kind !== 'records' && void api.project.cancelPostImport(r.kind === 'posts' ? r.preview.id : r.choice.id);
     // Closed, or replaced, while it was read: its review is no one's (a newer one is never let go of by this).
     if (!mine()) return void letGo();
     setReading(false);
@@ -122,6 +130,8 @@ export function ImportDialog({ id, opening, target, opener: asked }: { id: numbe
     if (!r.ok) return void (r.message && setMessage(r.message));
     // The review takes the dialog's place in one change, and gives focus back to what opened Import when it closes.
     if (r.kind === 'posts') setState({ modal: { kind: 'post-import', opening, preview: r.preview, target, opener: opener.current } });
+    // A backup of a WordPress network (#3710): its site is chosen first.
+    else if (r.kind === 'sites') openSiteChoice(opening, r.choice, target, opener.current);
     else setState({ modal: { kind: 'record-import', id, opening, collectionId: r.collectionId, table: r.table, opener: opener.current } });
   };
 

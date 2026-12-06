@@ -52,7 +52,7 @@ let seq = 0;
  * once it has looked at the file, #3695). Answers what `read` does, or null when the author cancelled it meanwhile:
  * a review that came anyway has been let go of.
  */
-export async function withPostRead<R extends { ok: boolean; preview?: { id: string } }>(opening: string, kind: PostImportKind, read: (requestId: string) => Promise<R>): Promise<R | null> {
+export async function withPostRead<R extends { ok: boolean; preview?: { id: string }; choice?: { id: string } }>(opening: string, kind: PostImportKind, read: (requestId: string) => Promise<R>): Promise<R | null> {
   const requestId = `post-read-${Date.now().toString(36)}-${++seq}`;
   const off = api.on('posts:readProgress', (e: PostReadProgressEvent) => {
     if (e.requestId !== requestId || cancelled.has(requestId)) return;
@@ -75,8 +75,9 @@ export async function withPostRead<R extends { ok: boolean; preview?: { id: stri
     dropped = cancelled.delete(requestId);
   }
   if (!dropped) return r;
-  // Cancelled as its review came: it goes too.
-  if (r.ok && r.preview) void api.project.cancelPostImport(r.preview.id);
+  // Cancelled as its review came, or a network backup's choice of site (#3710): it goes too.
+  const id = r.ok ? (r.preview?.id ?? r.choice?.id) : undefined;
+  if (id) void api.project.cancelPostImport(id);
   return null;
 }
 

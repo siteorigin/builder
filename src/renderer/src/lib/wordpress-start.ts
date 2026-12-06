@@ -9,6 +9,7 @@ import type { ContentImportResult, ContentImportTarget } from '@shared/api';
 import { api, errorText, getState, setState, toast, useStore, type State } from '../store';
 import { openDialogs, useDialogOpen } from '../components/ui';
 import { withPostRead } from './post-read';
+import { openSiteChoice } from '../panels/ImportDialog';
 
 /** Where a WordPress site a project starts from goes: its pages to the site's, its posts to Posts. */
 export const WORDPRESS_START_TARGET: ContentImportTarget = { collectionId: null, pages: true };
@@ -59,14 +60,17 @@ async function read(start: Start): Promise<void> {
     if (mine && r.message) toast(`The project was made, but its WordPress site couldn’t be read. ${r.message}`, 'error');
     return;
   }
-  // Only a WordPress site's review: the file may have been swapped for something else since it was chosen.
-  if (r.kind !== 'posts' || r.preview.kind !== 'wordpress' || !mine || !free(start.opening)) {
-    if (r.kind === 'posts') void api.project.cancelPostImport(r.preview.id);
+  // Only a WordPress site's review, or a WordPress network's sites to choose from (#3710): the file may have been swapped
+  // for something else since it was chosen.
+  const wordpress = r.kind === 'sites' || (r.kind === 'posts' && r.preview.kind === 'wordpress');
+  if (!wordpress || !mine || !free(start.opening)) {
+    if (r.kind !== 'records') void api.project.cancelPostImport(r.kind === 'posts' ? r.preview.id : r.choice.id);
     // Something else on screen in the same project: it is read again once that has gone.
-    if (mine && r.kind === 'posts' && r.preview.kind === 'wordpress' && !getState().snapshot?.readOnly) setState({ wordpressImport: { path: start.path, opening: start.opening } });
+    if (mine && wordpress && !getState().snapshot?.readOnly) setState({ wordpressImport: { path: start.path, opening: start.opening } });
     return;
   }
-  setState({ modal: { kind: 'post-import', opening: start.opening, preview: r.preview, target: WORDPRESS_START_TARGET, opener: null } });
+  if (r.kind === 'sites') openSiteChoice(start.opening, r.choice, WORDPRESS_START_TARGET, null);
+  else if (r.kind === 'posts') setState({ modal: { kind: 'post-import', opening: start.opening, preview: r.preview, target: WORDPRESS_START_TARGET, opener: null } });
 }
 
 /**

@@ -9,7 +9,7 @@ import { readWordPressDump } from './wordpress-dump';
 import { readDuplicator } from './duplicator-read';
 import { readWpressBackup } from './wpress-backup';
 import { readMarkdownFolder } from './folder';
-import type { ReportProgress, SourcePost, WordPressBackup } from './source';
+import type { NetworkRead, ReportProgress, SourcePost, WordPressBackup } from './source';
 
 const port = (process as unknown as { parentPort: { on: (e: 'message', cb: (ev: { data: ReadRequest }) => void) => void; postMessage: (m: ReadReply) => void } }).parentPort;
 
@@ -29,7 +29,8 @@ port.on('message', async ({ data: m }) => {
           : m.dump
             ? await readWordPressDump(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping)
             : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
-    port.postMessage({ id: m.id, ok: true, source });
+    // A network's backup read for its sites (#3710): those, to choose one from.
+    port.postMessage('sites' in source ? { id: m.id, ok: true, sites: source.sites } : { id: m.id, ok: true, source });
     // Read once the answer is sent, so the copy sending it made is in the peak.
     if (m.stats) port.postMessage({ id: m.id, stats: { ms: performance.now() - start, peakRss: process.resourceUsage().maxRSS * 1024 } });
   } catch (e) {
@@ -37,12 +38,15 @@ port.on('message', async ({ data: m }) => {
   }
 });
 
-/** A backup of a whole WordPress site, read by its format's reader: only the very file Import looked at (`stamp`). */
-function readBackup(m: ReadRequest, backup: WordPressBackup, emit: (posts: SourcePost[]) => void, progress: ReportProgress): Promise<WordPressRead> {
+/**
+ * A backup of a whole WordPress site, read by its format's reader: only the very file Import looked at (`stamp`). A
+ * network's is read for the site chosen (#3710), or with none chosen, for its sites.
+ */
+function readBackup(m: ReadRequest, backup: WordPressBackup, emit: (posts: SourcePost[]) => void, progress: ReportProgress): Promise<WordPressRead | NetworkRead> {
   switch (backup.format) {
     case 'duplicator':
-      return readDuplicator(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp);
+      return readDuplicator(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp, backup.site);
     case 'wpress':
-      return readWpressBackup(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp);
+      return readWpressBackup(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp, undefined, backup.site);
   }
 }

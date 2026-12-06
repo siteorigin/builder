@@ -22,7 +22,7 @@ import { segmentsWithin } from './media';
 import type { KnownPosts, ReportProgress, SourcePost } from './source';
 import { postMeta, type PostMeta } from './wordpress-meta';
 import { SEO_META_KEYS } from './wordpress-seo';
-import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressMenu, type WordPressSite, type WordPressTerm } from './wordpress-site';
+import { wordpressSiteKey, type NetworkPlace, type WordPressItem, type WordPressItemTerm, type WordPressMenu, type WordPressSite, type WordPressTerm } from './wordpress-site';
 import { wordpressSource } from './wordpress-source';
 import { MENU_ITEM_META } from './wordpress-menus';
 import type { SiteKeeping, WordPressRead } from './wxr';
@@ -215,6 +215,11 @@ export interface DumpSiteOptions {
   signal?: AbortSignal;
   /** Every file must end with its end marker, as each of Duplicator's files of a table does: one without was cut short. */
   ended?: boolean;
+  /**
+   * The site's place in a WordPress network whose whole database the dump is (#3710), and the network's base prefix
+   * (`base`), which the users the network's sites share are under: `prefix` is the site's own tables'.
+   */
+  network?: NetworkPlace & { base: string };
 }
 
 /**
@@ -223,7 +228,7 @@ export interface DumpSiteOptions {
  * Throws a DumpError (a DumpPrefixError naming the sites found when the dump holds more than one) for a dump that can't
  * be read or holds no WordPress site, never quoting what a row held.
  */
-export async function readDumpSite(open: () => DumpFiles, { prefix, schema, addresses, signal, ended = false }: DumpSiteOptions = {}): Promise<WordPressSite> {
+export async function readDumpSite(open: () => DumpFiles, { prefix, schema, addresses, signal, ended = false, network }: DumpSiteOptions = {}): Promise<WordPressSite> {
   // Both reads find the site's tables alike, from the same bytes.
   const at = { ...(prefix !== undefined ? { prefix } : {}), ...(schema !== undefined ? { schema } : {}), ...(signal ? { signal } : {}) };
   // First, which items are kept: their IDs alone. An ID any dropped row has (an order written over a post) is never
@@ -241,13 +246,55 @@ export async function readDumpSite(open: () => DumpFiles, { prefix, schema, addr
   if (prefix !== undefined && tables.length < MAX_TABLE_NAMES && !tables.some((t) => t.toLowerCase() === `${prefix}posts`.toLowerCase())) throw new DumpError(`it holds no WordPress tables named with the prefix ${JSON.stringify(prefix)}.`);
   for (const id of dropped) items.delete(id);
   const kept = new Kept(items, dropped);
-  await readFiles(open(), { tables: TABLES, ...at, onRow: (row) => kept.row(row) });
+  // A network's site shares the network's users, under its base prefix (#3710).
+  await readFiles(open(), { tables: TABLES, ...at, ...(network ? { named: { users: `${network.base}users` } } : {}), onRow: (row) => kept.row(row) });
   if (kept.changed) throw new DumpError('it changed while it was being read.');
   // A WordPress site has its options and its posts (#3701): tables of WordPress's shape without them are no site's.
   if (!kept.options.size) throw new DumpPrefixError('it holds no WordPress posts and options tables.', []);
   if (!items.size && !dropped.size) throw new DumpError('its WordPress site holds no posts or pages.');
   // Rows stand only once the whole dump has been read: a damaged one fails above, with nothing of it put together.
-  return assemble(kept, addresses);
+  return assemble(kept, addresses, network);
+}
+
+/** What a network's site says of itself in its options (#3710): its name and addresses, as written; each absent when it gives none. */
+export interface NetworkSiteNames {
+  blogname?: string;
+  home?: string;
+  siteurl?: string;
+}
+
+const NAME_OPTIONS = ['blogname', 'home', 'siteurl'] as const;
+
+/**
+ * What each of a network's sites (`sites`, each by its blog ID and its own tables' prefix) says of itself (#3710), read
+ * from dump `open` in one read: of each site's options table, only its name and addresses. Nothing of any other table,
+ * or any other option, is read. Throws a DumpError for a dump that can't be read.
+ */
+export async function readNetworkNames(open: () => DumpFiles, sites: ReadonlyArray<{ id: string; prefix: string }>, signal?: AbortSignal): Promise<Map<string, NetworkSiteNames>> {
+  const out = new Map<string, NetworkSiteNames>();
+  if (!sites.length) return out;
+  const tables: Record<string, readonly string[]> = {};
+  const named: Record<string, string> = {};
+  for (const { id, prefix } of sites) {
+    tables[`site_${id}`] = ['option_name', 'option_value'];
+    named[`site_${id}`] = `${prefix}options`;
+  }
+  await readFiles(open(), {
+    tables,
+    prefix: sites[0].prefix,
+    named,
+    ...(signal ? { signal } : {}),
+    onRow: ({ table, values }) => {
+      // A site with any options has tables to read, whether or not it names itself.
+      const id = table.slice('site_'.length);
+      const site = out.get(id) ?? {};
+      out.set(id, site);
+      const option = NAME_OPTIONS.find((n) => n === text(values, 'option_name'));
+      // WordPress keeps one of each: a second row of one is never taken over the first.
+      if (option) site[option] ??= text(values, 'option_value');
+    }
+  });
+  return out;
 }
 
 /** Numeric IDs in order, however long: `9` before `10`. */
@@ -259,7 +306,7 @@ const byName = (a: WordPressTerm, b: WordPressTerm) => NAMES.compare(a.name, b.n
 const untrailed = (s: string) => s.replace(/\/+$/, '');
 
 /** The site the kept rows make, with WordPress's addresses and names as its code would give them. */
-function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}): WordPressSite {
+function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}, network?: NetworkPlace): WordPressSite {
   const option = (name: string) => (kept.options.get(name) ?? '').trim();
   const usable = (url: string | undefined) => (typeof url === 'string' && /^https?:\/\/[^/\s]/i.test(url.trim()) && URL.canParse(url.trim()) ? untrailed(url.trim()) : '');
   // Each address as the site's options name it; what holds the dump gives one (#3703) only where its option names no
@@ -314,7 +361,7 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}): Wor
   const active = phpUnserialize(option('active_plugins'));
   const activePlugins = active && typeof active === 'object' ? Object.values(active).filter((a): a is string => typeof a === 'string') : [];
   const primaryKeys = PRIMARY_CATEGORY_PLUGINS.filter(([folder]) => activePlugins.some((a) => a.startsWith(folder))).map(([, key]) => key);
-  const uploads = { url: uploadsUrl(siteUrl || home, option('upload_path'), option('upload_url_path')), path: untrailed(option('upload_path')) };
+  const uploads = siteUploads(siteUrl || home, option('upload_path'), option('upload_url_path'), network);
   // WooCommerce's products are at its product base (`product` unless the shop chose another), never under the structure's front.
   const shop = phpUnserialize(option('woocommerce_permalinks'));
   const productBase = shop && typeof shop === 'object' && !Array.isArray(shop) && typeof shop.product_base === 'string' ? shop.product_base.replace(/^\/+|\/+$/g, '') : '';
@@ -336,7 +383,7 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}): Wor
     filed.sort(byName);
     const author = idOf(p, 'post_author');
     if (kept.users.has(author)) authors.add(author);
-    const fileUrl = type === 'attachment' ? attachmentUrl(p, meta, uploads) : '';
+    const fileUrl = type === 'attachment' ? attachmentUrl(p, meta, uploads, network) : '';
     const mimeType = type === 'attachment' ? trimmed(p, 'post_mime_type') : '';
     items.push({
       id,
@@ -379,9 +426,29 @@ function assemble(kept: Kept, addresses: DumpSiteOptions['addresses'] = {}): Wor
     }),
     options,
     menus,
-    uploads: { url: uploadsBase(uploads.url, option('upload_url_path')), folders: uploadsFolders(uploads.path) }
+    uploads: { url: uploadsBase(uploads.url, option('upload_url_path')), folders: uploads.folders, ...(network ? { network: { id: network.id, main: network.main } } : {}) }
   };
 }
+
+/**
+ * Where a site keeps its uploads (`_wp_upload_dir`): the address they are served from, the folder `upload_path` names
+ * (`path`, untrailed), and the folders of the site's own files they may be in (uploadsFolders). A network's site past
+ * its main one (#3710) keeps them in a folder of its own: `sites/<id>` under its uploads, or on a network made before
+ * WordPress 3.5, `blogs.dir/<id>/files`, which `upload_path` names and the site serves at its own `/files`.
+ */
+function siteUploads(siteUrl: string, uploadPath: string, uploadUrlPath: string, network?: NetworkPlace): { url: string; path: string; folders: string[][] } {
+  const path = untrailed(uploadPath);
+  const url = uploadsUrl(siteUrl, uploadPath, uploadUrlPath);
+  const folders = uploadsFolders(path);
+  if (!network || network.main) return { url, path, folders };
+  const id = network.id;
+  // A .wpress holds what `wp-content` does, a Duplicator backup the site's own folder: each is looked in.
+  if (blogsDir(id).test(path.replace(/\\/g, '/'))) return { url: withoutLogin(`${siteUrl}/files`), path, folders: [['blogs.dir', id, 'files'], ['wp-content', 'blogs.dir', id, 'files'], ['blogs.dir', id]] };
+  return { url: `${url}/sites/${id}`, path, folders: [...folders.map((f) => [...f, 'sites', id]), ['uploads', 'sites', id], ['wp-content', 'uploads', 'sites', id]] };
+}
+
+/** An old network's folder of a site's uploads (`wp-content/blogs.dir/2/files`), as `upload_path` names it, at its end. */
+const blogsDir = (id: string) => new RegExp(`(?:^|/)blogs\\.dir/${id}/files$`);
 
 /** The most folders an uploads folder named from the server's root is looked for as. */
 const MAX_UPLOADS_FOLDERS = 16;
@@ -460,14 +527,17 @@ function uploadsBase(url: string, uploadUrlPath: string): string {
  * `wp_get_attachment_url`: the file's address under the site's uploads (`url`); the address WordPress recorded when it
  * names no file. A file named by its place on the server is found under the uploads folder (`path`) it is in.
  */
-function attachmentUrl(p: Row, meta: PostMeta, uploads: { url: string; path: string }): string {
+function attachmentUrl(p: Row, meta: PostMeta, uploads: { url: string; path: string }, network?: NetworkPlace): string {
   let file = meta.get('_wp_attached_file')?.trim() ?? '';
   if (!file) return trimmed(p, 'guid');
   // A file kept elsewhere by a plugin is named by its own address.
   if (/^https?:\/\//i.test(file)) return file;
   if (file.startsWith('/')) {
     const marker = file.indexOf('wp-content/uploads/');
+    // A network's site's own folder, which its uploads' address already names (#3710).
+    const own = network && !network.main ? new RegExp(`(?:^|/)(?:wp-content/uploads/sites/${network.id}|blogs\\.dir/${network.id}/files)/`).exec(file) : null;
     if (uploads.path.startsWith('/') && file.startsWith(`${uploads.path}/`)) file = file.slice(uploads.path.length + 1);
+    else if (own) file = file.slice(own.index + own[0].length);
     else if (marker >= 0) file = file.slice(marker + 'wp-content/uploads/'.length);
   }
   return `${uploads.url}/${file.replace(/^\/+/, '')}`;

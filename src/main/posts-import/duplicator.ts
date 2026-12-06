@@ -14,12 +14,15 @@
  *
  * Import tells a backup by those names alone, in the main process (duplicatorFiles, duplicatorProblem). The description
  * (`archive.txt`) is JSON holding the site's `wp-config.php` (its database password, keys and salts), so it is read only
- * in the import reader (duplicator-read.ts), and of it only the table prefix, whether the site is a multisite network,
- * and the order of its database's files are taken (readDescription): nothing else of it is kept, said, or passed on.
+ * in the import reader (duplicator-read.ts), and of it only the table prefix, whether the site is a multisite network
+ * and which sites it has (#3710), and the order of its database's files are taken (readDescription): nothing else of it
+ * is kept, said, or passed on.
  *
  * Nothing here depends on Electron, so it is unit tested directly.
  */
 import type { ZipArchive, ZipMember } from '../zip-members';
+import { blogId, siteAddress } from './network';
+import { MAX_NETWORK_SITES } from './source';
 
 /** The largest description read. A large site's lists its plugins, themes and tables, well inside this. */
 export const MAX_DESCRIPTION_BYTES = 16 * 1024 * 1024;
@@ -158,13 +161,43 @@ export function duplicatorProblem(archive: ZipArchive, files: DuplicatorFiles | 
   return null;
 }
 
+/** A site of a network as a backup's description lists it (#3710): its blog ID, and its name and addresses when it gives them. */
+export interface DescribedSite {
+  id: string;
+  name?: string;
+  home?: string;
+  siteurl?: string;
+}
+
 /** What a backup's description says that the import needs: never anything else of it. */
 export interface DuplicatorDescription {
-  /** The site's table prefix, when it gives one WordPress takes. */
+  /** The site's table prefix, when it gives one WordPress takes: a network's base prefix. */
   prefix?: string;
   multisite: boolean;
+  /**
+   * A network's sites (`subsites`, #3710), and which is its main site (`main_site_id`, the first when it names none):
+   * absent when the description lists none that can be read, or too many to offer.
+   */
+  network?: { main: string; sites: DescribedSite[] };
   /** Duplicator 5's database files in the order they are read (`dbInfo.dumpFiles`): its schema, then each table's. */
   dumpFiles?: string[];
+}
+
+/** A network's sites as description field `subsites` lists them, each by a blog ID of its own; null when they can't be read. */
+function describedSites(listed: unknown): DescribedSite[] | null {
+  if (!Array.isArray(listed) || !listed.length || listed.length > MAX_NETWORK_SITES) return null;
+  const ids = new Set<string>();
+  const sites: DescribedSite[] = [];
+  for (const x of listed) {
+    const site = x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
+    const id = blogId(site?.id);
+    if (!site || id === null || ids.has(id)) return null;
+    ids.add(id);
+    const home = siteAddress(site.fullHomeUrl);
+    const siteurl = siteAddress(site.fullSiteUrl);
+    sites.push({ id, ...(typeof site.blogname === 'string' ? { name: site.blogname.slice(0, 1000) } : {}), ...(home ? { home } : {}), ...(siteurl ? { siteurl } : {}) });
+  }
+  return sites;
 }
 
 /** The fields of description `text` the import reads; null when it isn't a description that can be read. */
@@ -176,14 +209,17 @@ export function readDescription(text: string): DuplicatorDescription | null {
     return null;
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const { wp_tableprefix: prefix, mu_mode: mode, dbInfo } = parsed as Record<string, unknown>;
+  const { wp_tableprefix: prefix, mu_mode: mode, dbInfo, subsites, main_site_id: mainId } = parsed as Record<string, unknown>;
   // A network is `mu_mode` 1 (subdomains) or 2 (folders), as a number or its digits; a single site's is 0, or none.
   const multisite = (typeof mode === 'number' && mode > 0) || (typeof mode === 'string' && /^\s*\d+\s*$/.test(mode) && Number(mode) > 0);
   // Empty, or none, when the database is one file. A list that isn't one of file names can't say which files to read.
   const listed = dbInfo && typeof dbInfo === 'object' ? (dbInfo as Record<string, unknown>).dumpFiles : undefined;
   if (listed !== undefined && listed !== null && !(Array.isArray(listed) && listed.length <= MAX_LISTED && listed.every((f) => typeof f === 'string' && LISTED_NAME.test(f) && f !== '.' && f !== '..') && new Set(listed).size === listed.length)) return null;
   const dumpFiles = Array.isArray(listed) && listed.length ? (listed as string[]) : undefined;
-  return { ...(typeof prefix === 'string' && PREFIX.test(prefix) ? { prefix } : {}), multisite, ...(dumpFiles ? { dumpFiles } : {}) };
+  // Only a network's sites are offered; a single site's description lists it alone.
+  const sites = multisite ? describedSites(subsites) : null;
+  const network = sites ? { main: blogId(mainId) ?? '1', sites } : undefined;
+  return { ...(typeof prefix === 'string' && PREFIX.test(prefix) ? { prefix } : {}), multisite, ...(network ? { network } : {}), ...(dumpFiles ? { dumpFiles } : {}) };
 }
 
 /** A DupArchive (#3707) whose headers, walked to the end, name no backup's description: Duplicator's archive of something else. */
@@ -192,8 +228,8 @@ export const dafWithoutBackup = (name: string): DuplicatorRefusal => ({
   instead: 'Import takes the .daf file Duplicator saves for a backup of the whole site, as it saved it.'
 });
 
-/** Why Import can't take a backup of a multisite network, and what to do instead. */
+/** Why Import can't take a backup of a multisite network whose sites it can't tell (#3710), and what to do instead. */
 export const multisiteRefusal = (name: string): DuplicatorRefusal => ({
-  looks: `${name} is a Duplicator backup of a WordPress multisite network.`,
-  instead: 'Import can’t choose one site from a network yet. In WordPress, choose Tools → Export on the site to import, then import the file it saves.'
+  looks: `${name} is a Duplicator backup of a WordPress multisite network that doesn’t list its sites in a way Import can read.`,
+  instead: 'Make the backup again with the latest Duplicator, or in WordPress choose Tools → Export on the site to import, then import the file it saves.'
 });

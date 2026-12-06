@@ -1121,6 +1121,7 @@ describe('the import reader process', () => {
       w.reply({ id: m.id, ok: true, source: { ...source, posts: [posts[4]] } });
     });
     const got = await createSourceReader(batched.spawn).read('wordpress', '/x/export.xml', {});
+    if ('sites' in got) throw new Error('read for a network’s sites');
     expect(got.posts.map((p) => p.key)).toEqual(['k0', 'k1', 'k2', 'k3', 'k4']);
     expect({ ...got, posts: [] }).toEqual(source);
     const dying = fakeWorker((m, w) => {

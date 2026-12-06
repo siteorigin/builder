@@ -60,6 +60,7 @@ import { ImportReviewModal } from './panels/ImportReview';
 import { PostImportReviewModal } from './panels/PostImportReview';
 import { RecordImportDialog } from './panels/RecordImportDialog';
 import { ImportDialog } from './panels/ImportDialog';
+import { ImportSiteDialog } from './panels/ImportSiteDialog';
 import './panels/SourceDialog.css';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
@@ -1327,7 +1328,12 @@ export function Editor() {
       {modal?.kind === 'health' && <HealthModal />}
       {modal?.kind === 'import-review' && <ImportReviewModal key={modal.id} id={modal.id} rows={modal.rows} />}
       {modal?.kind === 'import' && <ImportDialog key={modal.id} id={modal.id} opening={modal.opening} target={modal.target} opener={modal.opener} />}
-      {/* A review that takes Import's place gives focus back to what opened Import, without an entrance of its own. */}
+      {/* A review, or a network backup's choice of site (#3710), that takes Import's place gives focus back to what opened Import, without an entrance of its own. */}
+      {modal?.kind === 'import-site' && (
+        <DialogHandoff.Provider value={modal.opener ?? null}>
+          <ImportSiteDialog key={modal.id} id={modal.id} opening={modal.opening} choice={modal.choice} target={modal.target} opener={modal.opener} />
+        </DialogHandoff.Provider>
+      )}
       {modal?.kind === 'post-import' && (
         <DialogHandoff.Provider value={modal.opener ?? null}>
           <PostImportReviewModal key={modal.preview.id} preview={modal.preview} opening={modal.opening} target={modal.target} />

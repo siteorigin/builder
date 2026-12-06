@@ -8,7 +8,8 @@
 import { basename } from 'node:path';
 import { POST_READ_PHASES, type PostReadProgress } from '@shared/api';
 import type { RichPages } from '@shared/richtext';
-import type { KnownPosts, SourceKind, SourcePost, WordPressBackup, ZipExport } from './source';
+import { MAX_NETWORK_SITES, type KnownPosts, type NetworkRead, type SourceKind, type SourcePost, type WordPressBackup, type ZipExport } from './source';
+import { isOfferedSites } from './network';
 import type { SiteKeeping, WordPressRead } from './wxr';
 
 export interface ReadRequest {
@@ -64,7 +65,7 @@ function progressOf(p: unknown): ReadProgress | null {
  * The reader's messages for a read: its progress and its posts in batches as they are read, then its answer (holding
  * the posts read after the last batch), and, when asked for, what the read cost.
  */
-export type ReadReply = { id: number; progress: ReadProgress } | { id: number; posts: SourcePost[] } | { id: number; ok: true; source: WordPressRead } | { id: number; ok: false; error: string } | { id: number; stats: ReadStats };
+export type ReadReply = { id: number; progress: ReadProgress } | { id: number; posts: SourcePost[] } | { id: number; ok: true; source: WordPressRead } | { id: number; ok: true; sites: NetworkRead['sites'] } | { id: number; ok: false; error: string } | { id: number; stats: ReadStats };
 /** How long a reader that answered is left for the report of what its read cost, when one was asked for. */
 const STATS_WAIT_MS = 1000;
 /** How long a reader may go without moving on (progress, posts or its answer) before its read is ended as stuck. */
@@ -121,9 +122,10 @@ export interface ReaderHandle {
 export interface SourceReader {
   /**
    * The posts in `path`, and with `withPages` a WordPress export's pages. With `opts.keeping`, a WordPress review's site
-   * is kept, or converted again from what was kept (#3699). Rejects with a reason the author can read.
+   * is kept, or converted again from what was kept (#3699). A backup of a WordPress network with no site chosen gives its
+   * sites instead (#3710). Rejects with a reason the author can read.
    */
-  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean, postTypes?: string[], opts?: ReadOptions): Promise<WordPressRead>;
+  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean, postTypes?: string[], opts?: ReadOptions): Promise<WordPressRead | NetworkRead>;
   /** End every read in progress; each rejects with ReadStopped. */
   stop(): void;
 }
@@ -144,7 +146,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
   return {
     read(kind, path, pages, known, withPages, postTypes, { onProgress, signal, keeping, zip, dump, backup } = {}) {
       const name = basename(path);
-      return new Promise<WordPressRead>((resolve, reject) => {
+      return new Promise<WordPressRead | NetworkRead>((resolve, reject) => {
         if (signal?.aborted) return reject(new ReadStopped('The import was stopped.'));
         const id = ++ids;
         let w: ReaderHandle;
@@ -208,9 +210,13 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: n
             if (!Array.isArray(m.posts)) return fail(`${name} could not be read.`);
             if (m.posts.length) alive();
             for (const p of m.posts) received.push(p);
-          } else if (m.ok && m.source && Array.isArray(m.source.posts) && Array.isArray(m.source.media)) {
+          } else if (m.ok && 'source' in m && m.source && Array.isArray(m.source.posts) && Array.isArray(m.source.media)) {
             const source = received.length ? { ...m.source, posts: [...received, ...m.source.posts] } : m.source;
             finish(() => resolve(source), !!opts.onStats);
+          } else if (m.ok && 'sites' in m && !received.length && backup && !backup.site && isOfferedSites(m.sites, MAX_NETWORK_SITES)) {
+            // A network's sites (#3710), only from a backup read with none chosen, and only as a list the main process takes.
+            const sites = m.sites.map(({ id, name, address, main }) => ({ id, name, address, ...(main ? { main } : {}) }));
+            finish(() => resolve({ sites }), !!opts.onStats);
           }
           else fail(m.ok ? `${name} could not be read.` : m.error);
         });

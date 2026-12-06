@@ -2263,10 +2263,33 @@ export interface ContentImportTarget {
 /** What a file or folder is given to Import by: its path (dropped), or the chooser for one. */
 export type ContentImportSource = { path: string } | { choose: 'file' | 'folder' };
 /**
- * What Import made of a file or folder: a review of its posts and pages, a file of records for collection
- * `collectionId` to map and review, or why it can't be imported. Neither: the chooser was closed.
+ * A site of the WordPress network a backup holds (#3710), as Import offers it to choose: its blog ID, its name and its
+ * address as the site gives them (either empty when it names none), and whether it is the network's main site.
  */
-export type ContentImportResult = { ok: true; kind: 'posts'; preview: PostImportPreview } | { ok: true; kind: 'records'; collectionId: string; table: RecordTable } | { ok: false; message?: string };
+export interface ImportSite {
+  id: string;
+  name: string;
+  address: string;
+  main?: true;
+}
+
+/**
+ * A backup of a whole WordPress network that Import read (#3710): the file's name (`source`) and its sites, one of
+ * which the author chooses (chooseImportSite) to review as a backup of that site alone. `id` names the choice, which
+ * holds until a site's review takes its place, it is cancelled (cancelPostImport), or another import begins.
+ */
+export interface ImportSiteChoice {
+  id: string;
+  source: string;
+  sites: ImportSite[];
+}
+
+/**
+ * What Import made of a file or folder: a review of its posts and pages, a file of records for collection
+ * `collectionId` to map and review, a backup of a WordPress network whose site is chosen first (#3710), or why it
+ * can't be imported. Neither: the chooser was closed.
+ */
+export type ContentImportResult = { ok: true; kind: 'posts'; preview: PostImportPreview } | { ok: true; kind: 'records'; collectionId: string; table: RecordTable } | { ok: true; kind: 'sites'; choice: ImportSiteChoice } | { ok: false; message?: string };
 
 /** A collection saved as a spreadsheet (see exportCollectionCsv): where, and how many entries it holds. */
 export interface CollectionCsvResult {
@@ -2954,6 +2977,13 @@ export interface BuilderApi {
      */
     reviewContentImport(opening: string, target: ContentImportTarget, source: ContentImportSource, requestId?: string): Promise<ContentImportResult>;
     /**
+     * Review site `siteId` of the WordPress network backup Import offered as choice `choiceId` (#3710), as a backup of
+     * that site alone would be reviewed, for the same place Import was opened for: its posts' review takes the choice's
+     * place once it is ready. A site that can't be read says why, and the choice stays, for another. With `requestId`,
+     * the read's progress comes as `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it.
+     */
+    chooseImportSite(opening: string, choiceId: string, siteId: string, requestId?: string): Promise<ContentImportResult>;
+    /**
      * Read review `id`'s WordPress export again, bringing post types `postTypes` (#2132), into the same collection: a new
      * review takes its place once it is ready. Refused, with review `id` still the one to import, when it can't be read.
      * With `download`, the pictures review `id` offered to download for that way of importing the posts already here
@@ -2968,7 +2998,10 @@ export interface BuilderApi {
      * puts the old site's menus in the header and footer (#3706); its other choices are the review's own.
      */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting, choices?: PostImportChoices): Promise<PostImportResult>;
-    /** Forget review `id`: nothing of it is imported, and a read of it again in progress is stopped. */
+    /**
+     * Forget review `id`, or a network backup's choice of site by its id (#3710): nothing of it is imported, and a read
+     * of it in progress is stopped.
+     */
     cancelPostImport(id: string): Promise<void>;
     /**
      * Cancel read `requestId` asked for with reviewContentImport (#3691): its reader is ended, and the review answers

@@ -44,7 +44,7 @@ describe('the import reader process (#3701)', () => {
     ] as const) {
       const r = await ask({ kind: 'wordpress', path: join(dir, name), withPages: true, ...(dump ? { dump: true } : {}) });
       expect(r).toMatchObject({ ok: true, source: { kind: 'wordpress', label: name, siteKey: 'https://riverside.example' } });
-      const source = (r as Extract<ReadReply, { ok: true }>).source;
+      const source = (r as Extract<ReadReply, { source: unknown }>).source;
       expect(source.dump).toBe(dump ? true : undefined);
       expect(source.posts.map((p) => p.title)).toEqual(['Winter workshop & tasting', 'Spring menu', 'Summer plans']);
       expect(source.pages?.map((p) => p.title)).toEqual(['About us']);

@@ -6,7 +6,7 @@ import { app, dialog } from 'electron';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { WordPressStart } from '@shared/api';
-import type { ContentImportResult, ContentImportSource, ContentImportTarget, PostImportChoices, PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import type { ContentImportResult, ContentImportSource, ContentImportTarget, ImportSite, ImportSiteChoice, PostImportChoices, PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { ProjectSession } from '../project/session';
 import { importFileBytes, importPackageImage, libraryFileKind, originalNameOf, pictureMime } from '../project/assets';
@@ -95,6 +95,24 @@ interface PendingPostImport {
 /** The menus an import puts in the header and footer (#3706), by the ID of the menu the review offered for each. */
 type MenuChoice = NonNullable<PostImportChoices['menus']>;
 
+/**
+ * A backup of a WordPress network read for Import (#3710), its sites offered to choose one from: what it was read for,
+ * the sites, and its review's place in line (`generation`), which a review begun since takes. `reading`: the read of
+ * the site chosen, by its request ID, while it is under way. It holds nothing on disk.
+ */
+interface PendingSiteChoice {
+  id: string;
+  session: ProjectSession;
+  opening: string;
+  generation: number;
+  read: Pick<PostReviewRead, 'kind' | 'file' | 'collectionId'> & { backup: WordPressBackup };
+  sites: ImportSite[];
+  reading?: string;
+}
+
+/** A review begun from a backup of a WordPress network with no site chosen (#3710): its sites, to choose one from. */
+export type SitesToChoose = { ok: true; choice: ImportSiteChoice };
+
 /** A posts import: its review, its refresh and its commit. */
 export class PostsImport {
   /** What this sees of the Controller: read when needed, never a copy. */
@@ -114,6 +132,9 @@ export class PostsImport {
    * each way of importing the posts already in the project (#1519), which is chosen when importing.
    */
   private postImport: PendingPostImport | null = null;
+
+  /** A network's backup whose site is being chosen (#3710): any review put in place, or let go of, ends it. */
+  private siteChoice: PendingSiteChoice | null = null;
 
   /** How the pictures an author asks to download are fetched (#2131): the platform's, or a test's. */
   postMediaFetch?: ImageFetcher;
@@ -164,6 +185,8 @@ export class PostsImport {
   setPostImport(next: PostsImport['postImport']): void {
     const old = this.postImport;
     this.postImport = next;
+    // A site chosen has its review now, or another import or the project's close has taken its place.
+    this.siteChoice = null;
     if (old && old !== next) {
       this.dropReview(old.stored);
       this.letGoOf(old, next);
@@ -272,12 +295,55 @@ export class PostsImport {
     // Read while the project closed or became read-only: a review that could never be imported is let go of.
     const lost = gone();
     if (lost) {
-      if (r.ok) this.cancelPostImport(r.preview.id);
+      if (r.ok) this.cancelPostImport('choice' in r ? r.choice.id : r.preview.id);
       return lost;
     }
+    // A network's backup (#3710): its site is chosen first.
+    if ('choice' in r) return { ok: true, kind: 'sites', choice: r.choice };
     return r.ok ? { ok: true, kind: 'posts', preview: r.preview } : r;
   }
 
+  /**
+   * Review site `siteId` of the network backup offered as choice `choiceId` (#3710), as a backup of that site alone
+   * would be reviewed, for what the choice was read for: its review takes the choice's place once it is ready. One that
+   * can't be read says why, and leaves the choice for another site. `requestId` names the read's progress events and
+   * its cancel (#3691).
+   */
+  async chooseImportSite(opening: string, choiceId: string, siteId: string, requestId?: string): Promise<ContentImportResult> {
+    const s = this.context.session;
+    const choice = this.siteChoice;
+    const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
+    if (!choice || choice.id !== choiceId) return { ok: false, message: 'This import was already finished or canceled. Choose Import… again.' };
+    if (!s || choice.session !== s || opening !== choice.opening) return closed;
+    const gone = (): ContentImportResult | null => (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing ? closed : s.readOnly ? { ok: false, message: s.readOnly.reason } : null);
+    const before = gone();
+    if (before) return before;
+    // One site read at a time: the first decides what the review becomes.
+    if (choice.reading !== undefined) return { ok: false, message: 'A site of this backup is already being read.' };
+    if (!choice.sites.some((site) => site.id === siteId)) return { ok: false, message: 'That site can’t be imported. Choose Import… again.' };
+    // Taken over by an import begun since: that one stands.
+    if (choice.generation !== this.postReviews) return { ok: false, message: 'Another import has begun since. Choose Import… again.' };
+    // Where it goes is checked again, as the project is now.
+    const { read } = choice;
+    const target = postImportTargetProblem(s.state, read.collectionId);
+    const pagesMayCome = (read.collectionId === null || read.collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
+    if (target && !pagesMayCome) return { ok: false, message: target };
+    const readId = requestId ?? choice.id;
+    choice.reading = readId;
+    try {
+      const r = await this.planReview(s, opening, { ...read, backup: { ...read.backup, site: siteId } }, undefined, () => choice.generation === this.postReviews && this.siteChoice === choice, undefined, false, [], readId);
+      // Its review in place, the choice is over; read while the project closed or became read-only, it could never be imported.
+      const lost = gone();
+      if (lost) {
+        if (r.ok) this.cancelPostImport('choice' in r ? r.choice.id : r.preview.id);
+        return lost;
+      }
+      if ('choice' in r) return { ok: false, message: `${basename(read.file)} could not be read.` };
+      return r.ok ? { ok: true, kind: 'posts', preview: r.preview } : r;
+    } finally {
+      if (choice.reading === readId) choice.reading = undefined;
+    }
+  }
 
   /**
    * Read the WordPress export or folder of Markdown posts at `path` in the import reader, and plan the import into
@@ -285,9 +351,10 @@ export class PostsImport {
    * earlier one. `requestId` names the read's progress events and its cancel (#3691). With `zip`, `path` is a ZIP file
    * holding a WordPress export (that member) and its uploads, read in place (#3702). With `dump`, `path` is a WordPress
    * database dump, imported as its export would be (#3701). With `backup`, `path` is a backup of the whole WordPress site,
-   * as Import recognised it (#3704).
+   * as Import recognised it (#3704): a backup of a WordPress network with no site chosen gives its sites to choose from
+   * instead (#3710).
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult> {
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path: string, requestId?: string, zip?: ZipExport, dump = false, backup?: WordPressBackup): Promise<PostImportReviewResult | SitesToChoose> {
     const s = this.context.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return closed;
@@ -339,7 +406,9 @@ export class PostsImport {
     const planned = this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome, replaceStarter, id, fields, choices);
     pending.reading = planned;
     try {
-      return await planned;
+      const r = await planned;
+      // A review's site is chosen already (#3710): one read again never offers them.
+      return 'choice' in r ? { ok: false, message: `${basename(pending.read.file)} could not be read.` } : r;
     } finally {
       pending.refreshing = false;
       if (pending.reading === planned) pending.reading = undefined;
@@ -370,7 +439,7 @@ export class PostsImport {
     customFields: string[] = [],
     /** The old site's settings it brings, and whether its posts and pages come too (#3705): the plan's defaults when left out. */
     choices: PostImportChoices = {}
-  ): Promise<PostImportReviewResult> {
+  ): Promise<PostImportReviewResult | SitesToChoose> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     // Another review began while the chooser was open: this one is no one's, and its reader never starts.
     if (!wanted()) return { ok: false };
@@ -426,6 +495,11 @@ export class PostsImport {
         report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
         // Every read of a review reads the very ZIP file or backup Import looked at (#3702, #3703, #3704).
         const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}) });
+        // A network's backup read with no site chosen (#3710): its sites are offered, and nothing it read is kept.
+        if ('sites' in got) {
+          if (!backup || backup.site !== undefined || again) throw new Error(`${basename(file)} could not be read.`);
+          return this.offerSites(s, opening, { kind, file, collectionId, backup }, got.sites, current);
+        }
         // Its pictures are where what was read keeps them: an All-in-One WP Migration backup's members, of the file read
         // and no other (#3703), or wherever an export's or another backup's are.
         if (backup?.format === 'wpress' ? got.pictures?.kind !== 'wpress' || got.pictures.file !== file || ![null, 'gzip', 'bzip2'].includes(got.pictures.compression) : got.pictures?.kind === 'wpress') throw new Error(`${basename(file)} could not be read.`);
@@ -548,16 +622,34 @@ export class PostsImport {
     }
   }
 
+  /**
+   * Offer the sites of a network's backup read for a review (#3710), in place of any choice before, while the project it
+   * was read for is still open and the review still wanted.
+   */
+  private offerSites(s: ProjectSession, opening: string, read: PendingSiteChoice['read'], sites: ImportSite[], current: () => boolean): PostImportReviewResult | SitesToChoose {
+    if (this.context.session !== s || opening !== this.peers.lifecycle.workspaceKey || this.peers.lifecycle.closing) return { ok: false, message: 'The project was closed before the posts could be read.' };
+    if (!current()) return { ok: false };
+    const id = randomUUID();
+    this.siteChoice = { id, session: s, opening, generation: this.postReviews, read, sites };
+    return { ok: true, choice: { id, source: basename(read.file), sites } };
+  }
+
   /** Cancel read `requestId` (reviewPostImport's): its reader is ended and its review answers with nothing to say (#3691). */
   stopPostRead(requestId: string): void {
     if (requestId && this.postRead?.requestId === requestId) this.postRead.abort.abort();
   }
 
-  /** Forget review `id`. */
+  /** Forget review `id`, or a network's choice of site by its ID (#3710). */
   cancelPostImport(id: string): void {
     // Being read again (#3691): that read ends with it.
     if (this.postRead?.requestId === id) this.postRead.abort.abort();
     if (this.postImport?.id === id) this.setPostImport(null);
+    const choice = this.siteChoice;
+    if (choice?.id === id) {
+      // A site of it being read: that read ends with it.
+      if (choice.reading !== undefined && this.postRead?.requestId === choice.reading) this.postRead.abort.abort();
+      this.siteChoice = null;
+    }
   }
 
   /**
