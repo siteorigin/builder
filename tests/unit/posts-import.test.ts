@@ -191,6 +191,61 @@ describe('reading a folder of Markdown posts', () => {
     ]);
   });
 
+  it('reads the dates Astro\'s blog starter writes, and other dates written in words, as the day they name (#3655)', async () => {
+    const posts: Record<string, string> = {
+      'a.md': '---\ntitle: First\npubDate: \'Jul 08 2022\'\nupdatedDate: \'Jul 15 2022\'\n---\nText.',
+      'b.md': '---\ntitle: Second\npubDate: \'Jul 15 2022\'\n---\nText.',
+      'c.md': '---\ntitle: Third\npubDate: \'Jul 22 2022\'\n---\nText.',
+      'd.md': '---\ntitle: Fourth\npubDate: \'Jun 01 2022\'\n---\nText.',
+      'e.md': '---\ntitle: Fifth\npubDate: \'May 15 2022\'\n---\nText.',
+      'f.md': '---\ntitle: Comma\ndate: June 1, 2024\n---\nText.',
+      'g.md': '---\ntitle: Day first\ndate: 1 June 2024 10:30\n---\nText.',
+      'h.md': '---\ntitle: Stamp\ndate: 2024-06-01T10:00:00Z\n---\nText.',
+      'i.md': '---\ntitle: Weekday\ndate: "Sat, 01 Jun 2024 23:30:00 -0800"\n---\nText.',
+      'j.md': '---\ntitle: Bad day\ndate: Feb 30 2024\n---\nText.',
+      'k.md': '---\ntitle: Spring\ndate: last spring\n---\nText.',
+      'l.md': '---\ntitle: Marble\ndate: Marble 5 2024\n---\nText.',
+      'm.md': '---\ntitle: Not a day\ndate: 2024-01-01\npublishDate: Not June 1, 2024\n---\nText.',
+      'n.md': '---\ntitle: Bad clock\ndate: 2024-01-01\npublishDate: June 1, 2024 99:99 +2460\n---\nText.',
+      'o.md': '---\ntitle: Word zone\ndate: 2024-01-01\npublishDate: June 1, 2024 10:30 TODO\n---\nText.',
+      'p.md': '---\ntitle: Bad published\npublished: Feb 30 2024\n---\nText.',
+      'q.md': '---\ntitle: Published day\npublished: Mar 3 2024\n---\nText.'
+    };
+    const dir = mdFolder(posts);
+    const source = await readMarkdownFolder(dir, {});
+    const by = Object.fromEntries(source.posts.map((p) => [p.title, p]));
+    expect(['First', 'Second', 'Third', 'Fourth', 'Fifth'].map((t) => [by[t].date, by[t].draft])).toEqual([
+      ['2022-07-08', false],
+      ['2022-07-15', false],
+      ['2022-07-22', false],
+      ['2022-06-01', false],
+      ['2022-05-15', false]
+    ]);
+    expect(by.First.updatedAt).toBe('2022-07-15');
+    expect(['Comma', 'Day first', 'Stamp', 'Weekday'].map((t) => [by[t].date, by[t].draft])).toEqual([
+      ['2024-06-01', false],
+      ['2024-06-01', false],
+      ['2024-06-01', false],
+      ['2024-06-01', false]
+    ]);
+    expect(['Bad day', 'Spring', 'Marble'].map((t) => [by[t].date, by[t].draft])).toEqual([
+      [null, true],
+      [null, true],
+      [null, true]
+    ]);
+    expect(['Not a day', 'Bad clock', 'Word zone'].map((t) => [by[t].draft, by[t].draftReason])).toEqual([
+      [true, expect.stringContaining('is not a date')],
+      [true, expect.stringContaining('is not a date')],
+      [true, expect.stringContaining('is not a date')]
+    ]);
+    expect([by['Bad published'].draftReason, by['Published day'].date, by['Published day'].draft]).toEqual([
+      'its published “Feb 30 2024” is not a date, such as 2024-03-01',
+      '2024-03-03',
+      false
+    ]);
+    expect(by.Spring.draftReason).toBe('its date “last spring” is not a date, such as 2024-03-01');
+  });
+
   it('says what was wrong with a date it could not read, and warns of a file that is not UTF-8', async () => {
     const dir = mkdtempSync(join(scratch, 'md-dates-'));
     writeFileSync(join(dir, 'a-bad-day.md'), '---\ntitle: Bad day\ndate: 2024-02-30\n---\nText.');
@@ -3956,7 +4011,7 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
         ['Pubdate', true, scheduled],
         ['Alias', true, scheduled],
         ['Unread', true, 'its publishdate setting could not be read'],
-        ['Written', true, 'its publishdate “15 Oct 2999” is not a date, such as 2024-03-01'],
+        ['Written', true, scheduled],
         ['First', false, undefined],
         ['After', false, undefined],
         ['Stamp', true, scheduled]
