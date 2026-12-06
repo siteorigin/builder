@@ -500,14 +500,14 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     expect(await c.gitRemotePublish({ opening: `${c.snapshot()!.workspaceKey}-gone`, bindingId })).toMatchObject({ ok: false, code: 'closed' });
     expect(await c.repository(dir).exists(), 'nothing was prepared').toBe(false);
 
-    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'absent', tip: null });
+    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'absent', tip: null, local: null });
     const published = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
     expect(published).toEqual({ ok: true, commit: expect.stringMatching(/^[0-9a-f]{40}$/), uploaded: true, reconciled: false });
     if (!published.ok) throw new Error(published.message);
     // The host holds `main` alone, at the publication's commit, and the project's own publication branch is where it was made.
     expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/main ${published.commit}`);
     expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(published.commit);
-    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'current', tip: published.commit });
+    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'current', tip: published.commit, local: published.commit });
     expect(await c.gitRemoteStatus()).toMatchObject({ ok: true, remote: { bindingId, branch: 'main', acknowledged: { commit: published.commit } } });
     // The addresses it delivered are recorded, so a page or post that moves from one keeps it working (#3093).
     expect(c.snapshot()!.state.published?.pages).toMatchObject({ '/': c.snapshot()!.state.site.homePageId });
@@ -609,7 +609,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing to a Git reposit
     const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch: 'main' });
     if (!connected.ok || !connected.remote) throw new Error('not connected');
     const { bindingId } = connected.remote;
-    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'diverged', tip: readme });
+    expect(await c.gitRemoteCheck(bindingId)).toEqual({ ok: true, relation: 'diverged', tip: readme, local: null });
     expect(await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId })).toMatchObject({ ok: false, code: 'diverged', actual: readme, message: expect.stringMatching(/history of its own/) });
     expect(h.requests.filter((r) => r.method === 'POST'), 'nothing was sent').toEqual([]);
     expect(h.git(['for-each-ref', '--format=%(refname) %(objectname)']).trim()).toBe(`refs/heads/main ${readme}`);
