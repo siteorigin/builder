@@ -111,7 +111,7 @@ describe('instance.swapComponent', () => {
     expect(now.props.headingLevel).toBe('h2');
     // Styles of the section stay; those of its picture have no part to go to.
     expect(now.overrides).toEqual({ root: { base: { paddingBlock: { token: 'space.lg' } } } });
-    expect(r.results[0]).toMatchObject({ nodeId: id, from: 'Opening', definitionId: 'foundation.hero.centered', dropped: [], restyled: ['Layout: Image first', 'Styles of Image'] });
+    expect(r.results[0]).toMatchObject({ nodeId: id, from: 'Opening', definitionId: 'foundation.hero.centered', dropped: [], restyled: ['Layout: Image first on wide screens', 'Styles of Image'] });
     expect(r.results[0].kept).toEqual(expect.arrayContaining(['Eyebrow', 'Heading', 'Supporting text', 'Primary button label', 'Primary button link']));
     // The new design was installed and locked, as inserting it would.
     expect(r.state.components['foundation.hero.centered']).toBeDefined();

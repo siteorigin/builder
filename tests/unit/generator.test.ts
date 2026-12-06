@@ -637,7 +637,7 @@ describe('SEO and performance', () => {
     expect(gallery).toContain('sizes="(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw"');
     expect(files.get(`${RUNTIME_DIR}/Image.svelte`)).toContain("fetchpriority={eager ? 'high' : undefined}");
     // The split hero's picture takes the wider of its two columns from desktop up, the whole width below.
-    expect(hero).toMatch(/<SoImage \{image\} eager=\{so_eager\} sizes="\(min-width: 1024px\) 59vw, 100vw"/);
+    expect(hero).toMatch(/<SoImage \{image\} eager=\{so_eager\} sizes="\(min-width: 1024px\) 54vw, 100vw"/);
   });
 
   it('gives the testimonial portraits realistic sizes', () => {
@@ -904,7 +904,7 @@ describe('SEO and performance', () => {
     s.site.themeId = 'foundation-alt';
     addToHome(s, 'hero.split');
     const hero = [...generateProject(s).entries()].find(([p]) => p.endsWith('foundation_alt-hero-split.svelte'))![1];
-    expect(hero.match(/<SoImage[^>]*\ssizes="[^"]*"/g)).toEqual(['<SoImage {image} eager={so_eager} sizes="(min-width: 1024px) 59vw, 100vw"']);
+    expect(hero.match(/<SoImage[^>]*\ssizes="[^"]*"/g)).toEqual(['<SoImage {image} eager={so_eager} sizes="(min-width: 1024px) 54vw, 100vw"']);
   });
 
   it('passes the header logo its small copies, so its sizes hint can pick one', () => {

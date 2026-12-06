@@ -43,7 +43,7 @@ describe.skipIf(!browserInstalled)("the split hero's printed layout", () => {
   it('starts the heading on the first sheet when the hero only just misses it', async () => {
     await page.setViewportSize({ width: SHEET_WIDTH, height: 1032 });
     const at = await page.evaluate<{ grid: number; hero: number; heading: number }>(
-      `(() => { const box = (sel) => document.querySelector(sel).getBoundingClientRect(); return { grid: box('.hero__grid').bottom, hero: box('.hero').bottom, heading: box('.hero h1').bottom }; })()`
+      `(() => { const box = (sel) => document.querySelector(sel).getBoundingClientRect(); return { grid: box('.hero__inner').bottom, hero: box('.hero').bottom, heading: box('.hero h1').bottom }; })()`
     );
     // The hero's copy and picture fit the sheet; the section's padding below them does not.
     expect(at.hero).toBeGreaterThan(at.grid + 8);
@@ -62,11 +62,11 @@ describe.skipIf(!browserInstalled)("the split hero's printed layout", () => {
     await p.setContent(await page.content());
     await p.emulateMedia({ media: 'print' });
     await p.setViewportSize({ width: 1123, height: 794 });
-    const display = () => p.evaluate<string>(`getComputedStyle(document.querySelector('.hero__grid')).display`);
+    const display = () => p.evaluate<string>(`getComputedStyle(document.querySelector('.hero__inner')).display`);
     expect(await display()).toBe('grid');
     await p.setViewportSize({ width: SHEET_WIDTH, height: 1032 });
     expect(await display()).toBe('flex');
-    expect(await p.evaluate<string>(`getComputedStyle(document.querySelector('.hero__grid')).flexDirection`)).toBe('column');
+    expect(await p.evaluate<string>(`getComputedStyle(document.querySelector('.hero__inner')).flexDirection`)).toBe('column');
     await p.close();
   });
 });
@@ -75,6 +75,6 @@ describe.each(['resources/packs/foundation/pack.json', 'resources/packs-dev/foun
   it('prints the stacked split hero as a column', () => {
     const pack = JSON.parse(readFileSync(file, 'utf8')) as { id: string; components: { id: string; source: string }[] };
     const hero = pack.components.find((c) => c.id === `${pack.id}.hero.split`)!;
-    expect(hero.source.replace(/\s+/g, ' ')).toContain('@media print and (not (min-width: 1024px)) { .hero__grid { display: flex; flex-direction: column; align-items: stretch; } }');
+    expect(hero.source.replace(/\s+/g, ' ')).toContain('@media print and (not (min-width: 1024px)) { .hero__inner { display: flex; flex-direction: column; align-items: stretch; } }');
   });
 });
