@@ -403,6 +403,37 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
   });
 });
 
+describe('an export past an import’s limits (#3652)', { timeout: 180_000 }, () => {
+  it('brings the posts and pages the first import left out when the same export is imported again', async () => {
+    const c = await open();
+    const key = () => c.snapshot()!.workspaceKey;
+    const dir = temp('big');
+    const item = (id: number, type: 'post' | 'page') =>
+      `<item><title>${type} ${id}</title><link>https://big.example/${type}-${id}/</link><content:encoded><![CDATA[<p>Text ${id}.</p>]]></content:encoded><wp:post_id>${id}</wp:post_id><wp:post_date>2020-01-01 09:00:00</wp:post_date><wp:post_name>${type}-${id}</wp:post_name><wp:status>publish</wp:status><wp:post_type>${type}</wp:post_type></item>`;
+    const items = [...Array.from({ length: 1101 }, (_, i) => item(i + 1, 'post')), ...Array.from({ length: 212 }, (_, i) => item(5001 + i, 'page'))];
+    const file = join(dir, 'export.xml');
+    writeFileSync(file, `<?xml version="1.0"?><rss xmlns:wp="w" xmlns:content="c"><channel><link>https://big.example</link><wp:wxr_version>1.2</wp:wxr_version>${items.join('')}</channel></rss>`);
+
+    const first = await review(c, file);
+    expect([first.posts.length, first.pages.length, first.existing]).toEqual([1000, 200, 0]);
+    expect(first.skipped).toEqual([
+      '101 more posts: an import brings at most 1,000 new ones. Import the same export again afterwards to bring the rest.',
+      '12 more pages: an import brings at most 200 new ones. Import the same export again afterwards to bring the rest.'
+    ]);
+    expect(await c.commitPostImport(first.id, key(), false)).toMatchObject({ ok: true, imported: 1000, importedPages: 200 });
+
+    // Again: what is here no longer takes the room of what is not.
+    const again = await review(c, file);
+    expect(again.existing).toBe(1000);
+    expect(again.posts.filter((p) => !p.existing).map((p) => p.title)).toEqual(Array.from({ length: 101 }, (_, i) => `post ${1001 + i}`));
+    expect(again.pages.filter((p) => !p.existing).map((p) => p.title)).toEqual(Array.from({ length: 12 }, (_, i) => `page ${5201 + i}`));
+    expect(again.skipped).toEqual([]);
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 101, updated: 0, importedPages: 12, updatedPages: 0 });
+    expect(posts(c)).toHaveLength(1101);
+    expect(Object.values(c.snapshot()!.state.pages).filter((p) => p.title.startsWith('page '))).toHaveLength(212);
+  });
+});
+
 describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000 }, () => {
   /** The bakery's export, with a portfolio of its own beside its posts. */
   async function withPortfolio(): Promise<string> {

@@ -492,7 +492,7 @@ export function readerPages(state: ProjectState): RichPages {
  * two collections is linked to in this one.
  */
 export function knownPosts(state: ProjectState, collectionId: string | null = null): KnownPosts {
-  const out: KnownPosts = { ids: {}, paths: {}, mount: siteMount(state.site) };
+  const out: KnownPosts = { ids: {}, paths: {}, mount: siteMount(state.site), here: { posts: {}, files: {} } };
   const origin = (e: EntryDoc | undefined) => (e?.imported?.kind === 'wordpress' && typeof e.imported.site === 'string' && typeof e.imported.postId === 'string' ? e.imported : undefined);
   const into = collectionId ?? POSTS_COLLECTION_ID;
   const collections = Object.values(state.collections)
@@ -513,6 +513,13 @@ export function knownPosts(state: ProjectState, collectionId: string | null = nu
       const from = r.entryId !== undefined && Object.hasOwn(c.entries, r.entryId) ? origin(c.entries[r.entryId]) : undefined;
       if (from && !Object.hasOwn(out.paths, lower(r.from))) out.paths[lower(r.from)] = { entryId: out.ids[from.site]?.[from.postId] ?? r.entryId!, site: from.site };
     }
+  // What the collection imported into holds of each source, known again as alreadyImported knows it (#3652).
+  const target = Object.hasOwn(state.collections, into) ? state.collections[into] : undefined;
+  for (const e of Object.values(target?.entries ?? {})) {
+    const i = e.imported;
+    if (i?.kind === 'wordpress' && typeof i.site === 'string' && typeof i.postId === 'string') (Object.hasOwn(out.here.posts, i.site) ? out.here.posts[i.site] : (out.here.posts[i.site] = [])).push(i.postId);
+    else if (i?.kind === 'markdown' && typeof i.folder === 'string' && typeof i.file === 'string') (Object.hasOwn(out.here.files, i.folder) ? out.here.files[i.folder] : (out.here.files[i.folder] = [])).push(i.file);
+  }
   return out;
 }
 
