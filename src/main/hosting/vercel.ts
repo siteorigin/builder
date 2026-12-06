@@ -31,6 +31,7 @@ import { firstServing, httpsProbe, type HttpsProbe } from './production-address'
 import { DeployListError } from './publish';
 import { registrableDomain } from './netlify-domains';
 import { describeDomain, domainRefusal, isVercelAddress, projectDomain, unreadDomain, type ProjectDomain } from './vercel-domains';
+import { createVercelOAuth, VERCEL_OAUTH, type VercelOAuthConfig } from './vercel-oauth';
 
 export const VERCEL_API = 'https://api.vercel.com';
 
@@ -66,6 +67,10 @@ export interface VercelAdapterOptions {
   concurrency?: number;
   /** Whether a custom domain answers over HTTPS yet (production-address.ts). */
   probe?: HttpsProbe;
+  /** Signing in through the browser (vercel-oauth.ts, #3886): VERCEL_OAUTH unless a test gives its own. */
+  oauth?: VercelOAuthConfig;
+  /** The clock a sign-in's token lifetimes are counted by. */
+  now?(): number;
 }
 
 const realSleep = (ms: number, signal: AbortSignal) =>
@@ -218,7 +223,7 @@ function failure(e: unknown, token: string, notFound = MESSAGES.projectGone): Ho
   if (e instanceof HostingError) return e;
   if (e instanceof VercelHttpError) {
     const { code, message } = errorOf(e.body);
-    if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected);
+    if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected, { tokenRefused: true });
     if (e.status === 403) return new HostingError('auth-rejected', MESSAGES.forbidden);
     if (e.status === 404) return new HostingError('not-found', notFound);
     if (e.status === 429) return new HostingError('failed', MESSAGES.rateLimited);
@@ -446,6 +451,9 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
     id: 'vercel',
     // A project takes either: a static site's files, or a full site's build with its production variables (#2527).
     capabilities: { targets: { site: { modes: ['static', 'full'], env: true, domains: true } } },
+    // Signing in through the browser (vercel-oauth.ts, #3886), only where a client is registered: its tokens are renewed
+    // and revoked with Vercel directly, as a public client.
+    ...createVercelOAuth(options.oauth ?? VERCEL_OAUTH, { fetch: (input, init) => doFetch(String(input), init ?? {}), now: options.now }),
 
     async verifyToken(token, signal) {
       try {
@@ -903,7 +911,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   function envFailure(e: unknown, sentName: string | null, unknown = ENV_UNKNOWN): HostingError {
     if (e instanceof HostingError) return e;
     if (e instanceof VercelHttpError) {
-      if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected);
+      if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected, { tokenRefused: true });
       if (e.status === 403) return new HostingError('auth-rejected', MESSAGES.envForbidden);
       if (e.status === 404) return new HostingError('not-found', MESSAGES.projectGone);
       if (e.status === 429) return new HostingError('failed', MESSAGES.rateLimited);

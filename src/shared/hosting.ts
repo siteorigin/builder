@@ -410,6 +410,8 @@ export interface HostingPermissionNeed {
 
 /** Where a Netlify personal access token is made: the way to connect Netlify when browser sign-in is off or can't start. */
 export const NETLIFY_TOKEN_URL = 'https://app.netlify.com/user/applications#personal-access-tokens';
+/** Where a Vercel access token is made: the way to connect Vercel when browser sign-in is off or can't start (#3886). */
+export const VERCEL_TOKENS_URL = 'https://vercel.com/account/tokens';
 /**
  * Netlify's authorized applications page: the only place a Netlify sign-in can be ended, since Netlify has no endpoint
  * for an app to revoke its own token (#2633).
