@@ -77,6 +77,26 @@ export const TABLE_SVELTE = String.raw`<script>
 	// arrow between marks) and links, which order their own text, read in the page's direction.
 	const figures = (words) => /\p{Nd}/u.test(words) && !/\p{L}/u.test(words);
 	const plainFigures = (spans) => !spans.some((s) => s.link) && figures(spans.map((s) => s.text).join(''));
+	// A cell's spans in runs: the words of one link stay one link, however they are marked and with a space between
+	// them, and the rest are words.
+	const sameLink = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+	const worded = (s) => /[\p{L}\p{N}]/u.test(s.text);
+	const runs = (spans) => {
+		const out = [];
+		spans.forEach((s, i) => {
+			const last = out.at(-1);
+			if (last?.link && (sameLink(last.link, s.link) || (!s.link && !s.text.trim() && sameLink(last.link, spans[i + 1]?.link)))) last.spans.push(s);
+			else out.push({ link: s.link, spans: [s] });
+		});
+		return out;
+	};
+	// A link that is all its cell says (a full stop or an arrow beside it is not a sentence) has no words around it to
+	// share, so on a phone it takes a fingertip's height and width rather than its line of text. A link among words
+	// stays as small as they are.
+	const lone = (parts) => {
+		const shown = parts.filter((r) => r.spans.some(worded));
+		return shown.length === 1 && !!shown[0].link;
+	};
 	// Where a column's header and cells sit across it: the start (the default), the centre or the end.
 	const aligned = (column) => (column.align === 'end' ? 'so-table__cell--end' : column.align === 'center' ? 'so-table__cell--center' : undefined);
 	// The region is named by the caption, else the label, else the site's word for a table: never an unnamed stop.
@@ -89,7 +109,7 @@ export const TABLE_SVELTE = String.raw`<script>
 </script>
 
 {#snippet marked(s)}{#if s.strong && s.em}<strong><em>{s.text}</em></strong>{:else if s.strong}<strong>{s.text}</strong>{:else if s.em}<em>{s.text}</em>{:else}{s.text}{/if}{/snippet}
-{#snippet spans(list)}{#each list as s, k (k)}{#if s.link}<SoLink link={s.link} appearance="link">{@render marked(s)}</SoLink>{:else}{@render marked(s)}{/if}{/each}{/snippet}
+{#snippet spans(list)}{@const parts = runs(list)}{@const alone = lone(parts)}{#each parts as r, k (k)}{#if r.link}<SoLink link={r.link} appearance="link" class={alone ? 'so-table__cell-link' : undefined}>{#each r.spans as s, j (j)}{@render marked(s)}{/each}</SoLink>{:else}{#each r.spans as s, j (j)}{@render marked(s)}{/each}{/if}{/each}{/snippet}
 {#snippet content(list)}{#if plainFigures(list)}<bdi>{@render spans(list)}</bdi>{:else}{@render spans(list)}{/if}{/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -221,6 +241,15 @@ export const TABLE_SVELTE = String.raw`<script>
 			/* The fill over the page's own canvas, so a see-through colour never lets values show through. */
 			background: linear-gradient(var(--so-table-pin-fill, var(--so-color-background, Canvas)), var(--so-table-pin-fill, var(--so-color-background, Canvas))) Canvas;
 			color: var(--so-table-pin-text, inherit);
+		}
+	}
+	/* At phone widths a link alone in its cell is a tap target of a fingertip's size, its words centred in it. */
+	@media screen and (max-width: 767.98px) {
+		.so-table__cell > :global(a.so-table__cell-link) {
+			display: inline-block;
+			align-content: center;
+			min-block-size: 44px;
+			min-inline-size: 44px;
 		}
 	}
 	@media screen and (forced-colors: active) {
