@@ -43,6 +43,7 @@ import { treeFor, createComponentTarget } from '@shared/model';
 import { partInInteractionGroup } from '@shared/interaction-groups';
 import { canDuplicate } from '../../lib/duplicate-component';
 import { REBUILD_LABEL, openRebuild, rebuildSaid } from '../../lib/theme-rebuild';
+import { openSwitch, switchVersions } from '../../lib/switch-placements';
 import { isThemeCode } from '../../lib/editable-copy';
 import { carriesAcross, saveToLibrary, exportComponentFile } from '../../lib/saved-components';
 import { liveGroup, planLayers, groupCount, asPlanned, detachable, detachPlacement, duplicateLayers, heldByLock, deleteLayers } from '../../lib/actions';
@@ -316,6 +317,10 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
   const swappable = !shell && !readOnly && !selection.instancePath.length && !selection.partId && (owner.kind === 'page' || owner.kind === 'template');
   const top = swappable && !!treeFor(state, owner)?.rootIds.includes(node.id);
   const swapDesign = () => setState({ modal: { kind: 'swap-component', owner, nodeId: node.id, definitionId: def.id } });
+  // A theme component with a design of the author's own made from it (#3479) switches to it here first, and anywhere
+  // else they choose; Make it my own asked from here remembers this placement for that switch.
+  const here = swappable ? { owner, nodeId: node.id } : undefined;
+  const ownVersions = swappable ? switchVersions(state, def) : [];
   // A section holding content of its own (not a copy of its design, which Make unique makes) becomes a component
   // with that content. Not while other layers are selected with it: the menu's other commands act on them all.
   const create = plan?.several ? null : createComponentTarget({ state, readOnly, workspaceKey }, selection);
@@ -336,8 +341,9 @@ export function InstanceInspector({ state, owner, node, tokens, selection }: { s
       ...(swappable ? [{ label: top && noun === 'section' ? 'Change section design…' : 'Change design…', icon: <ArrowRightLeft />, hint: 'Keeps what fits', onSelect: swapDesign }] : []),
       ...(canMakeUnique ? [{ label: 'Make unique…', icon: <Split />, hint: needsDev, onSelect: makeUnique }] : []),
       ...(canDuplicate(def, dev) && !insertCopies ? [{ label: 'Duplicate component…', icon: <Copy />, hint: 'This one keeps the original', onSelect: duplicateComponent }] : []),
+      ...(ownVersions.length ? [{ label: 'Switch to your version…', icon: <ArrowRightLeft />, hint: ownVersions.length === 1 ? ownVersions[0].name : `${ownVersions.length} of yours`, onSelect: () => openSwitch(def.id, ownVersions[0].id, here) }] : []),
       // Shown when it can't be used too, with why, so the author learns it exists and what stops it.
-      ...(rebuildSays !== null && !shell ? [{ label: 'Make it my own…', icon: <Sparkles />, ...(rebuildSays ? { disabled: true, description: rebuildSays, ariaLabel: REBUILD_LABEL } : { hint: 'With the AI' }), onSelect: () => openRebuild(def) }] : []),
+      ...(rebuildSays !== null && !shell ? [{ label: 'Make it my own…', icon: <Sparkles />, ...(rebuildSays ? { disabled: true, description: rebuildSays, ariaLabel: REBUILD_LABEL } : { hint: 'With the AI' }), onSelect: () => openRebuild(def, '', here) }] : []),
       ...(create ? [{ label: 'Create component…', icon: <Component />, hint: 'With its content', onSelect: () => setState({ modal: { kind: 'create-component', ref: create } }) }] : []),
       ...(detachable(state, selection) ? [{ label: 'Detach component', icon: <Unlink />, hint: 'Into elements', onSelect: () => void detachPlacement(selection) }] : []),
       ...(dev && def.kind === 'managed' ? [{ label: 'Convert to code', icon: <Code />, onSelect: () => void convertToCode() }] : []),

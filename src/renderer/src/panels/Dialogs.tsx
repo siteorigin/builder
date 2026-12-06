@@ -32,6 +32,8 @@ import { isRemoteShell, shellRole } from '../lib/remote-session';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
 import { previewSubject } from '../lib/component-open';
 import { REBUILD_CHANGE_MAX, rebuildSaid, sendRebuild } from '../lib/theme-rebuild';
+import { switchReach, switchVersions } from '../lib/switch-placements';
+import { placementKey, switchBatch, switchProblem, switchRows } from '@engine/rebuilt-switch';
 import { NEW_HOME, planPageRemoval, reviewPageRemoval, withoutCards, type PageReplacement } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';
 import { HistoryNote, historyLock, SavedVersionsPanel } from './SavedVersions';
@@ -1328,7 +1330,7 @@ export function DuplicateComponentModal({ definitionId, openedIn }: { definition
  * it, with the change they describe here. Sent to the chat, as Build with AI sends a new component; the original stays
  * as it is, and nothing placed on the site moves to the new design.
  */
-export function RebuildComponentModal({ definitionId, openedIn, change: asked = '' }: { definitionId: string; openedIn?: string; change?: string }) {
+export function RebuildComponentModal({ definitionId, openedIn, change: asked = '', placement }: { definitionId: string; openedIn?: string; change?: string; placement?: { owner: OwnerRef; nodeId: string } }) {
   const st = useStore((s) => s.snapshot?.state);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   const runStatus = useStore((s) => s.runStatus);
@@ -1352,7 +1354,7 @@ export function RebuildComponentModal({ definitionId, openedIn, change: asked = 
     const now = getState().snapshot;
     const source = now && now.workspaceKey === openedIn ? previewSubject(now.state, definitionId)?.def : undefined;
     if (!ready || !source) return;
-    sendRebuild(source, change);
+    sendRebuild(source, change, placement);
   };
   return (
     <Modal
@@ -1426,6 +1428,183 @@ export function RebuildComponentModal({ definitionId, openedIn, change: asked = 
         <GoneNotice>
           <strong>{opened ?? 'This component'}</strong> is no longer in this project or its theme, so there is nothing to make your own.
         </GoneNotice>
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * Switch placements (#3479): the placements of a theme component the author has a design of their own made from
+ * (Make it my own, #3478) switch to that design where they are. Every placement is listed, each with what its content
+ * keeps and what it can't, or why it can't switch; the one the author started from is chosen, and Switch everywhere
+ * chooses every one, naming how far that reaches. What the chosen ones would drop is listed before they switch. One
+ * change, so one Undo switches them all back; the theme's original stays installed.
+ */
+export function SwitchPlacementsModal({ from, to, start, openedIn }: { from: string; to?: string; start?: { owner: OwnerRef; nodeId: string }; openedIn?: string }) {
+  const snap = useStore((s) => (s.snapshot && s.snapshot.workspaceKey === openedIn ? s.snapshot : null));
+  const st = snap?.state;
+  const revision = snap?.revision;
+  const original = st && Object.hasOwn(st.components, from) ? st.components[from] : undefined;
+  const versions = useMemo(() => (st && original ? switchVersions(st, original) : []), [st, original]);
+  const [target, setTarget] = useState(() => to ?? versions[0]?.id ?? '');
+  const design = versions.find((v) => v.id === target);
+  const problem = st ? switchProblem(st, from, target) : null;
+  const rows = useMemo(() => (st && !problem ? switchRows(st, from, target) : []), [st, from, target, problem]);
+  const [opened] = useState(() => original?.name);
+  // The one the author started from, while it can still switch, is chosen as the dialog opens; nothing else is.
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => {
+    const first = start ? rows.find((r) => r.key === placementKey(start.owner, start.nodeId) && !r.refusal) : undefined;
+    return new Set(first ? [first.key] : []);
+  });
+  const [busy, setBusy] = useState(false);
+  const id = useId();
+  const close = useCloseOwn();
+  const hold = useProjectBlock('switch placements');
+  const usable = rows.filter((r) => !r.refusal);
+  // What is chosen and can still switch: one an Undo or the AI has changed since is let go of, and said so.
+  const picked = usable.filter((r) => chosen.has(r.key));
+  const lapsed = [...chosen].filter((k) => !usable.some((r) => r.key === k)).length;
+  // Tried together on a copy of the project once per choice, so a clash between them is said before anything is sent.
+  const pickedKeys = picked.map((r) => r.key).join('\n');
+  const batch = useMemo(() => (st ? switchBatch(st, picked, target) : { operations: [], refusal: null }), [st, pickedKeys, target]); // eslint-disable-line react-hooks/exhaustive-deps
+  const drops = picked.filter((r) => r.plan.dropped.length);
+  const dropCount = drops.reduce((n, r) => n + r.plan.dropped.length, 0);
+  const everywhere = usable.length > 0 && picked.length === usable.length;
+  const ready = !!st && !problem && picked.length > 0 && !batch.refusal && !hold && !busy;
+  const toggle = (key: string, on: boolean) => setChosen((c) => (on ? new Set([...c, key]) : new Set([...c].filter((k) => k !== key))));
+  const chooseAll = () => setChosen(new Set(usable.map((r) => r.key)));
+  const switchThem = async () => {
+    if (!ready || !design) return;
+    setBusy(true);
+    let r: Awaited<ReturnType<typeof applyOps>> = null;
+    try {
+      // Checked against the revision shown, so what an Undo or the AI changed meanwhile is never switched unseen.
+      r = await applyOps(batch.operations, `Switch ${plural(batch.operations.length, 'placement')} to ${design.name}`, undefined, revision);
+    } finally {
+      setBusy(false);
+    }
+    if (r) close();
+  };
+  const reachAll = st && usable.length ? switchReach(st, usable) : '';
+  const confirm = busy ? 'Switching…' : dropCount ? `Switch and drop ${plural(dropCount, 'field')}` : picked.length > 1 ? `Switch ${picked.length} placements` : 'Switch placement';
+  const said = busy ? `Switching to ${design?.name}` : batch.refusal ?? (lapsed ? `${plural(lapsed, 'placement')} you chose changed while this was open, so ${lapsed === 1 ? 'it was' : 'they were'} let go of. Choose again.` : undefined);
+  const live = !!st && !!original && !!design && !problem;
+  return (
+    <Modal
+      title={design ? `Switch to ${design.name}` : 'Switch placements'}
+      wide
+      icon={<Badge icon={<ArrowRightLeft />} tone={live ? (dropCount ? 'caution' : 'neutral') : 'caution'} />}
+      onClose={close}
+      busy={busy}
+      describedBy={live ? `${id}-lead${hold ? ` ${id}-held` : ''}` : GONE_ID}
+      footer={
+        live ? (
+          <>
+            <button className="btn" onClick={close} disabled={busy}>
+              Cancel
+            </button>
+            <button className={`btn ${dropCount ? 'btn-danger' : 'btn-primary'}`} data-switch-confirm disabled={!ready} aria-describedby={hold ? `${id}-held` : undefined} onClick={() => void switchThem()}>
+              {confirm}
+            </button>
+          </>
+        ) : (
+          <GoneClose onClose={close} />
+        )
+      }
+    >
+      <BlockedStatus block={hold} lifted="You can switch placements now." />
+      {live ? (
+        <div className="authoring-form" data-testid="switch-placements-dialog">
+          <FormStatus text={said} />
+          <p id={`${id}-lead`} className="confirm-lead">
+            Choose the placements of {original.name} that switch to {design.name}. Each stays where it is, and keeps its content wherever the two designs have a matching field.
+          </p>
+          {versions.length > 1 && (
+            <Field label="Your design">
+              <select className="select" data-switch-design value={target} disabled={busy} onChange={(e) => (setTarget(e.target.value), setChosen(new Set()))}>
+                {versions.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {rows.length ? (
+            <>
+              <div className="switch-all">
+                <button className="btn btn-sm" data-switch-everywhere disabled={busy || !usable.length || everywhere} onClick={chooseAll}>
+                  {usable.length === rows.length ? 'Switch everywhere' : 'Choose every one that can switch'}
+                </button>
+                <span className="switch-reach" data-switch-reach>
+                  {usable.length ? `${usable.length === rows.length ? 'Everywhere' : 'Every one that can switch'}: ${reachAll}` : 'None of its placements can switch.'}
+                </span>
+              </div>
+              <ul className="switch-rows" aria-label={`Placements of ${original.name}`}>
+                {rows.map((r) => {
+                  const fit = r.refusal ? r.refusal : r.plan.dropped.length ? `Drops ${listAll(r.plan.dropped.map((d) => d.label))}` : r.plan.kept.length || holdsOf(r.plan) ? 'Keeps all its content' : NOTHING_TO_CARRY;
+                  return (
+                    <li key={r.key} className="switch-row" data-switch-row={r.key} data-fit={r.refusal ? 'unfit' : r.plan.dropped.length ? 'lose' : 'keep'}>
+                      <label>
+                        <input type="checkbox" checked={chosen.has(r.key) && !r.refusal} disabled={busy || !!r.refusal} aria-describedby={`${id}-${r.key}`} onChange={(e) => toggle(r.key, e.target.checked)} />
+                        <span className="switch-row-text">
+                          <span className="switch-row-where">{r.where}</span>
+                          {r.name !== original.name && <span className="switch-row-name">{r.name}</span>}
+                          <span id={`${id}-${r.key}`} className="switch-row-fit">
+                            {fit}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+              <Details
+                items={[
+                  ...(picked.length ? [{ kind: 'change' as const, icon: <ArrowRightLeft />, text: `Switches ${st ? switchReach(st, picked) : plural(picked.length, 'placement')}.` }] : []),
+                  ...(drops.length
+                    ? [
+                        {
+                          kind: 'lose' as const,
+                          icon: <CircleMinus />,
+                          text: (
+                            <>
+                              <strong>Can’t carry over {plural(dropCount, 'field')}</strong>
+                              <ul className="swap-fields" data-switch-drops>
+                                {drops.flatMap((r) =>
+                                  r.plan.dropped.map((d, i) => (
+                                    <li key={`${r.key}:${i}`}>
+                                      <span className="swap-field">
+                                        {r.where}: {d.label}
+                                      </span>
+                                      {d.reason && <span className="swap-field-why">{sentence(d.reason)}.</span>}
+                                    </li>
+                                  ))
+                                )}
+                              </ul>
+                            </>
+                          )
+                        }
+                      ]
+                    : []),
+                  { kind: 'keep', icon: <ShieldCheck />, text: `${original.name} stays installed, and placements you don’t choose keep showing it.` },
+                  { kind: 'note', icon: <Undo2 />, text: 'One Undo switches them all back.' }
+                ]}
+              />
+              {batch.refusal && (
+                <div className="scope-note info" data-switch-refused>
+                  <Info aria-hidden="true" />
+                  <span>{batch.refusal}</span>
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="muted">{original.name} isn’t placed anywhere you can switch.</p>
+          )}
+          {hold && <BlockedNote block={hold} id={`${id}-held`} live={false} />}
+        </div>
+      ) : (
+        <GoneNotice>{problem ?? `${opened ?? 'This theme component'} has no design of your own to switch to.`}</GoneNotice>
       )}
     </Modal>
   );
