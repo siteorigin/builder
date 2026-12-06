@@ -14,6 +14,8 @@ const ALIASES: Record<string, string> = {
 
 /** The module a specifier names in the app's own source, or null for a package (or a Node or Electron built-in). */
 function ownModule(from: string, spec: string): string | null {
+  // A Vite query import (`?bundle`, `?raw`) is a string the build makes from the file: it evaluates nothing at launch.
+  if (/\?[a-z]+$/.test(spec)) return null;
   const alias = Object.keys(ALIASES).find((a) => spec === a || spec.startsWith(`${a}/`));
   const base = alias ? resolve(ALIASES[alias] + spec.slice(alias.length)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
   // An alias of the build's this walk does not know would pass as a package, and its modules would go unread.
