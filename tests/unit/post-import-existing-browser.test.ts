@@ -387,7 +387,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.getByTestId('post-import-types-apply').textContent()).toBe('Update review');
     await page.evaluate(`window.__reading = new Promise((r) => (window.__go = r)); window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Wedding cake', { route: '/blog/wedding-cake/' }), post('Birthday cake', { route: '/blog/birthday-cake/' })], { id: 'r2', postTypes: types.map((t) => ({ ...t, chosen: t.type === 'portfolio' })) }) })}`);
     await page.getByTestId('post-import-types-apply').click();
-    await expect.poll(() => page.getByTestId('post-import-status').textContent()).toBe('Reading the export again…');
+    await expect.poll(() => page.getByTestId('post-import-status').textContent()).toBe('Updating the review…');
     expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
     expect(await page.getByTestId('post-import-types-apply').isDisabled()).toBe(true);
     await page.evaluate('window.__go()');
@@ -499,7 +499,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await page.getByRole('checkbox', { name: 'portfolio' }).check();
     await page.evaluate(`window.__reading = new Promise((r) => (window.__go = r)); window.__refresh = ${JSON.stringify({ ok: true, preview: preview([post('Wedding cake')], { id: 'r2', postTypes: types }) })}`);
     await page.getByTestId('post-import-types-apply').click();
-    await page.getByText('Reading…').waitFor();
+    await page.getByText('Updating…').waitFor();
     await page.getByRole('button', { name: 'Cancel' }).click();
     await page.waitForFunction('window.__modal === null');
     await page.evaluate('window.__go()');

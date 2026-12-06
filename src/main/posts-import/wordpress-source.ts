@@ -15,9 +15,9 @@ import { MediaTable } from './media';
 import type { PictureLookup } from './pictures';
 import { MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, overLimit, type KnownPosts, type ParsedSource, type ReportProgress, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
-import { wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
-import { footnotesOf, type PostMeta } from './wordpress-meta';
-import { wordpressSiteKey, type WordPressItem, type WordPressSite } from './wordpress-site';
+import { SEO_META_KEYS, wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
+import { footnotesOf, postMeta, type PostMeta } from './wordpress-meta';
+import { wordpressSiteKey, type WordPressItem, type WordPressItemTerm, type WordPressSite } from './wordpress-site';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -95,6 +95,9 @@ export function isCustomPostType(type: string): boolean {
 
 /** Taxonomies of a custom post type's items that are WordPress's own, never the author's groupings. */
 const INTERNAL_TAXONOMIES = new Set(['category', 'post_tag', 'post_format', 'nav_menu', 'link_category', 'wp_theme', 'wp_template_part_area', 'wp_pattern_category']);
+
+/** Kinds left out that are counted only, never named: a site can hold thousands, and none is content the author would look for. */
+const UNNAMED_KINDS: ReadonlySet<string> = new Set(['revision', 'nav_menu_item']);
 
 /** The plural, for counts in the report. */
 const KINDS: Record<string, [string, string]> = { page: ['page', 'pages'], nav_menu_item: ['menu item', 'menu items'], revision: ['revision', 'revisions'], wp_block: ['reusable block', 'reusable blocks'] };
@@ -175,7 +178,6 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   // What is left out, by kind, with each item's title so the author can tell which page it was. Revisions and menu
   // items are counted only: a site can hold thousands, and none is content the author would look for.
   const skipped = new Map<string, string[]>();
-  const UNNAMED = new Set(['revision', 'nav_menu_item']);
   const items: WordPressItem[] = [];
   const pageItems: WordPressItem[] = [];
   // The types an import can bring as posts, with how many of each are there to bring (none in the trash), in the
@@ -216,7 +218,7 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
     else {
       const kind = type || 'other';
       const titles = skipped.get(kind) ?? [];
-      titles.push(UNNAMED.has(kind) ? '' : item.title.trim());
+      titles.push(UNNAMED_KINDS.has(kind) ? '' : item.title.trim());
       skipped.set(kind, titles);
     }
   }
@@ -680,6 +682,62 @@ export async function wordpressSource(site: WordPressSite, { label, pictures: lo
   if (limit.pages.over) out.push(overLimit(limit.pages.over, ['page', 'pages'], MAX_IMPORT_PAGES, again));
   if (limit.pages.overHere) out.push(overLimit(limit.pages.overHere, ['page', 'pages'], MAX_IMPORT_PAGES, again, true));
   return { kind: 'wordpress', label, pictures: lookup.origin, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
+}
+
+/**
+ * The meta keys wordpressSource reads: an attachment's alternative text, a post's featured picture, its footnotes, its
+ * Elementor and Page Builder layouts, and its SEO plugins' settings. A review keeps only these (keptItem).
+ */
+const KEPT_META: ReadonlySet<string> = new Set(['_wp_attachment_image_alt', '_thumbnail_id', 'footnotes', '_elementor_edit_mode', '_elementor_data', 'panels_data', ...SEO_META_KEYS]);
+const NO_META: PostMeta = postMeta([]);
+const NO_TERMS: readonly WordPressItemTerm[] = [];
+
+/**
+ * The site's address as a review keeps it. A web address keeps only its origin and path, all the conversion reads of
+ * it (its origin, and the site key of the two), never a name and password or a query written into it; anything else is
+ * kept as it is, since reading it again otherwise could give it another origin.
+ */
+function keptHome(home: string): string {
+  try {
+    const url = new URL(home);
+    if (url.protocol === 'https:' || url.protocol === 'http:') return `${url.origin}${url.pathname}`;
+  } catch {
+    // Not an address.
+  }
+  return home;
+}
+
+/**
+ * What a review keeps of `site` between its choices (#3699), without its items (keptItem keeps each): only what
+ * wordpressSource reads of it. Its installation's address, its options and menus, and every term but its categories are
+ * left out.
+ */
+export function keptSiteHeader(site: WordPressSite): Omit<WordPressSite, 'items'> {
+  return { home: keptHome(site.home), ...(site.siteKey !== undefined ? { siteKey: site.siteKey } : {}), name: site.name, language: site.language, terms: site.terms.filter((t) => t.taxonomy === 'category'), authors: site.authors.map((a) => ({ login: a.login, name: a.name })) };
+}
+
+/**
+ * What a review keeps of `item` between its choices (#3699): what wordpressSource reads of it, whatever post types are
+ * chosen, so converting the items kept gives what converting the items read does. A post, page or custom type's item
+ * that can be imported keeps its fields and the meta read of them; an attachment, what its picture is; anything else (a
+ * revision, a menu item, a form entry, an order, an item in the trash) only what the report names it by.
+ */
+export function keptItem(item: WordPressItem): WordPressItem {
+  const meta = (keep: (key: string) => boolean) => {
+    const kept = [...item.meta].filter(([key]) => keep(key));
+    return kept.length ? postMeta(kept) : NO_META;
+  };
+  const { type } = item;
+  const bare: WordPressItem = { id: '', type, status: '', password: false, date: '', dateGmt: '', modified: '', modifiedGmt: '', slug: '', parent: '', menuOrder: 0, title: '', content: '', excerpt: '', author: '', link: '', terms: NO_TERMS, meta: NO_META };
+  if (type === 'attachment') {
+    return { ...bare, id: item.id, parent: item.parent, menuOrder: item.menuOrder, excerpt: item.excerpt, meta: meta((k) => k === '_wp_attachment_image_alt'), ...(item.attachmentUrl !== undefined ? { attachmentUrl: item.attachmentUrl } : {}), ...(item.mimeType !== undefined ? { mimeType: item.mimeType } : {}) };
+  }
+  const content = type === 'post' || type === 'page' || isCustomPostType(type);
+  if (content && statusDraft(item.status, item.password)) {
+    return { ...item, terms: item.terms.map((t) => ({ taxonomy: t.taxonomy, slug: t.slug, name: t.name })), meta: meta((k) => KEPT_META.has(k)) };
+  }
+  // Counted, and named by its title unless it is one of the many a site holds (revisions, menu items).
+  return { ...bare, status: item.status, password: item.password, title: UNNAMED_KINDS.has(type || 'other') ? '' : item.title };
 }
 
 /** An item's own excerpt as plain text; empty when it has none. */
