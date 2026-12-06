@@ -3195,6 +3195,8 @@ export class Orchestrator extends ConversationStore {
             await revertAndFinish('failed', `Automatic routing no longer offers ${turnModelText({ provider: ad.provider, label })}, so the request was not sent to it. ${UNCHANGED}`, 'tier withdrawn');
             return;
           }
+          // A Stop pressed while Settings were read is not missed: nothing is sent after it.
+          if (signal.aborted) throw new Error('Canceled');
           frontierCleared = true;
         }
         // Stream one model turn with bounded retries for temporary provider errors. The time limit also ends a

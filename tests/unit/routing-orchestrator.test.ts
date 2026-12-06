@@ -61,7 +61,7 @@ const ROUTED: Recipient = { ...HOSTED, routed: true };
 const hero = (s: ProjectState) => Object.values(s.pages[s.site.homePageId].nodes).find((n): n is InstanceNode => n.kind === 'instance' && typeof n.props.heading === 'string')!;
 const setHeading = (s: ProjectState, value: unknown) => ({ type: 'instance.setProp' as const, owner: { kind: 'page' as const, id: s.site.homePageId }, nodeId: hero(s).id, prop: 'heading', value });
 
-async function setup(lower: (env: { session: ProjectSession; offer: RouteOptions }) => Turn[], frontier: (env: { session: ProjectSession }) => Turn[], opts: { options?: Partial<RouteOptions>; frontierFails?: boolean; routesFail?: boolean; onOpen?: (want: Recipient | null | undefined, offer: RouteOptions) => void } = {}) {
+async function setup(lower: (env: { session: ProjectSession; offer: RouteOptions }) => Turn[], frontier: (env: { session: ProjectSession }) => Turn[], opts: { options?: Partial<RouteOptions>; frontierFails?: boolean; routesFail?: boolean; onOpen?: (want: Recipient | null | undefined, offer: RouteOptions) => void; onRoutes?: (call: number, orch: Orchestrator) => void } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'so-routing-'));
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
@@ -85,7 +85,8 @@ async function setup(lower: (env: { session: ProjectSession; offer: RouteOptions
   };
   const events: AiEvent[] = [];
   let busy = false;
-  const orch = new Orchestrator({
+  let routeCalls = 0;
+  const orch: Orchestrator = new Orchestrator({
     session: () => session,
     adapter: async (_signal, want) => {
       opened.push(want);
@@ -95,6 +96,7 @@ async function setup(lower: (env: { session: ProjectSession; offer: RouteOptions
       return { error: 'not offered' };
     },
     routes: async () => {
+      opts.onRoutes?.(++routeCalls, orch);
       if (opts.routesFail) throw new Error('The settings file could not be read.');
       return { ...offer };
     },
@@ -228,6 +230,16 @@ describe('automatic routing through the orchestrator (#3866)', () => {
     expect(env.top.requests).toHaveLength(0);
     expect(result).toMatchObject({ status: 'failed', summary: expect.stringMatching(/^Automatic routing no longer offers OpenAI · GPT-6\.2 Sol, so the request was not sent to it\./) });
     // The project is given back.
+    expect(await env.session.beginRun('run_after')).toBeNull();
+    await env.session.abortRun();
+  });
+
+  it('never sends the frontier model a request stopped while the frontier was checked again', async () => {
+    // Whole-site work goes straight to the frontier: the second look at the tiers is the one as its request goes out.
+    const env = await setup(() => [], () => [() => finish('Done.')], { onRoutes: (call, orch) => call === 2 && orch.stop() });
+    const { result } = await env.run('Tidy up every page', { scope: 'site' });
+    expect(env.top.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'cancelled', summary: 'Stopped.' });
     expect(await env.session.beginRun('run_after')).toBeNull();
     await env.session.abortRun();
   });
