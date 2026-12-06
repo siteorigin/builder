@@ -10,14 +10,12 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { liveProvider } from './ai-provider.mjs';
+import { liveCases, liveProvider } from './ai-provider.mjs';
 import { MOD, answerChoosers, clickPreview, createProject, eventually, launch, scratch, setDeveloperMode, step, withTimeout } from './harness.mjs';
 
 // Checked before anything reads a key or launches, so a mistyped case never starts a paid run.
-const CASES = { both: ['targeted', 'multi'], targeted: ['targeted'], multi: ['multi'], 'table-managed': ['table-managed'], 'table-code': ['table-code'] };
-const ONLY = process.env.ONLY || 'both';
-if (!Object.hasOwn(CASES, ONLY)) throw new Error(`ai.mjs: ONLY is one of ${Object.keys(CASES).join(', ')}, not "${ONLY}".`);
-const runs = (name) => CASES[ONLY].includes(name);
+const cases = liveCases(process.env);
+const runs = (name) => cases.includes(name);
 const { provider, variable, key } = liveProvider(process.env);
 const { WORK, SHOTS: OUT, cleanup } = scratch('ai');
 const { app, win, errors } = await launch(WORK, { [variable]: key });
