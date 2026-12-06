@@ -20,6 +20,7 @@ import { propBindingSchema } from '@shared/bindings';
 import { sampleDefaultProblem } from '@shared/sample-defaults';
 import { copyFieldsProblems } from '@shared/copy-fields';
 import { outlineProblems } from '@shared/section-outline';
+import { shownWhenProblems } from '@shared/shown-when';
 import { publishedProblem } from '@shared/table-cells';
 import { isCarouselTrack } from '@engine/card-links';
 import { boundSchema, shopifyDefaultProblem, styleBindingSites } from '@engine/schema';
@@ -153,6 +154,7 @@ const component = z
     source: z.string().max(256 * 1024).optional(),
     copyFields: z.array(z.string().max(130)).max(200).optional(),
     outline: z.unknown().optional(),
+    shownWhen: z.record(z.string().max(130), z.unknown()).optional(),
     provenance: z.object({ pack: z.string(), packVersion: z.string(), componentId: z.string() }).loose(),
     license: z.string(),
     examples: z.array(z.unknown()).optional()
@@ -260,6 +262,14 @@ function checkCss(css: string, where: string) {
 /** Every reference inside a managed definition's tree points at something the definition has. */
 /** Node, part and slot IDs become class names and attributes in generated source, so only plain ones are allowed. */
 const SAFE_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
+
+/**
+ * What a code section declares about its own markup, each refused when it names what the section can't show
+ * (docs/themes.md, "What a section declares about its code"): the copy a live session's Copy Editor may change
+ * (`copyFields`), what the Markdown copies read (`outline`), and when its marked text shows for Find and Replace and
+ * Project health (`shownWhen`). A new declaration adds its check here.
+ */
+const SECTION_DECLARATIONS: ReadonlyArray<(def: ComponentDefinition) => string[]> = [copyFieldsProblems, outlineProblems, shownWhenProblems];
 
 function checkTree(def: ComponentDefinition) {
   const where = `Component ${def.componentId}`;
@@ -407,12 +417,10 @@ async function checkComponents(m: PackManifest, source: PackRoot['source'], revi
       if (chosen) refuse(`${where}: the property "${name}" starts with one store's choice: ${chosen}.`);
       if (prop.type === 'enum' && !Array.isArray(prop.options)) refuse(`${where}: the choice property "${name}" has no options.`);
     }
-    // The copy a code section offers a live session's Copy Editor names only what one can hold (docs/themes.md).
-    const copyProblem = copyFieldsProblems(def)[0];
-    if (copyProblem) refuse(`${where}: ${copyProblem}`);
-    // What a code section shows, for the Markdown copies, names only nodes and properties an outline can read.
-    const outlineProblem = outlineProblems(def)[0];
-    if (outlineProblem) refuse(`${where}: ${outlineProblem}`);
+    for (const problems of SECTION_DECLARATIONS) {
+      const problem = problems(def)[0];
+      if (problem) refuse(`${where}: ${problem}`);
+    }
     if (def.state !== undefined) {
       if (def.kind !== 'managed' || !def.state || typeof def.state !== 'object' || Array.isArray(def.state)) refuse(`${where} declares UI state that only a managed design can use.`);
       if (Object.keys(def.state).length > MAX_UI_STATES) refuse(`${where} declares more than ${MAX_UI_STATES} UI state variables.`);

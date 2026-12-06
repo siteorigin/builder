@@ -509,7 +509,7 @@ describe('a section as a publication carries it', () => {
   it('is read as shipped with its editor markers taken out exactly as the exports take them out, and only then (#1351)', async () => {
     const { withoutCodeMarkers } = await import('../../src/main/codecheck');
     let checked = 0;
-    // Every bundled theme's, since each one's outlines are read for a publication too (#3807).
+    // Every bundled theme's, since each one's outlines (#3807) and marked text (#3808) are read for a publication too.
     for (const pack of listThemes().filter((t) => t.source === 'bundled')) {
       for (const def of pack.components) {
         if (def.kind !== 'code' || typeof def.source !== 'string') continue;
@@ -531,6 +531,8 @@ describe('a section as a publication carries it', () => {
     expect(title).toBeGreaterThan(20);
     expect(rendersAsShipped({ ...bento, source: clean.slice(0, title) + ' data-so-text="sample"' + clean.slice(title) })).toBe(false);
     expect(rendersAsShipped({ ...bento, source: clean.replace('{featured?.title}', '{featured?.description}') })).toBe(false);
+    expect(bundledRendering({ ...bento, source: clean.replace('{featured?.title}', '{featured?.description}') })).toBeUndefined();
+    expect(bundledRendering({ ...bento, source: clean, name: 'Bento (mine)' })).toBeUndefined();
     expect(rendersAsShipped({ ...bento, source: clean, name: 'Bento (mine)' })).toBe(false);
     expect(rendersAsShipped({ ...bento, source: clean, properties: { ...bento.properties, heading: { ...bento.properties.heading, default: 'Mine' } as PropSchema } })).toBe(false);
   });

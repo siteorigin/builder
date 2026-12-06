@@ -1017,7 +1017,7 @@ describe('the release’s own sections (#1341)', () => {
     expect(titled()).toHaveLength(1);
   });
 
-  it('leaves to the inspector what the release’s markup does not mark, a section made unique, and another theme’s', () => {
+  it('leaves to the inspector what the release’s markup does not mark, and a section made unique', () => {
     const s = fresh();
     const owner = { kind: 'page' as const, id: home(s).id };
     // The billing switch's words are not marked for typing over: what the code does with them is up to its markup.
@@ -1027,11 +1027,12 @@ describe('the release’s own sections (#1341)', () => {
     const hero = instanceOf(s, 'hero.split', home(s).id);
     const unique = applyOperations(s, [{ type: 'component.makeUnique', owner, nodeId: hero.id, name: 'Studio hero' }]).state;
     expect(findContent(unique, 'Calm, considered spaces').map((m) => m.blocked)).toEqual([expect.stringMatching(/custom code component/)]);
-    // Another theme's code, even marked as Foundation's is, is its author's.
+    // Another bundled theme's code, marked as Foundation's is, is read as Foundation's is (#3808): one the app does not
+    // bundle is its author's (tests/unit/bundled-theme-content.test.ts).
     const other = designed();
     const otherHero = other.components[instanceOf(other, 'hero.split', home(other).id).definitionId];
-    expect([otherHero.kind, otherHero.owner, otherHero.provenance?.pack, /data-so-text/.test(findTheme(FIND_THEME)!.components.find((c) => c.componentId === 'hero.split')!.source ?? '')]).toEqual(['code', 'theme', FIND_THEME, true]);
-    expect(findContent(other, 'Calm, considered spaces').map((m) => m.blocked)).toEqual([expect.stringMatching(/custom code component/)]);
+    expect([otherHero.kind, otherHero.owner, otherHero.provenance?.pack, findTheme(FIND_THEME)!.source, /data-so-text/.test(findTheme(FIND_THEME)!.components.find((c) => c.componentId === 'hero.split')!.source ?? '')]).toEqual(['code', 'theme', FIND_THEME, 'bundled', true]);
+    expect(findContent(other, 'Calm, considered spaces').map((m) => [m.field.label, m.blocked])).toEqual([['Heading', undefined]]);
   });
 
   it('takes a label for a button’s only where the release shows it as one, which the site leaves out without a destination', () => {

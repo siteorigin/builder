@@ -81,7 +81,9 @@ may be shown as words, or used as an accessible name, an ID or a test. Where a B
 section declares it in its manifest (`component.json`, authored in builder-themes), and the Builder reads it in three
 steps, the same for every bundled theme:
 
-1. **Declared** beside `properties`, by property ID, and as `list.field` for a field of a list's items.
+1. **Declared** beside `properties`, by property ID, and as `list.field` for a field of a list's items. The loader
+   refuses a release whose declaration names what the section doesn't have; each declaration's check is listed in
+   `SECTION_DECLARATIONS` in `src/main/packs/loader.ts`.
 2. **Checked against the shipped source.** A unit test reads every bundled release's Svelte and fails on a declaration
    the markup doesn't bear out, and on one it leaves out. A use the check refuses that someone has read and accepted
    is listed in the test, for that release only.
@@ -160,7 +162,53 @@ links, with the conditions that decide whether they show.
   for that release with a reason: decoration left out, unmarked words shown, and words read otherwise. A section with
   no outline needs a reason listed there too.
 - The Markdown copies read every bundled theme's outlines (`bundledOutline` in `src/generator/shipped-outlines.ts`).
-  Search and Project Health still read only Foundation's.
+  Find and Replace, the site's search and Project health read the marked text itself instead, with `shownWhen`
+  (below), and read outlines only for Foundation's sections.
+
+### Words Find and Replace and Project health read
+
+Find and Replace, the site's search and Project health (its sample copy and buttons without a destination) read a
+bundled section's words from the text its markup marks for typing over on the canvas (`data-so-text`): a property, an
+object's field (`featured.title`) or a list item's field (`items.title`). A marked path is read as shown whenever it
+has words, with two exceptions:
+
+- A marked label beside a link of its own (`primaryLabel` beside `primaryLink`, `linkLabel` beside `link`) is a
+  button's words: they are not on the page while the link goes nowhere, and Project health reports the button. Such a
+  label is marked only on the runtime's `<SoLink>`, shown as a button (`primary`, `secondary`, `text` or `light`), with
+  the placement's own link property as its destination, never renamed or worked out again; and a button's words are
+  always the label beside the link it shows.
+- `shownWhen` declares text the markup shows only in some states, by marked path:
+
+  ```json
+  "shownWhen": {
+    "frameTitle": { "variant": { "frame": ["window"] } },
+    "initials": { "lacks": ["portrait"] },
+    "items.name": { "parts": [["item", "name"]] },
+    "linkLabel": { "has": ["link"] }
+  }
+  ```
+
+  Each set of conditions must all hold: `variant` the options it shows on, by axis; `has` and `lacks` values that must
+  or must not show (the runtime's `has()`); `parts` the part paths it sits in, which hide it when the placement hides
+  them at every size. A list of sets is alternatives. A list item's field is named in the marked text's own list and
+  read on the same item. The loader (`shownWhenProblems` in `src/shared/shown-when.ts`) refuses a path the markup can't
+  mark, or a variant, option, part or value the section doesn't have.
+
+`tests/unit/bundled-theme-content.test.ts` holds every bundled release but Foundation's to this
+(`tests/unit/fixtures/svelte-marked-text.ts`). Each place the markup shows a marked path is one set of conditions: the
+values it tests with `has()` (with or without `!`) and the variant options it compares, through `{:else}` branches,
+`$derived` values and `{@const}`s, leaving out what only follows from the text having words (the text itself, the
+list it is an item of, an `||` with either among its parts). The declared sets must be exactly those. Text shown
+somewhere under none of them declares no conditions. A button may show only under conditions a declaration can say,
+and declares every part it sits in (its own last), so Project health never reports a button the site would not try to
+show. Other conditions on plain text (a value worked out in the code, another list's item) can't be declared; the text
+is then read as shown whenever it has words, as Foundation's are.
+
+Foundation's sections are read by tables in the Builder instead (`FOUNDATION_OBJECT_TEXT` and `FOUNDATION_GATES` in
+`src/generator/checks.ts`, and the designs that stand for their buttons in `src/generator/shipped-outlines.ts`), from
+the release's section of the same component ID. Any other bundled theme's section is read only while it renders as
+the app ships it, the editor's markers taken out or not (`bundledRendering` in `src/engine/shipped-copy.ts`), so a
+published copy is searched as the editor reads it.
 
 ## Installed and sold themes
 

@@ -1199,6 +1199,22 @@ export interface SectionOutline {
   buttonsOnly?: true;
 }
 
+/**
+ * One set of conditions a bundled section's marked text shows under (ComponentDefinition.shownWhen), all of which must
+ * hold. Paths are property names, `object.field`, or, for a field of a list's items, `list.field` in the marked
+ * path's own list (read on the same item).
+ */
+export interface TextShownWhen {
+  /** By variant axis, the options it shows on. An axis bound to UI state, which changes while the page is open, may show any. */
+  variant?: Record<string, string[]>;
+  /** Values that must show (the runtime's `has()`). */
+  has?: string[];
+  /** Values that must not show. */
+  lacks?: string[];
+  /** Part paths (outermost first) the text is inside: hidden at every size by the placement, they hide it. */
+  parts?: string[][];
+}
+
 export interface ComponentDefinition {
   schemaVersion: number;
   /** Unique installed definition identity. */
@@ -1238,6 +1254,15 @@ export interface ComponentDefinition {
    * it is never read.
    */
   outline?: SectionOutline;
+  /**
+   * When a bundled theme's code section shows text its markup marks for typing over (`data-so-text`), where having
+   * words is not enough (docs/themes.md): by marked path, the conditions it shows under, or a list of alternatives. Find
+   * and Replace and Project health read a marked path as shown whenever it has words unless it is listed here. Read only
+   * from a definition that renders exactly as a bundled theme ships it (engine/shipped-copy.ts bundledRendering), held
+   * to the release's code by tests; Foundation's own sections are read by the Builder's table instead
+   * (generator/checks.ts FOUNDATION_GATES).
+   */
+  shownWhen?: Record<string, TextShownWhen | TextShownWhen[]>;
   /** Project-relative path of an authored project code component. */
   sourcePath?: string;
   /**
