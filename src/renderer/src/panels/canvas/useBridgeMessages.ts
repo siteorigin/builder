@@ -1,5 +1,5 @@
 /** The canvas's side of the preview bridge: every message the frame sends, taken for the canvas showing it. */
-import { useEffect, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { activeWorkspace, canvasCovered } from '../../lib/workspace';
 import { reportRefused } from '../../lib/pending';
 import { clickTargetIn } from '../../lib/model';
@@ -155,9 +155,19 @@ export interface BridgeContext {
   visitorAt: (at: FrameEntry) => void;
 }
 
-/** Takes the preview frame's bridge messages for the canvas, bound again on every render. */
+/**
+ * Takes the preview frame's bridge messages for the canvas. The window's listener is attached once for the canvas's
+ * life; what it hands each message to is bound again on every render of the canvas, as it commits, so it always reads
+ * that render's origin, session and steps.
+ */
 export function useBridgeMessages(ctx: BridgeContext): void {
+  const onMessage = useRef<((e: MessageEvent) => void) | null>(null);
   useEffect(() => {
+    const onMsg = (e: MessageEvent) => onMessage.current?.(e);
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+  useLayoutEffect(() => {
     const { origin, practice, ready, session, view, arrivals, assetDrag, errorAt, frameApplied, frameAt, frameLoadFailed, frameRef, frameRevision, frameView, gate, ghostKey, heldHover, hoverChain, hoverTimed, journeyRef, keptShownRef, lastReport, liveRequestRef, markBoxesSeen, measureWaiters, nav, overTag, pageMessage, pendingEdits, placeAsked, readySession, recoverySeq, rectsFor, selTextsAt, sentReveal, sentTyped, shownRevision, slotRectsSeen, spacingSeen, studioAt, studioLoads, studioPending, studioSwap, stylePort, timedOut, setApplied, setArrival, setEmptyArea, setForms, setFormsView, setLastSend, setMarkBoxes, setPaged, setReady, setRetrying, setSelTexts, setSlotRects, setSpacing, setTagHidden, arrivalScroll, backToShownPage, beginTextEdit, currentZoom, descFor, endInlineEdit, endKeptHold, holdForFirstScreen, keyboardAt, markTimedOut, noteIssue, notePageWorking, notePostPreviewAt, noteSitePreviewAt, openContextMenu, openShownPage, pageBehind, pagePick, pick, post, recoverRoute, resolveHover, setFrameError, setJourney, setLiveRequest, showsStudio, studioClicked, studioDefName, swapStudio, syncForcedState, syncGhost, syncPage, syncReveal, syncTrack, syncTypedText, viewNow, visit, visitorAt } = ctx;
     const handle = (m: BridgeMessage, unmeasured: boolean, held?: HeldPick) => {
       const s = getState();
@@ -817,7 +827,6 @@ export function useBridgeMessages(ctx: BridgeContext): void {
       if (perfOn && (m.type === 'rects' || m.type === 'hover')) perfWork(`canvas.${m.type}`, () => handle(m, unmeasured), typeof m.payload.measureMs === 'number' ? { pageMs: m.payload.measureMs } : undefined);
       else handle(m, unmeasured);
     };
-    window.addEventListener('message', onMsg);
-    return () => window.removeEventListener('message', onMsg);
-  }); // re-bind each render so handlers see fresh origin/session
+    onMessage.current = onMsg;
+  }); // re-bound each render so handlers see fresh origin/session
 }

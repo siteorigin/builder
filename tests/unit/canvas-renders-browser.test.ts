@@ -1,0 +1,249 @@
+/**
+ * The canvas is not drawn again for each hover and scroll frame (#3885): the pointer reaches another element many times
+ * a second, and the page reports where its outlines are every frame while it scrolls. Only the chrome over the page
+ * (CanvasChrome) draws them, and the window's listener for the page's messages is attached once, not again on each
+ * render. The real Canvas and store run in a real browser, under a frame that speaks the bridge's protocol, counting the
+ * canvas's renders with the editor's own counter (`canvas.renders`, which counts only while marks are on: the page
+ * offers the perf bridge, as the preload does).
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Frame, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import type { ElementRef } from '@shared/types';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://canvas-renders.test';
+const PREVIEW = 'http://preview.canvas-renders.test';
+const src = (path: string) => JSON.stringify(resolve('src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Canvas } from ${src('renderer/src/panels/Canvas')};`,
+  `import { setOverlay, useStore } from ${src('renderer/src/store')};`,
+  'let root = null;',
+  'window.mount = (state) => {',
+  '  flushSync(() => useStore.setState({',
+  `    screen: 'editor', mode: 'edit', zoom: 1, viewport: 900, runtime: { state: 'ready', url: ${JSON.stringify(PREVIEW)} }, pageId: state.site.homePageId,`,
+  "    snapshot: { workspaceKey: 'w', dir: '/project', state, assetUsage: {}, missingAssets: [], conflicts: [], diagnostics: [], revision: 1, history: { canUndo: false, canRedo: false, entries: [] }, readOnly: null }",
+  '  }));',
+  "  root = createRoot(document.getElementById('root'));",
+  '  flushSync(() => root.render(h(Canvas)));',
+  '};',
+  'window.so = {',
+  // The editor's counters as they stand, read from a mark (they travel on every one).
+  "  renders: () => { window.__siteoriginPerf.mark('probe'); return window.perfRecords.at(-1).c['canvas.renders'] ?? 0; },",
+  // What a Layers row sets as the pointer rests on it.
+  '  hover: (ref) => flushSync(() => setOverlay({ hover: ref })),',
+  '  select: (ref) => flushSync(() => useStore.setState({ selection: ref })),',
+  '  unmount: () => flushSync(() => root.unmount())',
+  '};'
+].join('\n');
+
+/**
+ * The preload bridge: every call answers a promise of nothing, and the perf bridge keeps what the editor sends it. The
+ * window's `message` listeners are counted as they are attached and taken away.
+ */
+const BRIDGE = `
+  window.perfRecords = [];
+  window.builderPerf = { send: (record) => window.perfRecords.push(record) };
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => (path === 'on' || path.endsWith('.on') ? () => {} : Promise.resolve(undefined))
+  });
+  window.builder = any('');
+  window.listens = { added: 0, removed: 0 };
+  const add = window.addEventListener.bind(window);
+  const remove = window.removeEventListener.bind(window);
+  window.addEventListener = (type, ...rest) => { if (type === 'message') window.listens.added++; return add(type, ...rest); };
+  window.removeEventListener = (type, ...rest) => { if (type === 'message') window.listens.removed++; return remove(type, ...rest); };
+`;
+
+/** The page in the frame: it keeps the editor's commands and sends reports as the preview's bridge does. */
+const PAGE = `<!doctype html><meta charset="utf-8"><title>Home</title><body><script>
+  window.got = [];
+  addEventListener('message', (e) => window.got.push(e.data));
+  window.send = (type, payload) => parent.postMessage({ protocolVersion: 1, sessionId: window.name, navigationId: 'nav-1', revision: 1, type, payload }, '*');
+</script></body>`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'canvas-renders',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The canvas did not bundle');
+  return chunk.code;
+}
+
+type Command = { type: string; payload: Record<string, unknown> };
+type Desc = Record<string, unknown>;
+type Box = { x: number; y: number; width: number; height: number };
+
+describe.skipIf(!browserInstalled)('the canvas on hover and scroll frames (#3885)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let frame: Frame;
+  let errors: string[];
+  let state: ReturnType<typeof createStarterState>;
+  let refs: ElementRef[];
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE }));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root" style="height: 900px; display: flex"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    // A project as the editor has it open; made here, where the theme packs are loaded.
+    state = createStarterState('business', 'Renders', false);
+    const home = state.pages[state.site.homePageId];
+    refs = home.rootIds.slice(0, 3).map((nodeId) => ({ owner: { kind: 'page', id: home.id }, instancePath: [], nodeId }));
+    expect(refs.length).toBe(3);
+    await page.evaluate((s) => (globalThis as unknown as { mount(s: unknown): void }).mount(s), state as unknown);
+    await page.locator('iframe[title="Website preview"]').waitFor({ state: 'attached' });
+    await expect.poll(() => page.frames().find((f) => f.url().startsWith(PREVIEW)) !== undefined).toBe(true);
+    frame = page.frames().find((f) => f.url().startsWith(PREVIEW))!;
+    await frame.waitForFunction(() => typeof (window as unknown as { send?: unknown }).send === 'function');
+    // The page is ready: the canvas takes it as shown and starts drawing on it.
+    await send('ready', { path: home.route, title: 'Home' });
+    await page.locator('main.canvas[data-frame="ready"]').waitFor();
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const send = (type: string, payload: Record<string, unknown>) => frame.evaluate(([t, p]) => (window as unknown as { send(t: string, p: unknown): void }).send(t as string, p), [type, payload] as const);
+  const got = () => frame.evaluate<Command[]>('window.got');
+  const renders = () => page.evaluate<number>('so.renders()');
+  const listens = () => page.evaluate<{ added: number; removed: number }>('({ ...window.listens })');
+  const hover = (ref: ElementRef | null) => page.evaluate((r) => (globalThis as unknown as { so: { hover(r: unknown): void } }).so.hover(r), ref as unknown);
+  const select = (ref: ElementRef | null) => page.evaluate((r) => (globalThis as unknown as { so: { select(r: unknown): void } }).so.select(r), ref as unknown);
+  const tracks = async () => (await got()).filter((m) => m.type === 'track');
+  /** The element's description as the canvas tells the page to measure it, in the next `track` after the `seen` ones,
+   *  for the page's reports. */
+  const tracked = async (which: 'hovered' | 'selected', seen: number) => {
+    await expect.poll(async () => (await tracks()).length).toBeGreaterThan(seen);
+    const desc = (await tracks()).at(-1)!.payload[which] as Desc | null;
+    expect(desc).not.toBeNull();
+    return desc!;
+  };
+  const rects = (report: { hovered?: Box[]; hoveredDesc?: Desc | null; selected?: Box[]; selectedDesc?: Desc | null; ghost?: string }) =>
+    send('rects', { hovered: [], selected: [], revealed: [], headers: [], hoveredDesc: null, selectedDesc: null, ...report });
+  const hoverBox = () => page.locator('.ov-hover').first();
+  const topOf = (locator: ReturnType<Page['locator']>) => locator.evaluate((el) => (el as HTMLElement).style.top);
+
+  it('draws the hover and its moves without rendering the canvas or attaching its listener again', async () => {
+    const before = { renders: await renders(), listens: await listens() };
+    // Attached once as the canvas mounted.
+    expect(before.listens.added - before.listens.removed).toBe(1);
+    for (const [i, ref] of refs.entries()) {
+      const trackedBefore = (await tracks()).length;
+      await hover(ref);
+      // The page is asked to measure what is now hovered, once.
+      const desc = await tracked('hovered', trackedBefore);
+      expect((await tracks()).length).toBe(trackedBefore + 1);
+      // And the page's report of where it is draws its outline, with its name.
+      await rects({ hovered: [{ x: 40, y: 100 + i * 50, width: 300, height: 40 }], hoveredDesc: desc });
+      await expect.poll(() => topOf(hoverBox())).toBe(`${100 + i * 50}px`);
+      await page.locator('.ov-hover .ov-label').waitFor();
+      // The page scrolls under it: each frame moves the outline, and asks the page for nothing.
+      for (let y = 90; y >= 30; y -= 30) {
+        await rects({ hovered: [{ x: 40, y: y + i * 50, width: 300, height: 40 }], hoveredDesc: desc });
+        await expect.poll(() => topOf(hoverBox())).toBe(`${y + i * 50}px`);
+      }
+      expect((await tracks()).length).toBe(trackedBefore + 1);
+    }
+    // The pointer leaves: the outline goes.
+    await hover(null);
+    await rects({});
+    await expect.poll(() => page.locator('.ov-hover').count()).toBe(0);
+    expect((await renders()) - before.renders).toBe(0);
+    expect(await listens()).toEqual(before.listens);
+  });
+
+  it('draws the selection as the page scrolls without rendering the canvas, and keeps one message listener through the renders it does make', async () => {
+    const seen = (await tracks()).length;
+    await select(refs[1]);
+    const desc = await tracked('selected', seen);
+    await rects({ selected: [{ x: 20, y: 200, width: 500, height: 120 }], selectedDesc: desc });
+    const box = page.locator('.ov-selected').first();
+    await expect.poll(() => topOf(box)).toBe('200px');
+    // The page is asked to draw the selection's plain outline of its own as it scrolls.
+    let ghost: string | null = null;
+    await expect.poll(async () => (ghost = ((await got()).filter((m) => m.type === 'outlineGhost').at(-1)?.payload.spec as { key?: string } | null)?.key ?? null)).not.toBeNull();
+    const before = { renders: await renders(), listens: await listens(), ghosts: (await got()).filter((m) => m.type === 'outlineGhost').length };
+    for (let y = 180; y >= 0; y -= 20) {
+      await rects({ selected: [{ x: 20, y, width: 500, height: 120 }], selectedDesc: desc, ghost: ghost! });
+      await expect.poll(() => topOf(box)).toBe(`${y}px`);
+    }
+    expect((await renders()) - before.renders).toBe(0);
+    // The page's own outline was asked for once, not again on each frame.
+    expect((await got()).filter((m) => m.type === 'outlineGhost').length).toBe(before.ghosts);
+    // A change the canvas does render for (another selection) binds the page's messages afresh, without attaching the
+    // listener again: the page's next report is still taken.
+    const seenNext = (await tracks()).length;
+    await select(refs[2]);
+    const next = await tracked('selected', seenNext);
+    expect(next).not.toEqual(desc);
+    await rects({ selected: [{ x: 20, y: 400, width: 500, height: 60 }], selectedDesc: next });
+    await expect.poll(() => topOf(page.locator('.ov-selected').first())).toBe('400px');
+    expect((await renders()) - before.renders).toBeGreaterThan(0);
+    expect(await listens()).toEqual(before.listens);
+    // Unmounted, the listener goes with it.
+    await page.evaluate('so.unmount()');
+    const after = await listens();
+    expect(after.added - after.removed).toBe(0);
+  });
+
+  it('shows the next hover’s name after Escape hid the last one’s', async () => {
+    await hover(refs[0]);
+    const first = await tracked('hovered', 0);
+    await rects({ hovered: [{ x: 40, y: 100, width: 300, height: 40 }], hoveredDesc: first });
+    await page.locator('.ov-hover .ov-label').waitFor();
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.locator('.ov-hover .ov-label').count()).toBe(0);
+    // The same hover, measured again, keeps its name hidden.
+    await rects({ hovered: [{ x: 40, y: 120, width: 300, height: 40 }], hoveredDesc: first });
+    await expect.poll(() => topOf(hoverBox())).toBe('120px');
+    expect(await page.locator('.ov-hover .ov-label').count()).toBe(0);
+    // Another element's shows.
+    const seen = (await tracks()).length;
+    await hover(refs[1]);
+    const second = await tracked('hovered', seen);
+    expect(second).not.toEqual(first);
+    await rects({ hovered: [{ x: 40, y: 200, width: 300, height: 40 }], hoveredDesc: second });
+    await page.locator('.ov-hover .ov-label').waitFor();
+  });
+});
