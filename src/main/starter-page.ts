@@ -212,15 +212,14 @@ const cssModule = (href: string) =>
 
 /**
  * `code`, a module of the project's at `path`, as the browser loads it here: each stylesheet it imports put in the head
- * when it runs, and the bridge's virtual module served from here.
+ * when it runs (the bridge's virtual module is mapped to its address here by the page's import map).
  */
 export function browserModule(path: string, code: string): string {
   return code
     .replace(/^([ \t]*)import\s+(['"])([^'"]+\.css)\2;?/gm, (_, indent: string, _q: string, spec: string) => {
       const href = spec.startsWith('.') ? posix.join(posix.dirname('/' + path), spec) : spec.startsWith('$lib/') ? '/src/lib/' + spec.slice(5) : spec;
       return `${indent}import ${JSON.stringify(`${CSS}?href=${encodeURIComponent(href)}`)};`;
-    })
-    .replace(/\bimport\(\s*(['"])virtual:siteorigin-bridge\1/g, `import(${JSON.stringify(BRIDGE)}`);
+    });
 }
 
 export interface StarterPageServer {
@@ -279,7 +278,7 @@ export async function serveStarterPage(opts: StarterPageOptions): Promise<Starte
   const secret = randomBytes(24).toString('hex');
   const diskReads = new Set<string>();
   const rt = svelteRuntime();
-  const imports = { ...svelteImports(rt), '$app/state': `${OWN}app/state.js`, '$app/paths': `${OWN}app/paths.js`, '$app/navigation': `${OWN}app/navigation.js`, '$app/environment': `${OWN}app/environment.js`, '$lib/': '/src/lib/' };
+  const imports = { ...svelteImports(rt), '$app/state': `${OWN}app/state.js`, '$app/paths': `${OWN}app/paths.js`, '$app/navigation': `${OWN}app/navigation.js`, '$app/environment': `${OWN}app/environment.js`, '$lib/': '/src/lib/', 'virtual:siteorigin-bridge': BRIDGE };
   // Read from the modules alone: the site's own text (its name, in its manifest) is never taken for an import.
   const app = appModules(route, [...[...files].filter(([path]) => path.startsWith('src/') && /\.(svelte|js)$/.test(path)).map(([, source]) => source), bridgeSource]);
   const document = starterDocument(files.get('src/app.html') ?? '', imports);

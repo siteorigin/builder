@@ -58,7 +58,8 @@ export class StarterStandIn {
   private shots: Array<{ frame: KeptFrame; run: Promise<StarterPicture | null> }> = [];
   /** The pictures asked for, taken one at a time: one asked for before another began is not taken (the canvas has moved on). */
   private queue: Promise<unknown> = Promise.resolve();
-  private latest: KeptFrame | null = null;
+  /** The picture asked for last: the one taken next, the others waiting before it passed over. */
+  private latest: { frame: KeptFrame; run: Promise<StarterPicture | null> } | null = null;
   private released = false;
 
   constructor(private readonly opts: StarterStandInOptions) {
@@ -85,12 +86,15 @@ export class StarterStandIn {
    */
   picture(frame: KeptFrame): Promise<StarterPicture | null> {
     if (this.released || frame.pageId !== this.pageId || frame.route !== this.route) return Promise.resolve(null);
-    this.latest = frame;
     const known = this.shots.find((s) => sameKeptFrame(s.frame, frame));
-    if (known) return known.run;
+    if (known) {
+      this.latest = known;
+      return known.run;
+    }
     const entry: { frame: KeptFrame; run: Promise<StarterPicture | null> } = { frame, run: Promise.resolve(null) };
+    this.latest = entry;
     entry.run = this.queue.then(() => {
-      if (this.latest && sameKeptFrame(this.latest, frame)) return this.take(frame);
+      if (this.latest === entry) return this.take(frame);
       // Passed over: asked for again later, it is taken then.
       this.shots = this.shots.filter((s) => s !== entry);
       return null;

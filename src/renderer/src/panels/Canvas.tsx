@@ -55,7 +55,7 @@ import { outlinesFirstPage, showsKeptPage } from '../lib/first-page';
 import { releaseKeptPage, releaseStarterPicture, useKeptPicture, useStarterPicture } from '../lib/kept-page';
 import { placeOn } from '../lib/page-place';
 import { KeptPage } from './KeptPage';
-import type { KeptFrame } from '@shared/kept-page';
+import { keptPageFits, keptPlaceFits, type KeptFrame } from '@shared/kept-page';
 import { useTransitionAnnouncement } from '../lib/announce';
 import { runPhase } from '../lib/savestate';
 import { clampViewport, frameKeyResize, VIEWPORT_LIMITS, type FrameSide } from '../lib/layout';
@@ -2804,8 +2804,9 @@ export function Canvas() {
     frameShown,
     frameReady,
     onPage: mode === 'edit' && !templateMode && !studioView,
-    // Only with its picture in hand: without one (none taken yet, or reduced motion), the setup keeps its card.
-    standIn: !!starterAt && !snapshot?.keptPage && !reducedMotion && !!starterPicture?.bitmap
+    // Only with its picture in hand and drawn as the canvas is now: otherwise (none taken yet, reduced motion, another
+    // frame, a layer selected) the setup keeps its card.
+    standIn: !!starterAt && !snapshot?.keptPage && !reducedMotion && !!starterPicture && !!keptNow && keptPageFits(starterPicture.info, keptNow) && keptPlaceFits(starterPicture.info, selection ? refKey(selection) : '')
   };
   const outlined = outlinesFirstPage(firstWait);
   // Pictured as this computer's setting shows the page: never in place of one shown with reduced motion (#3491).
