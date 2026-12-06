@@ -60,16 +60,16 @@ describe('the SiteOrigin AI session (#3865)', () => {
 
   it('keeps one secret per origin, so a test server never learns the production one', async () => {
     const d = disk(JSON.stringify({ installations: { 'https://ai.siteorigin.com': 'sid_production-secret-000000000000' } }));
-    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => issued('tok-local-0000000000'));
+    const fetch = vi.fn(async () => issued('tok-local-0000000000'));
     const s = createSiteOriginSession({ origin: ORIGIN, file: FILE, fetch, read: d.read, write: d.write });
     await s.auth.token(signal());
     const saved = JSON.parse(d.store.text!).installations;
     expect(saved['https://ai.siteorigin.com']).toBe('sid_production-secret-000000000000');
     expect(saved[ORIGIN]).not.toBe(saved['https://ai.siteorigin.com']);
     // The test server is sent its own new secret, and nothing of the production one.
-    const [url, init] = fetch.mock.calls[0]!;
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe(`${ORIGIN}/v1/sessions`);
-    expect((init!.headers as Record<string, string>).authorization).toBe(`Device ${saved[ORIGIN]}`);
+    expect((init.headers as Record<string, string>).authorization).toBe(`Device ${saved[ORIGIN]}`);
     expect(JSON.stringify(fetch.mock.calls)).not.toContain('production-secret');
   });
 

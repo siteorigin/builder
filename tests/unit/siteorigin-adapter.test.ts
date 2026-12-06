@@ -311,7 +311,7 @@ describe('the stream’s edges (#3865 review)', () => {
   it('never repeats the service’s own words, so an echoed token never reaches a message', async () => {
     const token = 'tok-aaaaaaaaaaaaaaaa';
     const echoed = `${'x'.repeat(290)} Authorization: Bearer ${token}`;
-    const http = vi.fn(async () => json(500, { error: { code: 'internal', message: echoed } }));
+    const http = vi.fn(async () => json(400, { error: { code: 'bad_request', message: echoed } }));
     const inStream = vi.fn(async () => sse([delta({ content: 'Hi' }), frame({ error: { code: 'internal', message: echoed } })]));
     for (const fetch of [http, inStream]) {
       const checks: ServiceCheck[] = [];
