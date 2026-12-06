@@ -253,6 +253,16 @@ describe('search_components and read_component across themes', () => {
     }
   });
 
+  it('reads another theme’s component only where the run finds them, or once the project has it', async () => {
+    const refused = await tool(host(blank(), false), 'read_component', { componentId: 'pricing.plans', packId: OTHER });
+    expect(refused.ok).toBe(false);
+    expect(refused.content.error.message).toMatch(/not offered to this request/);
+    const s = blank();
+    const st = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, parentId: null, componentId: 'pricing.plans', packId: OTHER }]).state;
+    const kept = await tool(host(st, false), 'read_component', { componentId: 'pricing.plans', packId: OTHER });
+    expect(kept.content).toMatchObject({ packId: OTHER, definitionId: `${OTHER}.pricing.plans` });
+  });
+
   it('reads a bare ID, or the site theme named outright, as the site theme’s', async () => {
     const h = host(blank());
     for (const args of [{ componentId: 'pricing.plans' }, { componentId: 'pricing.plans', packId: 'foundation' }]) {

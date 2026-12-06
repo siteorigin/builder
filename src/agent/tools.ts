@@ -2913,6 +2913,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const foreign = a.packId !== undefined && a.packId !== state.site.themeId;
       const pack = foreign ? findTheme(a.packId!) : undefined;
       if (foreign && !pack) return toolError('INVALID_ARGUMENT', `The theme "${a.packId!.slice(0, 40)}" is not installed. search_components finds the installed themes' components.`);
+      // A run that finds no other theme's components (a live session guest's, or one that cannot place them) reads only
+      // those the project already has.
+      if (pack && host.findsOtherThemes?.() === false && !pack.components.some((c) => c.componentId === a.componentId && Object.hasOwn(state.components, c.id)))
+        return toolError('SCOPE_MISMATCH', `${pack.name}'s components are not offered to this request: only the site theme's, and those the project has.`);
       const read = readComponent(state, host, a, pack);
       // An installed copy of another theme's component, read by its definitionId, is named by its theme too.
       const named = a.definitionId && Object.hasOwn(state.components, a.definitionId) ? foreignTheme(state, state.components[a.definitionId]) : undefined;

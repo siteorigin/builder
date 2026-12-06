@@ -222,7 +222,7 @@ const INSTANCE_NODE = z
     id: NODE_HEAD.id,
     name: NODE_HEAD.name,
     definitionId: PLACED_ID.optional().describe(PLACED_HELP),
-    componentId: PLACED_ID.optional().describe('Or a theme componentId (search_components).'),
+    componentId: PLACED_ID.optional().describe("Or the site theme's componentId (search_components)."),
     props: z
       .array(z.object({ name: z.string().describe('One of its properties.'), value: bindable(PROP_VALUE) }).strict())
       .max(60)
