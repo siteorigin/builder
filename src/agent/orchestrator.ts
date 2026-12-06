@@ -1029,10 +1029,18 @@ export class Orchestrator extends ConversationStore {
     /** The model reads its tools as signatures in the prompt and answers in grammar-constrained JSON. */
     const constrainedJson = capabilities.toolCalling === 'constrained-json';
     /**
+     * The model was fine-tuned for Builder (#3862): it gets the short system message, its tools with their short
+     * descriptions, and an editor context with no examples or indentation.
+     */
+    const minimal = capabilities.prompt === 'minimal';
+    /**
      * A run's tools as they go out (#2072): those that stay as they are first, for a provider's cache. A small model's
      * keep their own order, which puts the tools it should reach for first.
      */
-    const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => (run.focused ? { tools: run.tools } : wireOrder(run.tools));
+    const wireTools = (run: RunTools): { tools: ToolDefinition[]; stableTools?: number } => {
+      const tools = minimal ? run.tools.map((t) => (t.brief ? { ...t, description: t.brief } : t)) : run.tools;
+      return run.focused ? { tools } : wireOrder(tools);
+    };
     /** Set on the first turn, before any call, when the model's window cannot hold the request beside the general tools. */
     let onlyFocused = false;
     /** Cleared on the first turn, before any call, when the request fits the model's window only without the brief. */
@@ -1282,11 +1290,11 @@ export class Orchestrator extends ConversationStore {
     // A grammar-constrained edit with the selection's own tools is not told how operations it does not have would do it.
     const selection = ctx ? describeSelection(readState(), ctx.selection, { operations: !(constrainedJson && current.focused && !ask), texts: partTexts }) : null;
     const offerShop = !current.focused || shopAsked || !!session.state.site.shopify;
-    const examples = authority.kind === 'site' && !ask ? retrieveExamples(session.state, userMsg.text, 3, current.focused, offerShop).map(exampleSection) : [];
+    const examples = authority.kind === 'site' && !ask && !minimal ? retrieveExamples(session.state, userMsg.text, 3, current.focused, offerShop).map(exampleSection) : [];
     // A component request, with the tool that builds one whole, starts from a worked call or two of that tool.
-    const blueprints = current.tools.some((t) => t.name === 'upsert_managed_component') && (componentTask || asksForComponent(requestText)) ? retrieveBlueprints(session.state, requestText).map(blueprintSection) : [];
+    const blueprints = !minimal && current.tools.some((t) => t.name === 'upsert_managed_component') && (componentTask || asksForComponent(requestText)) ? retrieveBlueprints(session.state, requestText).map(blueprintSection) : [];
     /** How the context is written: a grammar-constrained local model reads every byte before its first token, so no indentation for it. */
-    const indent = constrainedJson ? undefined : 1;
+    const indent = constrainedJson || minimal ? undefined : 1;
     /**
      * An edit that may change the page it was sent from starts with that page's sections, so it need not read the page
      * first: bounded by the model's window. A question, a selection and a component's design start from what they are about.
@@ -2568,7 +2576,7 @@ export class Orchestrator extends ConversationStore {
      */
     const narrowTools = () => {
       if (onlyFocused) return false;
-      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, destination, constrainedJson, briefShown, mentioned), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
+      const size = (run: RunTools) => estimateRequestTokens(systemPrompt(readState(), run, destination, constrainedJson, briefShown, mentioned, minimal), wireTools(run).tools, [], constrainedJson, !!capabilities.sharedSchemas);
       const before = size(runTools());
       onlyFocused = true;
       if (size(runTools()) < before) return true;
@@ -2648,7 +2656,7 @@ export class Orchestrator extends ConversationStore {
         // In the order the provider is sent them, the tools that stay as they are first (#2072): what is measured
         // against the window is what goes out, as a small model's tool list names a shared note beside its first use.
         let { tools, stableTools } = wireTools(current);
-        let { text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned);
+        let { text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, minimal);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
         const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
@@ -2696,7 +2704,7 @@ export class Orchestrator extends ConversationStore {
         // unlike the tools it can go on any step.
         if (budget.overflow && (turns > 1 || caps.contextWindowKnown) && briefShown && hasPrivateContext(readState())) {
           briefShown = false;
-          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned));
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, minimal));
           budget = fit();
         }
         // The earlier conversation is next: its oldest exchanges are summarised, one at a time, keeping what was
@@ -2718,7 +2726,7 @@ export class Orchestrator extends ConversationStore {
           ({ tools, stableTools } = wireTools(current));
           // The list says where the rest are with the tools it now has.
           requestItem.text = requestMessage();
-          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned));
+          ({ text: system, stable: stableSystem } = systemSplit(readState(), current, destination, constrainedJson, briefShown, mentioned, minimal));
           budget = fit();
           while (budget.overflow && foldHistory()) budget = fit();
         }

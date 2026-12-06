@@ -983,6 +983,13 @@ describe('capability profiles', () => {
     expect(localModelProfile('other', profiles)).toEqual(DEFAULT_LOCAL_PROFILE);
   });
 
+  it('says a model fine-tuned for Builder takes the short system message, whatever its tool mode (#3862)', () => {
+    expect(DEFAULT_LOCAL_PROFILE.prompt).toBe('full');
+    expect(adapter().capabilities().prompt).toBeUndefined();
+    const tuned = { ...DEFAULT_LOCAL_PROFILE, prompt: 'minimal' as const };
+    for (const toolMode of ['auto', 'native', 'constrained-json'] as const) expect(adapter({ toolMode }, { profile: tuned }).capabilities().prompt, toolMode).toBe('minimal');
+  });
+
   it('auto follows the profile and an explicit mode overrides it', () => {
     expect(adapter({ toolMode: 'auto' }, { profile: custom }).capabilities().toolCalling).toBe('native');
     expect(adapter({ toolMode: 'constrained-json' }, { profile: custom }).capabilities().toolCalling).toBe('constrained-json');

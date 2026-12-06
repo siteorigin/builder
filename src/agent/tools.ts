@@ -6,7 +6,7 @@ import type { ApplyResult, EditOperation, ToolError } from '@shared/ops';
 import { CODE_PROPERTIES_HELP, EditOperationSchema, LAYOUT_BINDING, MODEL_BINDING, OPERATION_SCHEMAS, PROP_DEFAULT_VALUE, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
 import { addressSlug, normalizeRoute } from '@shared/routes';
-import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
@@ -1633,7 +1633,9 @@ function runTools(opts: {
     // Operations only for the page's own sections and settings, and no code edits: a component's source shows on every
     // page. A small model gets the few that address one section by its ID, which the page tool cannot.
     const own = toolDefinitions({ codeEnabled, definitionOps: false, operations: focused ? FOCUSED_PAGE_OPERATIONS : PAGE_OPERATIONS }).filter((t) => t.name !== 'apply_source_patch' && t.name !== COMPONENT_CHECK);
-    const upsert: ToolDefinition = { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest, offerShop) };
+    // A native call in a small window gets the compact form, which leaves room for the reply (#3862).
+    const compact = capabilities.toolCalling === 'native' && capabilities.contextWindowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS;
+    const upsert: ToolDefinition = { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest, offerShop, compact) };
     // Its own search settings, by its ID alone; the site's are the whole site's, so they wait for a wider scope.
     const pageId = pageIdFor(state, opts.page.route);
     const seo: ToolDefinition[] = pageId ? [{ name: 'update_page_seo', ...describe('update_page_seo'), parameters: pageSeoToolSchema(pageId) }] : [];

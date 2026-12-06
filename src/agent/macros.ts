@@ -1489,6 +1489,28 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
   return { ...props, properties };
 }
 
+/**
+ * The one shape every section takes in the page tool's compact form: its componentId from `ids`, its variant choices and
+ * its props, open, and its slots' blocks (from `blockIds`) when the request calls for blocks.
+ */
+function compactSection(ids: string[], blockIds: string[]): JsonSchema {
+  const variants = { variant: { type: 'string' }, variants: { type: 'object', additionalProperties: { type: 'string' } } };
+  const props = { type: 'object', description: 'By prop name, as read_component lists them.' };
+  const block = { type: 'object', properties: { componentId: { type: 'string', enum: blockIds }, ...variants, props: { type: 'object' } }, required: ['componentId'], additionalProperties: false };
+  return {
+    type: 'object',
+    properties: {
+      componentId: { type: 'string', enum: ids },
+      index: { type: 'integer' },
+      ...variants,
+      props,
+      ...(blockIds.length ? { slots: { type: 'object', description: SLOTS_DESCRIPTION, additionalProperties: { type: 'array', maxItems: MAX_BLOCKS, items: block } } } : {})
+    },
+    required: ['componentId'],
+    additionalProperties: false
+  };
+}
+
 /** The focused catalogue can omit uninstalled shop designs while keeping the project's own placements editable. */
 export function shopComponentOffered(state: ProjectState, def: ComponentDefinition | undefined, offerShop: boolean): boolean {
   return offerShop || def?.category !== 'commerce' || Object.hasOwn(state.components, def.id);
@@ -1501,7 +1523,12 @@ export function shopComponentOffered(state: ProjectState, def: ComponentDefiniti
  * `blocks`: the request calls for blocks (see asksForBlocks), so each section with slots types the blocks they take. Only
  * then: the blocks' schemas are sent with every request, and a run that asks for none keeps that room for the rest.
  */
-export function upsertToolSchema(state: ProjectState, only?: string, focused = false, blocks = false, offerShop = true): JsonSchema {
+/**
+ * `compact`: every section (and block) takes one shape, its componentId named from the same catalogue, rather than its
+ * own closed props (#3862, COMPACT_PAGE_TOOL_WINDOW_TOKENS). For a native call only: a grammar-constrained model needs
+ * the closed shapes to write valid props. The page check refuses a prop or variant the section does not have.
+ */
+export function upsertToolSchema(state: ProjectState, only?: string, focused = false, blocks = false, offerShop = true, compact = false): JsonSchema {
   // A section that lists a collection's posts is offered once the project has a collection.
   // Keep installed shop components addressable when the small tool set omits the rest of the shop catalogue.
   const offered = (d: ComponentDefinition) => (hasCollections(state) || !listsEntries(d)) && shopComponentOffered(state, d, offerShop);
@@ -1557,14 +1584,20 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
     }
     return Object.keys(properties).length ? { type: 'object', properties, additionalProperties: false } : null;
   };
-  const section = {
-    oneOf: defs.map((d) => branch(d, true, slotsSchema(d)))
-  };
+  const section = compact
+    ? compactSection(
+        defs.map((d) => (d.owner === 'project' ? d.id : d.componentId)),
+        typed.map((d) => (d.owner === 'project' ? d.id : d.componentId))
+      )
+    : {
+        oneOf: defs.map((d) => branch(d, true, slotsSchema(d)))
+      };
   // Defined only where a required image refers to it: every byte here is sent with each constrained request.
   const requiredImage = JSON.stringify([section, blockDefs]).includes('"#/$defs/requiredImage"');
   return {
     type: 'object',
-    $defs: { image: IMAGE_SCHEMA, ...(requiredImage ? { requiredImage: REQUIRED_IMAGE_SCHEMA } : {}), ...blockDefs },
+    // The compact sections refer to no image: their props are read with read_component.
+    ...(compact ? {} : { $defs: { image: IMAGE_SCHEMA, ...(requiredImage ? { requiredImage: REQUIRED_IMAGE_SCHEMA } : {}), ...blockDefs } }),
     properties: {
       slug: { type: 'string', maxLength: SLUG_CHARS, description: only ? `This request may build only the page at ${only}: use "${only}".` : 'Page path such as "services". "home" is the home page.' },
       title: { type: 'string', maxLength: 80 },
@@ -1596,7 +1629,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
         maxItems: MAX_SECTIONS,
         items: section,
         description:
-          `The page, top to bottom.${Object.keys(blockDefs).length ? " A block goes in a section's slots, never here." : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
+          `The page, top to bottom.${compact ? " A section's props and variant axes are its component's: read_component shows them." : ''}${Object.keys(blockDefs).length || (compact && typed.length) ? " A block goes in a section's slots, never here." : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
       },
       placements: { ...PLACEMENT_LIST_SCHEMA, maxItems: MAX_SECTIONS },
       repair: { type: 'boolean', description: 'After an error: sections holds only the failed sections, each with the index the error named.' }

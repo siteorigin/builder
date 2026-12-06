@@ -3,7 +3,7 @@ import type { ElementRef, ProjectState } from '@shared/types';
 import { getTree } from '@engine/tree';
 import { localContextWindow, type LocalToolMode } from '@shared/local';
 import { localModelProfile, localWindow } from '@shared/local-models';
-import { estimateTokens, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
+import { COMPACT_PAGE_TOOL_WINDOW_TOKENS, estimateTokens, FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { MAX_REPLAYED_ANSWER } from '@shared/turn-model';
 import { planReplay, summaryText } from '@shared/earlier-summary';
 
@@ -18,9 +18,11 @@ import { planReplay, summaryText } from '@shared/earlier-summary';
  * About what the instructions, page tools and editor context take before the messages, by the tools a local model
  * gets: grammar-constrained JSON, or the small native set (a window under FOCUSED_WINDOW_TOKENS). From there up the full
  * native set takes about 17,000 tokens, under half the window, so the half is what counts. Measured on the business
- * starter's Home page and rounded up (tests/unit/chat-headroom.test.ts keeps them honest).
+ * starter's Home page and rounded up (tests/unit/chat-headroom.test.ts keeps them honest). `compactPage`: a This page
+ * request with the small native set in a window of COMPACT_PAGE_TOOL_WINDOW_TOKENS or less, whose page tool takes its
+ * compact form (#3862).
  */
-export const LOCAL_OVERHEAD_TOKENS = { constrained: 4096, focused: 11_264 } as const;
+export const LOCAL_OVERHEAD_TOKENS = { constrained: 4096, focused: 11_264, compactPage: 9216 } as const;
 /**
  * About what a request without the page tools takes before its message: a selection's, a component's or a question's.
  * Measured on an edit of Home's first section with the small native tools (the larger kind) and rounded up, with the
@@ -40,6 +42,8 @@ export interface HeadroomInput {
    * selected together, which take the general operations.
    */
   pageTools: boolean;
+  /** The request may change only the open page (This page): a small native window gives it the compact page tool. */
+  pageOnly?: boolean;
   /** The context size set in Settings, or null to read it from the server. */
   contextWindow: number | null;
   /** The model the message would go to, or '' while that is not known. */
@@ -66,9 +70,10 @@ export interface HeadroomWarning {
  * The share of the window the messages may take: half, or less where the instructions and tools leave less. A request
  * about a selection, a component or a question carries far smaller tools than one that may build pages.
  */
-export function messageRoom(windowTokens: number, toolMode: LocalToolMode, pageTools = true): number {
+export function messageRoom(windowTokens: number, toolMode: LocalToolMode, pageTools = true, pageOnly = false): number {
   const half = Math.floor(windowTokens / 2);
-  const overhead = !pageTools ? SMALL_OVERHEAD_TOKENS : toolMode !== 'native' ? LOCAL_OVERHEAD_TOKENS.constrained : windowTokens < FOCUSED_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.focused : 0;
+  const small = pageOnly && windowTokens <= COMPACT_PAGE_TOOL_WINDOW_TOKENS ? LOCAL_OVERHEAD_TOKENS.compactPage : LOCAL_OVERHEAD_TOKENS.focused;
+  const overhead = !pageTools ? SMALL_OVERHEAD_TOKENS : toolMode !== 'native' ? LOCAL_OVERHEAD_TOKENS.constrained : windowTokens < FOCUSED_WINDOW_TOKENS ? small : 0;
   return Math.max(0, Math.min(half, windowTokens - overhead - REPLY_TOKENS));
 }
 
@@ -120,7 +125,7 @@ export function headroomWarning(input: HeadroomInput): HeadroomWarning | null {
   // The window the run will plan against, and the tools it will get.
   const { tokens: windowTokens, known } = localWindow(set, input.reportedWindow, profile);
   const assumed = !known;
-  const roomTokens = messageRoom(windowTokens, input.toolMode === 'auto' ? profile.toolCalling : input.toolMode, input.pageTools);
+  const roomTokens = messageRoom(windowTokens, input.toolMode === 'auto' ? profile.toolCalling : input.toolMode, input.pageTools, input.pageOnly);
   const draftTokens = estimateTokens(input.draft);
   const historyTokens = input.history.reduce((sum, m) => sum + estimateTokens(m), 0);
   if (draftTokens + historyTokens <= roomTokens) return null;

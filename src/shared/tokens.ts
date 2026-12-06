@@ -21,3 +21,11 @@ export const estimateTokens = (text: string) => {
  * reply.
  */
 export const FOCUSED_WINDOW_TOKENS = 96_000;
+
+/**
+ * A native page run in a window this small (or smaller) gets the page tool's compact form (#3862): every section shares
+ * one shape, its componentId named from the catalogue, rather than each section's own closed props, which take about
+ * 7,500 tokens on the business starter and left no room for a reply in a 12,288-token window. read_component gives a
+ * section's props when the model needs them; the page check still refuses a prop or variant the section does not have.
+ */
+export const COMPACT_PAGE_TOOL_WINDOW_TOKENS = 16_384;
