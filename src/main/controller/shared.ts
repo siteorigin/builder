@@ -139,3 +139,9 @@ export const TOOLS_SETTING_UP = 'SiteOrigin Builder is still setting up the webs
 
 /** A website build asked for when the website tools are not set up and nothing is setting them up (#1395). */
 export const TOOLS_MISSING = 'The website tools are not set up, so the website cannot be built. Open Project health and choose Reinstall website tools, then try again.';
+
+/** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
+export const CHECKS_END_MS = 10_000;
+
+/** Why a project whose build settings changed outside the app is not built until it is closed and reopened. */
+export const TRUST_CHANGED = "This project's build settings changed outside SiteOrigin Builder. Close and reopen the project to review and trust them.";
