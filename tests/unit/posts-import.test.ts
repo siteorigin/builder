@@ -478,15 +478,49 @@ describe('reading a folder of Markdown posts', () => {
       skipped: ['eleventynavigation'],
       body: ''
     });
-    // Code that gives a setting a new value, or isn't a declaration, could make the post a draft.
-    for (const code of ['let draft = false;\nconst tags = (draft = true, ["news"]);', 'let draft = false;\nif (Math.random()) draft = true;', '{ draft: false, ...more }']) {
+    // Code that gives a name a new value, or isn't a declaration, could change a `let` setting, a list, or the draft setting.
+    const changing = [
+      'let draft = false;\nconst tags = (draft = true, ["news"]);',
+      'let draft = false;\nconst init = (() => { for (draft of [true]) {} })();',
+      'let draft = false;\nif (ready()) callback();',
+      'let draft = false;\nconst tags = ([draft] = [true], ["news"]);',
+      '{ draft: false, ...more }',
+      "{ draft: false, ['draft']: true }"
+    ];
+    for (const code of changing) {
       const fm = readFrontmatter(`---js\n${code}\n---\nBody`);
-      expect([fm.data.draft, fm.unreadable.includes('draft'), fm.script?.includes('draft'), fm.problems.at(-1), fm.body], code).toEqual([undefined, true, true, 'it runs JavaScript the import can’t read', 'Body']);
+      expect([fm.data.draft, fm.unreadable.includes('draft'), fm.script?.includes('draft'), fm.problems.at(-1), fm.body], code).toEqual([undefined, true, true, 'it runs JavaScript that could change its settings', 'Body']);
     }
-    // JavaScript that can't be read at all still leaves the post's text alone, and holds it as a draft.
-    expect(readFrontmatter('---js\nconst title = "Broken\n---\nBody')).toEqual({ data: {}, problems: ['its settings are JavaScript the import can’t read'], unreadable: ['draft', 'published'], script: ['draft', 'published'], body: 'Body' });
+    const stale = readFrontmatter('---js\nconst date = "2024-01-01";\nconst draft = false;\nlet title = "Before";\nconst tags = ["a"];\ntags[0] = "b";\ntitle = "After";\n---\n');
+    expect([stale.data, stale.script]).toEqual([{ date: '2024-01-01', draft: false }, ['title', 'tags', 'published']]);
+    // A spread may give again what was written beside it.
+    expect(readFrontmatter('---js\n{ title: "T", published: true, ...more }\n---\n').unreadable).toEqual(['title', 'published', 'draft']);
+    // Code that only works out a value (a call, a function for later) changes nothing else.
+    expect(readFrontmatter('---js\nlet draft = false;\nconst title = String("T");\nconst permalink = (data) => { data.x = 1; return "/x/"; };\n---\n').data).toEqual({ draft: false });
+    // Only the language's own `Date` and `undefined`, and a date JavaScript reads as one.
+    expect(readFrontmatter('---js\nconst undefined = true;\nconst draft = undefined;\nconst Date = class {};\nconst date = new Date("2024-01-01");\nconst publishDate = new globalThis.Date("2024-01-01oops");\n---\n').unreadable).toEqual(['draft', 'date', 'publishdate']);
+    expect(readFrontmatter('---js\nconst publishDate = new Date("2024-01-01oops");\n---\n').unreadable).toEqual(['publishdate']);
+    // An object, whole: a semicolon may end it, more code may not; a block of code after a comment is no object.
+    expect(readFrontmatter('---js\n{ title: "T", draft: true };\n---\n').data).toEqual({ title: 'T', draft: true });
+    expect(readFrontmatter('---js\n{ date: "2020-01-01", draft: false }); const draft = true; ({\n---\nBody')).toMatchObject({ data: {}, unreadable: ['draft', 'published'], body: 'Body' });
+    expect(readFrontmatter('---js\n// a note\n{ let local = 1; }\nconst title = "After a block";\n---\n').data).toEqual({ title: 'After a block' });
+    // It ends only at a `---` line of its own; an indented one is the code's.
+    expect(readFrontmatter('---js\nconst summary = `one\n  ---\ntwo`;\n---\nBody')).toMatchObject({ data: { summary: 'one\n  ---\ntwo' }, body: 'Body' });
+    // Nothing in it ever runs, and no depth of code stops the import.
+    const g = globalThis as { spy3657?: () => string };
+    let calls = 0;
+    g.spy3657 = () => String(++calls);
+    try {
+      expect(readFrontmatter('---js\nconst title = globalThis.spy3657();\n---\n').unreadable).toEqual(['title']);
+      expect(readFrontmatter('---js\n{ title: globalThis.spy3657() }\n---\n').unreadable).toEqual(['title']);
+      expect(calls).toBe(0);
+    } finally {
+      delete g.spy3657;
+    }
+    expect(readFrontmatter(`---js\nconst title = "T";\nconst deep = data${'.x'.repeat(20000)};\n---\nBody`)).toMatchObject({ body: 'Body' });
     const twice = readFrontmatter('---js\nconst title = "a";\nvar Title = "b";\n---\n');
     expect([twice.data, twice.unreadable, twice.problems]).toEqual([{}, ['title'], ['title is given twice']]);
+    expect(readFrontmatter('---js\n{ title: null, Title: "ok" }\n---\n').data).toEqual({ title: 'ok' });
   });
 
   it('reads the Markdown posts use', () => {

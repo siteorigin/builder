@@ -402,8 +402,12 @@ function jsText(node: JsNode): string | undefined {
   return undefined;
 }
 
-/** A value as written, read without running it: text, a number, true or false, a list of words, or a date given as text. */
-function jsValue(node: JsNode): JsValue {
+/**
+ * A value as written, read without running it: text, a number, true or false, a list of words, or a date given as
+ * text (`new Date("2024-03-01")`). `own` are the block's own names: one naming `Date` or `undefined` means neither is
+ * the language's.
+ */
+function jsValue(node: JsNode, own: Set<string>): JsValue {
   const text = jsText(node);
   if (text !== undefined) return { kind: 'plain', value: text };
   if (node.type === 'Literal') {
@@ -412,118 +416,161 @@ function jsValue(node: JsNode): JsValue {
     if (node.value === null && !('regex' in node) && !('bigint' in node)) return { kind: 'none' };
     return { kind: 'computed' };
   }
-  if (node.type === 'Identifier' && node.name === 'undefined') return { kind: 'none' };
+  if (node.type === 'Identifier' && node.name === 'undefined' && !own.has('undefined')) return { kind: 'none' };
   const arg = node.argument as JsNode | undefined;
   if (node.type === 'UnaryExpression' && node.operator === '-' && arg?.type === 'Literal' && typeof arg.value === 'number') return { kind: 'plain', value: String(-arg.value) };
-  // A date given as text: `new Date("2024-03-01")`.
   const args = node.arguments as JsNode[] | undefined;
-  if (node.type === 'NewExpression' && (node.callee as JsNode).type === 'Identifier' && (node.callee as JsNode).name === 'Date' && args?.length === 1) {
+  if (node.type === 'NewExpression' && (node.callee as JsNode).type === 'Identifier' && (node.callee as JsNode).name === 'Date' && !own.has('Date') && args?.length === 1) {
     const day = jsText(args[0]);
-    if (day !== undefined) return { kind: 'plain', value: day };
+    // Only a date JavaScript reads as one: `new Date("2024-01-01oops")` is no date at all.
+    if (day !== undefined && !Number.isNaN(Date.parse(day))) return { kind: 'plain', value: day };
   }
   if (node.type === 'ArrayExpression') {
     const items = node.elements as (JsNode | null)[];
     const words = items.map((x) => (x ? jsText(x) : undefined));
     if (words.every((w) => w !== undefined)) return { kind: 'plain', value: (words as string[]).filter(Boolean) };
     // A list of other plain values is passed over as JSON's is; one worked out when it runs is not.
-    return items.every((x) => x && x.type === 'Literal') ? { kind: 'nested' } : { kind: 'computed' };
+    return items.every((x) => x && x.type === 'Literal' && !('regex' in x)) ? { kind: 'nested' } : { kind: 'computed' };
   }
   if (node.type === 'ObjectExpression') return { kind: 'nested' };
   return { kind: 'computed' };
 }
 
 /**
- * Whether code gives a name a new value (`draft = true`, `draft++`, `[draft] = …`) or could run text as code: then any
- * setting may change. A change inside a setting's own value (`data.url = …`) changes no other setting.
+ * What code anywhere in the block can change: a name's value (an assignment, `++`, a loop's variable as in
+ * `for (draft of …)`, or text run as code), or only what is inside a value (`tags[0] = …`, `delete data.x`). Walked
+ * without recursion, so no depth of code overflows the stack.
  */
-function jsWrites(node: unknown): boolean {
-  if (!node || typeof node !== 'object') return false;
-  if (Array.isArray(node)) return node.some(jsWrites);
-  const n = node as JsNode;
-  const target = (n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : null) as JsNode | null;
-  if (target && target.type !== 'MemberExpression') return true;
-  if (n.type === 'Identifier' && (n.name === 'eval' || n.name === 'Function')) return true;
-  return Object.entries(n).some(([k, v]) => k !== 'loc' && typeof v === 'object' && jsWrites(v));
+function jsWrites(root: JsNode): { names: boolean; members: boolean } {
+  const stack: unknown[] = [root];
+  let members = false;
+  while (stack.length) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node)) {
+      stack.push(...node);
+      continue;
+    }
+    const n = node as JsNode;
+    const target = (n.type === 'AssignmentExpression' || n.type === 'ForInStatement' || n.type === 'ForOfStatement' ? n.left : n.type === 'UpdateExpression' || (n.type === 'UnaryExpression' && n.operator === 'delete') ? n.argument : null) as JsNode | null;
+    // A loop declaring its own variable (`for (const x of …)`) changes no other name.
+    if (target && target.type === 'MemberExpression') members = true;
+    else if (target && target.type !== 'VariableDeclaration') return { names: true, members };
+    if (n.type === 'Identifier' && (n.name === 'eval' || n.name === 'Function')) return { names: true, members };
+    for (const [k, v] of Object.entries(n)) if (k !== 'loc' && v && typeof v === 'object') stack.push(v);
+  }
+  return { names: false, members };
 }
 
 /**
  * Eleventy's JavaScript front matter (`---js`), read without running any of it: an object literal, or (Eleventy 3)
  * top-level `const`, `let` and `var` declarations, each giving a setting. Plain values are read as JSON's are; a value
- * worked out when it runs (a call, another name, a sum) is named as JavaScript the import can't read. Code that is no
- * declaration, or that changes a value, could set anything, a draft setting among them, so that can't be read either.
+ * worked out when it runs (a call, another name, a sum) is named as JavaScript the import can't read.
+ *
+ * An object literal's values are fixed once written. A declaration's are not: code that gives a name a new value, or
+ * that is no declaration at all, could change any `let` or `var` setting, a list's words, or whether the post is a draft
+ * (a name assigned without being declared is a setting too), so those can't be read either. A `const` can't change.
  */
 function readJs(src: string, body: string): Frontmatter {
   const uncertain = ['draft', 'published'];
   const unreadableJs: Frontmatter = { data: {}, problems: ['its settings are JavaScript the import can’t read'], unreadable: uncertain, script: uncertain, body };
-  const object = /^\s*\{/.test(src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''));
   const options = { ecmaVersion: 'latest', sourceType: 'module', allowAwaitOutsideFunction: true, allowReturnOutsideFunction: true } as const;
-  let entries: [JsNode | null, JsNode | null][];
-  let root: JsNode;
-  let other = false;
-  try {
-    if (object) {
-      // Eleventy reads an object literal as one value, as JSON is.
-      root = Parser.parseExpressionAt(`(${src}\n)`, 0, options) as unknown as JsNode;
-      const inner = (root.type === 'ParenthesizedExpression' ? root.expression : root) as JsNode;
-      if (inner.type !== 'ObjectExpression') return unreadableJs;
-      entries = (inner.properties as JsNode[]).map((p) => {
-        // A spread or a computed name can give any setting.
-        if (p.type !== 'Property' || p.computed) return (other = true), [null, null];
-        // A method or a name standing for its value is worked out when it runs.
-        return [p.key as JsNode, p.kind === 'init' && !p.method && !p.shorthand ? (p.value as JsNode) : null];
-      });
-    } else {
-      root = Parser.parse(src, options) as unknown as JsNode;
-      entries = [];
-      for (let s of root.body as JsNode[]) {
-        if (s.type === 'ExportNamedDeclaration' && s.declaration) s = s.declaration as JsNode;
-        if (s.type === 'EmptyStatement' || s.type === 'ImportDeclaration') continue;
-        if (s.type !== 'VariableDeclaration') {
-          // A function or class is a setting worked out when it runs; other code could set anything.
-          const id = s.id as JsNode | null | undefined;
-          if ((s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') && id) entries.push([id, null]);
-          else other = true;
-          continue;
-        }
-        for (const d of s.declarations as JsNode[]) {
-          if ((d.id as JsNode).type !== 'Identifier') other = true;
-          else entries.push([d.id as JsNode, (d.init as JsNode | null) ?? { type: 'Identifier', name: 'undefined' }]);
-        }
+  /** Each setting given: its name, its value (null: worked out when it runs), and whether code could change it. */
+  type Entry = { name: string; value: JsNode | null; fixed: boolean };
+  /** An object literal's settings; null when the block is not one, whole, and nothing else. */
+  const objectEntries = (): { entries: Entry[]; other: boolean } | null => {
+    // Eleventy reads an object literal as one value, as JSON is; a semicolon after it ends it.
+    const wrapped = `(${src.replace(/;[\s;]*$/, '')}\n)`;
+    let node: JsNode;
+    try {
+      node = Parser.parseExpressionAt(wrapped, 0, options) as unknown as JsNode;
+    } catch {
+      return null;
+    }
+    // The value must be the whole block: `{ … }); draft = true;` is more than an object.
+    if (node.type !== 'ObjectExpression' || /\S/.test(wrapped.slice(node.end as number).replace(/^\s*\)/, ''))) return null;
+    let other = false;
+    const entries: Entry[] = [];
+    for (const p of node.properties as JsNode[]) {
+      // A spread or a computed name can give any setting.
+      if (p.type !== 'Property' || p.computed) other = true;
+      else {
+        const k = p.key as JsNode;
+        // A method, a getter or a name standing for its value is worked out when it runs.
+        const plain = p.kind === 'init' && !p.method && !p.shorthand;
+        entries.push({ name: k.type === 'Identifier' ? (k.name as string) : String(k.value), value: plain ? (p.value as JsNode) : null, fixed: true });
       }
     }
-  } catch {
-    return unreadableJs;
-  }
+    // A spread or computed name may give any setting again, so none written beside one is sure.
+    return { entries: other ? entries.map((e) => ({ ...e, fixed: false })) : entries, other };
+  };
+  const declared = (): { entries: Entry[]; other: boolean; root: JsNode } => {
+    const root = Parser.parse(src, options) as unknown as JsNode;
+    const entries: Entry[] = [];
+    let other = false;
+    for (let s of root.body as JsNode[]) {
+      if (s.type === 'ExportNamedDeclaration' && s.declaration) s = s.declaration as JsNode;
+      if (s.type === 'EmptyStatement' || s.type === 'ImportDeclaration') continue;
+      if (s.type === 'VariableDeclaration') {
+        for (const d of s.declarations as JsNode[]) {
+          const id = d.id as JsNode;
+          if (id.type !== 'Identifier') other = true;
+          else entries.push({ name: id.name as string, value: (d.init as JsNode | null) ?? { type: 'Identifier', name: 'undefined' }, fixed: s.kind === 'const' });
+        }
+      } else if ((s.type === 'FunctionDeclaration' || s.type === 'ClassDeclaration') && s.id) {
+        // A function or class is a setting worked out when it runs.
+        entries.push({ name: (s.id as JsNode).name as string, value: null, fixed: true });
+      } else other = true;
+    }
+    return { entries, other, root };
+  };
+
   const data: Record<string, FrontValue> = {};
   const problems: string[] = [];
   const unreadable = new Set<string>();
   const computed = new Set<string>();
   const skipped = new Set<string>();
-  const given = new Set<string>();
-  for (const [k, v] of entries) {
-    if (!k) continue;
-    const name = k.type === 'Identifier' ? (k.name as string) : String(k.value);
-    const key = name.toLowerCase();
-    if (given.has(key)) {
-      problems.push(`${key} is given twice`);
-      unreadable.add(key);
-      computed.delete(key);
-      skipped.delete(key);
-      continue;
+  try {
+    const object = /^\s*\{/.test(src.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')) ? objectEntries() : null;
+    const read = object ?? declared();
+    const own = new Set(read.entries.map((e) => e.name));
+    // Code that can change a name's value makes `let` and `var` settings, and an undeclared draft setting, unsure; code
+    // that can change what is inside a value makes a list unsure.
+    const writes = object ? { names: false, members: false } : jsWrites((read as { root: JsNode }).root);
+    const changes = read.other || writes.names;
+    const given = new Set<string>();
+    const fixed = new Set<string>();
+    for (const { name, value: node, fixed: constant } of read.entries) {
+      const key = name.toLowerCase();
+      const value: JsValue = node ? jsValue(node, own) : { kind: 'computed' };
+      // A null gives nothing, as in JSON: the same name given again is no second value.
+      if (value.kind === 'none') continue;
+      if (given.has(key)) {
+        problems.push(`${key} is given twice`);
+        unreadable.add(key);
+        computed.delete(key);
+        skipped.delete(key);
+        continue;
+      }
+      given.add(key);
+      if ((constant || !changes) && !((changes || writes.members) && value.kind === 'plain' && Array.isArray(value.value))) fixed.add(key);
+      if (value.kind === 'plain') data[key] = value.value;
+      else if (value.kind === 'nested') (unreadable.add(key), skipped.add(key));
+      else if (value.kind === 'computed') {
+        problems.push(`its ${key} is set by JavaScript the import can’t read`);
+        unreadable.add(key);
+        computed.add(key);
+      }
     }
-    given.add(key);
-    const value: JsValue = v ? jsValue(v) : { kind: 'computed' };
-    if (value.kind === 'plain') data[key] = value.value;
-    else if (value.kind === 'nested') (unreadable.add(key), skipped.add(key));
-    else if (value.kind === 'computed') {
-      problems.push(`its ${key} is set by JavaScript the import can’t read`);
-      unreadable.add(key);
-      computed.add(key);
+    const unsure = [...given].filter((k) => !fixed.has(k) && !skipped.has(k) && !computed.has(k));
+    if (changes) unsure.push(...uncertain.filter((k) => !fixed.has(k) && !unsure.includes(k)));
+    if (unsure.length) {
+      problems.push('it runs JavaScript that could change its settings');
+      for (const k of unsure) unreadable.add(k), computed.add(k);
     }
-  }
-  if (other || jsWrites(root)) {
-    problems.push('it runs JavaScript the import can’t read');
-    for (const k of uncertain) unreadable.add(k), computed.add(k), skipped.delete(k);
+  } catch {
+    // Code Acorn can't read, or too deep to walk.
+    return unreadableJs;
   }
   for (const key of unreadable) delete data[key];
   return {
@@ -553,7 +600,8 @@ export function readFrontmatter(text: string): Frontmatter {
   const named = fence[2] === 'json';
   const mark = fence[2] ? '---' : fence[1];
   const lines = src.slice(fence[0].length).split('\n');
-  const end = lines.findIndex((l) => l.trim() === mark || (mark === '---' && l.trim() === '...'));
+  // JavaScript ends only at a `---` line of its own, as Eleventy reads it: an indented one, or `...`, is code.
+  const end = lines.findIndex((l) => (fence[2] && !named ? l.trimEnd() === '---' : l.trim() === mark || (mark === '---' && l.trim() === '...')));
   // Settings never closed can't be read, a draft setting among them included.
   if (end < 0) return { data: {}, problems: ['its frontmatter is never closed'], unreadable: ['draft', 'published'], body: src };
   const settings = lines.slice(0, end).join('\n');
