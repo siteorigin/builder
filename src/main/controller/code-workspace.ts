@@ -151,7 +151,8 @@ export class CodeWorkspace {
    */
   private async firstTest(s: ProjectSession, opening: string, path: string, made: CodeFileChange): Promise<CodeFileChange> {
     if (!made.ok) return made;
-    const set = await this.context.setUpVitest(s, opening);
+    // The file has changed whatever setting Vitest up comes to: a failure there is its warning, never the change's.
+    const set = await this.context.setUpVitest(s, opening).catch((e: unknown) => ({ ok: false, message: `Vitest, which runs the project’s tests, couldn’t be set up: ${e instanceof Error ? e.message : String(e)}`, warning: undefined }));
     const problem = set.ok ? set.warning : `${path} can’t be run yet. ${set.message ?? ''}`.trim();
     if (!problem) return made;
     return { ...made, warning: made.warning ? `${made.warning} ${problem}` : problem };

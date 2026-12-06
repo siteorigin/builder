@@ -4156,7 +4156,7 @@ export class Controller {
     const result = await this.commitPackageFiles(s, opening, before, npmrc, files, async () => (signal?.aborted ? 'Stopped before Vitest was set up.' : null));
     if (!result.ok) return result;
     // The package files changed; the website tools may not have been set up for them (npm couldn't download Vitest).
-    if (gone() || (await dependenciesReady(s.dir))) return { ok: true, changed: true, message: added };
+    if (gone() || (await dependenciesReady(s.dir).catch(() => false))) return { ok: true, changed: true, message: added };
     return { ok: true, changed: true, message: added, warning: 'Vitest was added, but the website tools couldn’t be set up for it yet: Project health says why.' };
   }
 

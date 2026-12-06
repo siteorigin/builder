@@ -572,7 +572,7 @@ describe('Vitest, given to a project with its first test (#3821)', () => {
     writeFileSync(join(dir, 'src', 'lib', 'helpers.ts'), 'export const one = 1;\n');
     npm.answer = addVitest;
     const hash = createHash('sha256').update('export const one = 1;\n').digest('hex');
-    expect(await c.renameCodeFile(opening, 'src/lib/helpers.ts', 'src/lib/helpers.test.ts', hash)).toMatchObject({ ok: true });
+    expect(await c.renameCodeFile(opening, 'src/lib/helpers.ts', 'src/lib/helpers.spec.js', hash)).toMatchObject({ ok: true });
     expect(npm.runs).toHaveLength(1);
     expect(JSON.parse(read('package.json')).scripts.test).toBe('vitest run');
   });
