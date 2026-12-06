@@ -29,7 +29,8 @@ const ENTRY = [
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(PostImportReviewModal, { preview, opening: 'w' })));",
   '};',
   'window.toasts = () => useStore.getState().toasts.map((t) => t.text);',
-  'window.post = () => useStore.getState().post;'
+  'window.post = () => useStore.getState().post;',
+  'window.view = () => { const s = useStore.getState(); return { modal: s.modal?.kind ?? null, pageId: s.pageId, post: s.post, leftTab: s.leftTab, postView: s.postView }; };'
 ].join('\n');
 
 /** The preload bridge: the import is recorded, and answered with `window.result`. */
@@ -240,6 +241,68 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     await mount(site, preview(true, { missing, missingCount: 1, downloads: { offered: 0, hosts: [], from: 'posts', downloaded: 0, failed: 1 } }));
     await importing();
     await expect.poll(() => page.locator('.import-result-lead').innerText()).toContain('1 picture was left out during review, as it could not be downloaded from the old site, so 2 posts show without it.');
+  });
+
+  describe('the result opens what the import brought (#3779)', () => {
+    const withBread = () =>
+      applyOperations(site, [
+        { type: 'collection.create', collectionId: 'posts', name: 'Posts', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/blog/' },
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_bread01', title: 'Bread', slug: 'bread' }
+      ]).state;
+    const view = () => page.evaluate(() => (globalThis as unknown as { view(): { modal: string | null; pageId: string | null; post: unknown; leftTab: string | null; postView: string } }).view());
+    const about = () => Object.values(site.pages).find((x) => x.id !== site.site.homePageId)!;
+    const brought = (): PostImportResult => ({ ok: true, imported: 1, importedPages: 1, pages: [{ kind: 'page', id: about().id, title: 'About us' }], pictureIssues: [{ kind: 'post', id: 'en_bread01', title: 'Bread' }], redirects: 2 });
+
+    it('stays after an import with pages, a post missing its picture and redirects, offering each', async () => {
+      const missing = [{ post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder' }];
+      await mount(withBread(), preview(false, { missing, missingCount: 1 }), brought());
+      await importing();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Review redirects' }).waitFor();
+      expect(await page.getByTestId('post-import-result-lead').innerText()).toBe('The import is done, but 1 missing picture was left out, so its post or page shows without it.');
+      expect(await dialog.getByRole('button', { name: 'Open About us' }).count()).toBe(1);
+      expect(await dialog.getByRole('button', { name: 'Open Bread' }).count()).toBe(1);
+      expect(await dialog.textContent()).toContain('2 old addresses now send visitors to their new ones.');
+      // Nothing is said twice: no notice beside the result.
+      expect(await toasts()).toEqual([]);
+    });
+
+    it('opens an imported page in the editor', async () => {
+      await mount(withBread(), preview(false), brought());
+      await importing();
+      await page.getByRole('button', { name: 'Open About us' }).click();
+      await expect.poll(view).toMatchObject({ modal: null, pageId: about().id });
+    });
+
+    it('opens a post that shows without its picture in the writer', async () => {
+      await mount(withBread(), preview(false), brought());
+      await importing();
+      await page.getByRole('button', { name: 'Open Bread' }).click();
+      await expect.poll(view).toMatchObject({ modal: null, post: { collectionId: 'posts', entryId: 'en_bread01' }, postView: 'write', leftTab: 'posts' });
+    });
+
+    it('opens Site settings at its redirects', async () => {
+      await mount(withBread(), preview(false), brought());
+      await importing();
+      await page.getByRole('button', { name: 'Review redirects' }).click();
+      await expect.poll(view).toMatchObject({ modal: null, leftTab: 'site' });
+    });
+
+    it('says a page gone since is no longer on the site, and stays', async () => {
+      await mount(withBread(), preview(false), { ...brought(), pages: [{ kind: 'page', id: 'pg_gone', title: 'Gone' }] });
+      await importing();
+      const before = (await view()).pageId;
+      await page.getByRole('button', { name: 'Open Gone' }).click();
+      await expect.poll(toasts).toEqual(['That page is no longer on the site.']);
+      expect(await view()).toMatchObject({ modal: 'post-import', pageId: before });
+    });
+
+    it('keeps the notice, and no dialog, for an import with nowhere to go next', async () => {
+      await mount(withBread(), preview(false), { ok: true, imported: 1, pages: [], pictureIssues: [], redirects: 0 });
+      await importing();
+      await expect.poll(toasts).toEqual(['Imported 1 post.']);
+      expect((await view()).modal).toBeNull();
+    });
   });
 
   it('is not offered when the blog is already there', async () => {

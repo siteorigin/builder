@@ -268,7 +268,7 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     // The same export again: every post is known, and skipping them is no change at all.
     const again = await review(c, file);
     expect(again).toMatchObject({ existing: 3, pictures: 0, problems: [], update: { posts: 3, problems: [] } });
-    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0 });
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0, pages: [], pictureIssues: [], redirects: 0 });
     expect(c.snapshot()!.revision).toBe(revision);
     expect(posts(c)).toEqual(before);
 
@@ -326,6 +326,7 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     const file = join(await exportFolder(), 'export.xml');
     const key = () => c.snapshot()!.workspaceKey;
     const pagesBefore = Object.keys(c.snapshot()!.state.pages);
+    const redirectsBefore = c.snapshot()!.state.site.redirects?.length ?? 0;
     const p = await review(c, file);
     expect(env.withPages).toEqual([true]);
     expect(p.pages.map((x) => [x.title, x.route, x.oldPath, !!x.existing])).toEqual([['About us', '/about/', '/about/', false]]);
@@ -335,6 +336,13 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(r).toMatchObject({ ok: true, imported: 3, updated: 0, importedPages: 1 });
     const about = Object.values(c.snapshot()!.state.pages).find((x) => x.route === '/about/')!;
     expect(about.title).toBe('About us');
+    // The result names the page to open, and counts the redirects it kept, as Site settings lists them (#3779).
+    expect(r.pages).toEqual([{ kind: 'page', id: about.id, title: 'About us' }]);
+    const summer = Object.values(c.snapshot()!.state.collections.posts.entries).find((e) => e.title === 'Summer plans')!;
+    expect(p.missing.map((m) => m.post)).toEqual(['Summer plans']);
+    expect(r.pictureIssues).toEqual([{ kind: 'post', id: summer.id, title: 'Summer plans' }]);
+    expect(r.redirects).toBe((c.snapshot()!.state.site.redirects?.length ?? 0) - redirectsBefore);
+    expect(r.redirects).toBe(5);
     expect(c.snapshot()!.history.undoLabel).toBe('Import 3 posts and a page');
     // Named, Posts brings them too: this one is already here.
     const named = await c.reviewPostImport('wordpress', key(), 'posts', file);
@@ -394,6 +402,13 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(r).toMatchObject({ ok: true, importedPages: 2 });
     expect(r.notes).toMatchObject([{ file: 'broken.jpg', posts: ['Visit', 'Visit'] }]);
     const state = c.snapshot()!.state;
+    // Both pages of that name show without it, each its own place to open (#3779).
+    const named = (route: string) => Object.values(state.pages).find((x) => x.route === route)!.id;
+    expect(r.pictureIssues).toEqual([
+      { kind: 'page', id: named('/visit/'), title: 'Visit' },
+      { kind: 'page', id: named('/about-shop/'), title: 'Visit' }
+    ]);
+    expect(r.pages?.map((x) => x.id)).toEqual([named('/visit/'), named('/about-shop/')]);
     const visit = Object.values(state.pages).find((x) => x.route === '/visit/')!;
     const shop = Object.values(state.assets.assets).find((a) => a.originalName === 'shop.jpg')!;
     expect(visit.seo.socialImage).toBe(shop.id);
