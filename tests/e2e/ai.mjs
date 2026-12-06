@@ -73,7 +73,7 @@ async function followRun(prompt, shot, send, whileRunning) {
   const t0 = Date.now();
   await send();
   if (whileRunning) {
-    await win.locator('.run-strip[data-run-id]').waitFor({ timeout: 30000 });
+    await win.locator('.run-strip[data-run-id]').first().waitFor({ timeout: 30000 });
     await whileRunning();
   }
   await eventually(async () => assert.ok((await win.locator('.result-card').count()) > before, 'the run finishes with a result card'), 300000, 500);
