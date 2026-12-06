@@ -33,11 +33,20 @@ vi.mock('electron', () => ({
 // The import reader, read here rather than in its own process, with what the controller hands it.
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
-  const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[]) => {
+  const { ReadStopped } = await import('../../src/main/posts-import/client');
+  type Options = import('../../src/main/posts-import/client').ReadOptions;
+  const read = async (_kind: string, file: string, pages: never, known: never, withPages?: boolean, postTypes?: string[], opts: Options = {}) => {
     env.withPages.push(!!withPages);
     env.postTypes.push(postTypes);
-    // A test holds a read open to change the project meanwhile.
-    await env.hold?.();
+    opts.onProgress?.({ phase: 'parse', done: 1, total: 2 });
+    // A test holds a read open to change the project meanwhile; a cancel ends it, as it ends the reader (#3691).
+    if (env.hold) {
+      const held = env.hold();
+      await new Promise<void>((resolve, reject) => {
+        void held.then(resolve);
+        opts.signal?.addEventListener('abort', () => reject(new ReadStopped('The import was stopped.')));
+      });
+    }
     // Sent from the reader's process, as plain data.
     if (env.source) return structuredClone(await env.source());
     return readWordPress(file, pages, undefined, known, withPages, postTypes);
@@ -501,6 +510,77 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     go();
     expect(await stale).toEqual({ ok: false });
     expect(await c.commitPostImport(next.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
+  });
+});
+
+describe('a long read (#3691)', { timeout: 60_000 }, () => {
+  it('reports how far a read has got by its request, and a cancel ends it at once, leaving the next import to start cleanly', async () => {
+    const c = await open();
+    const sent: Array<{ requestId: string; name: string; progress: unknown }> = [];
+    c.send = (channel: string, payload?: unknown) => void (channel === 'posts:readProgress' && sent.push(payload as (typeof sent)[number]));
+    const key = c.snapshot()!.workspaceKey;
+    const file = join(await exportFolder(), 'export.xml');
+    let release: (() => void) | undefined;
+    env.hold = () => new Promise<void>((res) => (release = res));
+    const reading = c.reviewPostImport('wordpress', key, null, file, 'read-1');
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    // Said before the reader starts, then as the reader reports.
+    expect(sent).toEqual([
+      { requestId: 'read-1', name: 'export.xml', progress: { phase: 'file', done: 0 } },
+      { requestId: 'read-1', name: 'export.xml', progress: { phase: 'parse', done: 1, total: 2 } }
+    ]);
+    let settled = false;
+    void reading.then(() => (settled = true));
+    // Another read's cancel leaves this one reading.
+    c.stopPostRead('read-0');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled).toBe(false);
+    // Cancelled: it ends without the reader ever finishing, with nothing to say, and leaves no review behind.
+    c.stopPostRead('read-1');
+    expect(await reading).toEqual({ ok: false });
+    env.hold = undefined;
+    const next = await c.reviewPostImport('wordpress', key, null, file, 'read-2');
+    if (!next.ok) throw new Error(next.message);
+    // Once read, it says its review is being prepared; nothing more of the cancelled read is said.
+    expect(sent.filter((e) => e.requestId === 'read-2').map((e) => e.progress)).toEqual([{ phase: 'file', done: 0 }, { phase: 'parse', done: 1, total: 2 }, null]);
+    expect(sent.filter((e) => e.requestId === 'read-1')).toHaveLength(2);
+    expect(await c.commitPostImport(next.preview.id, key, false)).toMatchObject({ ok: true, imported: 3 });
+  });
+
+  it('ends a read again as soon as its review is cancelled, saying its progress by the review', async () => {
+    const c = await open();
+    const sent: Array<{ requestId: string; progress: unknown }> = [];
+    c.send = (channel: string, payload?: unknown) => void (channel === 'posts:readProgress' && sent.push(payload as (typeof sent)[number]));
+    const key = c.snapshot()!.workspaceKey;
+    const file = join(await exportFolder(), 'export.xml');
+    const r = await c.reviewPostImport('wordpress', key, null, file);
+    if (!r.ok) throw new Error(r.message);
+    // Without a request of its own, the first read said nothing.
+    expect(sent).toEqual([]);
+    let release: (() => void) | undefined;
+    env.hold = () => new Promise<void>((res) => (release = res));
+    const again = c.refreshPostImport(r.preview.id, key, ['post']);
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(sent.map((e) => e.requestId)).toEqual([r.preview.id, r.preview.id]);
+    c.cancelPostImport(r.preview.id);
+    // Ended without the reader ever finishing.
+    expect(await again).toEqual({ ok: false });
+    env.hold = undefined;
+    expect(await c.commitPostImport(r.preview.id, key, false)).toMatchObject({ ok: false });
+  });
+
+  it('ends an earlier review’s read as soon as another review begins', async () => {
+    const c = await open();
+    const key = c.snapshot()!.workspaceKey;
+    const file = join(await exportFolder(), 'export.xml');
+    let release: (() => void) | undefined;
+    env.hold = () => new Promise<void>((res) => (release = res));
+    const first = c.reviewPostImport('wordpress', key, null, file, 'read-1');
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    env.hold = undefined;
+    // The chooser is answered with nothing: the earlier read is ended all the same, never left to run on.
+    expect(await c.reviewPostImport('wordpress', key, null)).toEqual({ ok: false });
+    expect(await first).toEqual({ ok: false });
   });
 });
 

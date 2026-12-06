@@ -1,9 +1,12 @@
 /**
  * The main process's side of the import reader: each read runs in a utility process of its own, which is ended as
- * soon as it answers, fails, or takes too long, so a damaged or hostile file can never hold the editor up. A read
- * the project no longer wants (it closed, the app is quitting) is ended with `stop()`.
+ * soon as it answers, fails, or stops making progress, so a damaged or hostile file can never hold the editor up. A
+ * read that keeps reporting progress may take as long as it needs (#3691): a backup of a large site takes minutes. A
+ * read the author cancels (its `signal`) or the project no longer wants (it closed, the app is quitting, `stop()`) is
+ * ended too, its process with it.
  */
 import { basename } from 'node:path';
+import { POST_READ_PHASES, type PostReadProgress } from '@shared/api';
 import type { RichPages } from '@shared/richtext';
 import type { KnownPosts, ParsedSource, SourceKind, SourcePost } from './source';
 
@@ -30,12 +33,64 @@ export interface ReadStats {
   peakRss: number;
 }
 /**
- * The reader's messages for a read: its posts in batches as they are read, then its answer (holding the posts read
- * after the last batch), and, when asked for, what the read cost.
+ * How far a read has got, as the reader reports it while it works (#3691). A report that moves on (a later step begun, or
+ * more of one done) also says the reader is still making progress: one that has not moved on for longer than the
+ * client's `idleMs` is ended.
  */
-export type ReadReply = { id: number; posts: SourcePost[] } | { id: number; ok: true; source: ParsedSource } | { id: number; ok: false; error: string } | { id: number; stats: ReadStats };
+export type ReadProgress = PostReadProgress;
+const PHASES: ReadonlySet<string> = new Set<string>(POST_READ_PHASES);
+const stepOf = (p: ReadProgress) => POST_READ_PHASES.indexOf(p.phase);
+/** Whether `p` moves on from `last`: a later step, or more of the same one. Going back to a step is never moving on. */
+export const movesOn = (p: ReadProgress, last: ReadProgress | null) => !last || stepOf(p) > stepOf(last) || (p.phase === last.phase && p.done > last.done);
+const count = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+/** A report as the reader may send it, or null for anything else. */
+function progressOf(p: unknown): ReadProgress | null {
+  if (!p || typeof p !== 'object') return null;
+  const { phase, done, total } = p as Record<string, unknown>;
+  if (typeof phase !== 'string' || !PHASES.has(phase) || !count(done)) return null;
+  const known = count(total) && total > 0;
+  return { phase: phase as ReadProgress['phase'], done: known ? Math.min(done, total) : done, ...(known ? { total } : {}) };
+}
+/**
+ * The reader's messages for a read: its progress and its posts in batches as they are read, then its answer (holding
+ * the posts read after the last batch), and, when asked for, what the read cost.
+ */
+export type ReadReply = { id: number; progress: ReadProgress } | { id: number; posts: SourcePost[] } | { id: number; ok: true; source: ParsedSource } | { id: number; ok: false; error: string } | { id: number; stats: ReadStats };
 /** How long a reader that answered is left for the report of what its read cost, when one was asked for. */
 const STATS_WAIT_MS = 1000;
+/** How long a reader may go without moving on (progress, posts or its answer) before its read is ended as stuck. */
+export const READ_IDLE_MS = 60_000;
+
+/** The most often the reader reports progress within one step: a new step is said at once. */
+export const PROGRESS_EVERY_MS = 250;
+
+/**
+ * The reader's side: `send` told of a read's progress at most every `everyMs` within a step, and at once for a step
+ * begun, so a reader that reports from a tight loop costs nothing much (#3691). A report that does not move on is
+ * never sent.
+ */
+export function throttledProgress(send: (progress: ReadProgress) => void, now: () => number = () => performance.now(), everyMs = PROGRESS_EVERY_MS): (progress: ReadProgress) => void {
+  let last: ReadProgress | null = null;
+  let at = 0;
+  return (p) => {
+    if (!movesOn(p, last)) return;
+    if (last && p.phase === last.phase && now() - at < everyMs) return;
+    last = p;
+    at = now();
+    send(p);
+  };
+}
+
+/** A read ended because the author cancelled it or the project no longer wants it, not because of the source. */
+export class ReadStopped extends Error {}
+
+/** What a read reports as it goes, and what cancels it. */
+export interface ReadOptions {
+  /** Each progress report, in order, until the read settles. */
+  onProgress?: (progress: ReadProgress) => void;
+  /** Aborted: the read ends at once, rejecting with ReadStopped, and its reader process is ended. */
+  signal?: AbortSignal;
+}
 
 /** The reader process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface ReaderHandle {
@@ -48,14 +103,14 @@ export interface ReaderHandle {
 
 export interface SourceReader {
   /** The posts in `path`, and with `withPages` a WordPress export's pages. Rejects with a reason the author can read. */
-  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean, postTypes?: string[]): Promise<ParsedSource>;
-  /** End every read in progress; each rejects. */
+  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean, postTypes?: string[], opts?: ReadOptions): Promise<ParsedSource>;
+  /** End every read in progress; each rejects with ReadStopped. */
   stop(): void;
 }
 
-export function createSourceReader(spawn: () => ReaderHandle, opts: { timeoutMs?: number; onStats?: (stats: ReadStats) => void } = {}): SourceReader {
-  const timeoutMs = opts.timeoutMs ?? 60_000;
-  const live = new Map<ReaderHandle, (why: string) => void>();
+export function createSourceReader(spawn: () => ReaderHandle, opts: { idleMs?: number; onStats?: (stats: ReadStats) => void } = {}): SourceReader {
+  const idleMs = opts.idleMs ?? READ_IDLE_MS;
+  const live = new Map<ReaderHandle, () => void>();
   let ids = 0;
   const end = (w: ReaderHandle) => {
     live.delete(w);
@@ -67,9 +122,10 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { timeoutMs?
     }
   };
   return {
-    read(kind, path, pages, known, withPages, postTypes) {
+    read(kind, path, pages, known, withPages, postTypes, { onProgress, signal } = {}) {
       const name = basename(path);
       return new Promise<ParsedSource>((resolve, reject) => {
+        if (signal?.aborted) return reject(new ReadStopped('The import was stopped.'));
         const id = ++ids;
         let w: ReaderHandle;
         try {
@@ -87,6 +143,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { timeoutMs?
           if (done) return;
           done = true;
           clearTimeout(timer);
+          signal?.removeEventListener('abort', cancel);
           received.length = 0;
           if (linger) {
             live.delete(w);
@@ -98,11 +155,29 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { timeoutMs?
           settle();
         };
         const fail = (why: string) => finish(() => reject(new Error(why)));
-        const timer = setTimeout(() => fail(`${name} took too long to read, so it was stopped. It may be damaged, or larger than an import can read.`), timeoutMs);
-        live.set(w, fail);
+        const cancel = () => finish(() => reject(new ReadStopped('The import was stopped.')));
+        // Ended only once the reader has not moved on for `idleMs`: each step forward starts the wait again. The same
+        // report said again, or an earlier step, is not a step on, so a reader stuck in a loop that keeps saying either
+        // is still ended.
+        const stuck = () => fail(`${name} stopped being read: the reader made no progress for ${Math.round(idleMs / 1000)} seconds, so it was ended. The file may be damaged.`);
+        let timer = setTimeout(stuck, idleMs);
+        const alive = () => {
+          clearTimeout(timer);
+          timer = setTimeout(stuck, idleMs);
+        };
+        let last: ReadProgress | null = null;
+        live.set(w, cancel);
+        signal?.addEventListener('abort', cancel, { once: true });
         w.on('message', (m) => {
           if (!m || m.id !== id) return;
-          if ('stats' in m) {
+          if ('progress' in m) {
+            if (done) return;
+            const p = progressOf(m.progress);
+            if (!p || !movesOn(p, last)) return;
+            last = p;
+            alive();
+            onProgress?.(p);
+          } else if ('stats' in m) {
             if (lingering === undefined) return;
             clearTimeout(lingering);
             lingering = undefined;
@@ -111,6 +186,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { timeoutMs?
           } else if ('posts' in m) {
             if (done) return;
             if (!Array.isArray(m.posts)) return fail(`${name} could not be read.`);
+            if (m.posts.length) alive();
             for (const p of m.posts) received.push(p);
           } else if (m.ok && m.source && Array.isArray(m.source.posts) && Array.isArray(m.source.media)) {
             const source = received.length ? { ...m.source, posts: [...received, ...m.source.posts] } : m.source;
@@ -128,7 +204,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { timeoutMs?
       });
     },
     stop() {
-      for (const fail of [...live.values()]) fail('The import was stopped.');
+      for (const cancel of [...live.values()]) cancel();
     }
   };
 }

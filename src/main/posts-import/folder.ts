@@ -23,7 +23,7 @@ import { readFrontmatter, type FrontValue, type Frontmatter } from './markdown';
 import { MediaTable, segmentsWithin } from './media';
 import { isInsideRoot, readContained } from './files';
 import { folderLookup } from './pictures';
-import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_BATCH, importedFolderId, type ParsedSource, type SourcePost, type SourceTerm } from './source';
+import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_BATCH, importedFolderId, type ParsedSource, type ReportProgress, type SourcePost, type SourceTerm } from './source';
 import { linkNotes, pageLink, postLink, reportNotes, splitHref } from './notes';
 import { readTemplates, templateNotes } from './templates';
 
@@ -93,6 +93,8 @@ interface Walk {
   bundles: boolean;
   /** Folders not looked into, by their paths from the chosen folder. */
   skip: string[];
+  /** Told of each folder listed, with how many entries it holds, as the folder is looked through (#3691): the folder itself counts too, so a listing of an empty one is a step on. */
+  listed?: (entries: number) => void;
 }
 
 /**
@@ -101,18 +103,18 @@ interface Walk {
  * even one that also holds a `_posts` folder (an archive with an old site inside it). A posts folder that cannot be
  * listed is said in `skipped`.
  */
-async function findPosts(root: string, realRoot: string, skipped: string[]): Promise<{ found: Found[]; over: number }> {
+async function findPosts(root: string, realRoot: string, skipped: string[], listed?: (entries: number) => void): Promise<{ found: Found[]; over: number }> {
   const top = (await fs.readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isFile()).map((e) => e.name);
   const site = top.some((n) => SITE_CONFIG.test(n));
   const hugo = top.some((n) => HUGO_CONFIG.test(n)) || (top.some((n) => OLD_HUGO_CONFIG.test(n)) && !top.some((n) => OTHER_CONFIG.test(n)));
   // A site known to be another generator's is read as that one lays it out, whatever its folders are named.
   const bundledAt = (at: string[]) => hugo || (!site && at.join('/').startsWith('content/post'));
-  const own = await findPostsIn(root, [], skipped, { deep: false, bundles: hugo, skip: [] });
+  const own = await findPostsIn(root, [], skipped, { deep: false, bundles: hugo, skip: [], listed });
   const ownPosts = !site && own.found.some((f) => !INDEX.test(f.rel));
   if (!ownPosts) {
     const jekyll = top.some((n) => JEKYLL_CONFIG.test(n));
     if (jekyll) {
-      const posts = await findJekyllPosts(root, realRoot, skipped);
+      const posts = await findJekyllPosts(root, realRoot, skipped, listed);
       if (posts.found.length) return posts;
     }
     // Jekyll's `_posts` has been looked in already.
@@ -122,7 +124,7 @@ async function findPosts(root: string, realRoot: string, skipped: string[]): Pro
       const real = await fs.realpath(join(root, ...at)).catch(() => null);
       if (!real || !isInsideRoot(realRoot, real)) continue;
       try {
-        const posts = await findPostsIn(root, at, skipped, { deep: true, bundles: bundledAt(at), skip: [] }, real);
+        const posts = await findPostsIn(root, at, skipped, { deep: true, bundles: bundledAt(at), skip: [], listed }, real);
         if (posts.found.length) return posts;
       } catch (e) {
         skipped.push(`${at.join('/')}: it could not be read (${(e as Error).message}).`);
@@ -132,15 +134,16 @@ async function findPosts(root: string, realRoot: string, skipped: string[]): Pro
   // The folder itself, all the way down: an old site's posts folder inside it stays that site's, and a site's themes
   // and the code it borrows hold examples, not its posts.
   const skip = ownPosts ? POST_FOLDERS.map((at) => at.join('/')) : site ? ['themes', 'vendor'] : [];
-  return findPostsIn(root, [], skipped, { deep: true, bundles: hugo, skip });
+  return findPostsIn(root, [], skipped, { deep: true, bundles: hugo, skip, listed });
 }
 
 /** A Jekyll site's posts: its `_posts`, and each category folder's own (`movies/horror/_posts`). */
-async function findJekyllPosts(root: string, realRoot: string, skipped: string[]): Promise<{ found: Found[]; over: number }> {
+async function findJekyllPosts(root: string, realRoot: string, skipped: string[], listed?: (entries: number) => void): Promise<{ found: Found[]; over: number }> {
   const folders: string[][] = [['_posts']];
   let seen = 0;
   const look = async (at: string[]): Promise<void> => {
     const entries = await fs.readdir(join(root, ...at), { withFileTypes: true }).catch(() => []);
+    listed?.(entries.length + 1);
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
       if (!e.isDirectory() || ++seen > MAX_FOLDER_ENTRIES) continue;
       if (e.name === '_posts' && at.length) folders.push([...at, e.name]);
@@ -154,7 +157,7 @@ async function findJekyllPosts(root: string, realRoot: string, skipped: string[]
     const real = await fs.realpath(join(root, ...at)).catch(() => null);
     if (!real || !isInsideRoot(realRoot, real)) continue;
     try {
-      const posts = await findPostsIn(root, at, skipped, { deep: true, bundles: false, skip: [] }, real);
+      const posts = await findPostsIn(root, at, skipped, { deep: true, bundles: false, skip: [], listed }, real);
       const room = MAX_IMPORT_POSTS - found.length;
       found.push(...posts.found.slice(0, room));
       over += posts.over + Math.max(0, posts.found.length - room);
@@ -176,7 +179,11 @@ async function findPostsIn(root: string, at: string[], skipped: string[], walk: 
   let seen = 0;
   let cut = false;
   const add = (f: Found) => (found.length < MAX_IMPORT_POSTS ? found.push(f) : over++);
-  const list = async (path: string) => (await fs.readdir(path, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const list = async (path: string) => {
+    const entries = await fs.readdir(path, { withFileTypes: true });
+    walk.listed?.(entries.length + 1);
+    return entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  };
   const post = (segs: string[], name: string) => {
     const index = INDEX.test(name) && segs.length > at.length;
     add({ rel: [...segs, name].join('/'), dir: segs, stem: index ? segs[segs.length - 1] : name.replace(MARKDOWN, '') });
@@ -439,11 +446,14 @@ function termList(v: FrontValue | undefined, spaces: boolean): SourceTerm[] {
  * The posts of the Markdown folder `root`. With `emit`, posts are handed to it in batches as they are read
  * (POSTS_PER_BATCH at a time, in order), and the source returned holds only those read after the last batch.
  */
-export async function readMarkdownFolder(root: string, pages: RichPages, emit?: (posts: SourcePost[]) => void): Promise<ParsedSource> {
+export async function readMarkdownFolder(root: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, progress?: ReportProgress): Promise<ParsedSource> {
   const realRoot = await fs.realpath(root);
   const label = basename(root);
   const skipped: string[] = [];
-  const { found, over } = await findPosts(root, realRoot, skipped);
+  // The files and folders looked through: how many there are is known only once they all have been.
+  let looked = 0;
+  progress?.({ phase: 'folder', done: 0 });
+  const { found, over } = await findPosts(root, realRoot, skipped, progress && ((n) => progress({ phase: 'folder', done: (looked += n) })));
   if (!found.length) throw new Error(`${label} has no Markdown posts (.md or .mdx files) in it. Choose the site’s folder, or the folder that holds its posts.`);
   const lookup = folderLookup(root, realRoot);
   const media = new MediaTable(lookup);
@@ -451,6 +461,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   let total = 0;
   const read: Array<{ f: Found; key: string; text: string; notUtf8: boolean }> = [];
   for (const [n, f] of found.entries()) {
+    progress?.({ phase: 'files', done: n, total: found.length });
     try {
       const bytes = await readContained(realRoot, join(root, f.rel), MAX_MARKDOWN_FILE_BYTES);
       total += bytes.length;
@@ -476,7 +487,9 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   }
   const slugs = new Map<string, string | null>();
   const byAddress = new Map<string, string | null>();
-  const fronts = read.map((r) => {
+  // Each post's settings are read before any post is: a step of its own (#3691).
+  const fronts = read.map((r, n) => {
+    progress?.({ phase: 'index', done: n, total: read.length });
     const fm = readFrontmatter(r.text);
     const named = DATED_NAME.exec(r.f.stem);
     // A day the calendar has, or none: `2023-02-30-notes.md` is named, not dated.
@@ -501,7 +514,9 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     posts.push(post);
     if (emit && posts.length >= POSTS_PER_BATCH) emit(posts.splice(0, posts.length));
   };
+  const toRead = fronts.length;
   while (fronts.length) {
+    progress?.({ phase: 'items', done: toRead - fronts.length, total: toRead });
     const { f, key, fm, slug, old, dated, notUtf8 } = fronts.shift()!;
     const report = emptyReport();
     const notes: string[] = notUtf8 ? ['It is not saved as UTF-8 text, so some of its letters may have come out wrong. Check its text, or save the file as UTF-8 and import it again.'] : [];
@@ -681,7 +696,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       notes
     });
   }
-  await media.resolve();
+  await media.resolve(progress);
   if (over) skipped.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
   return { kind: 'markdown', label, pictures: lookup.origin, folder: importedFolderId(realRoot), posts, media: media.items, skipped };
 }

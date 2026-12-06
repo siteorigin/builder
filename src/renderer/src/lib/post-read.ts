@@ -1,0 +1,83 @@
+/**
+ * An import's read for its review, while it is under way (#3691): what the editor says of how far it has got, and the
+ * author's Cancel. The read itself is the main process's (BuilderApi.project.reviewPostImport); the store's `postRead`
+ * holds what it last said, for the status bar to show wherever the import was asked from.
+ */
+import type { PostImportKind, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import { api, getState, setState } from '../store';
+
+const count = (n: number) => n.toLocaleString('en-US');
+const share = (p: PostReadProgress) => (p.total ? ` · ${Math.min(100, Math.floor((p.done / p.total) * 100))}%` : '');
+const outOf = (p: PostReadProgress) => (p.total ? `${count(p.done)} of ${count(p.total)}` : count(p.done));
+
+/** How far a read has got, in words: the step it is on and how much of it is done. Null: read, the review being prepared. */
+export function postReadProgressText(p: PostReadProgress | null, kind: PostImportKind): string {
+  if (!p) return 'Preparing the review';
+  switch (p.phase) {
+    case 'file':
+      return `Opening the file${share(p)}`;
+    case 'parse':
+      return `Reading the export${share(p)}`;
+    case 'items':
+      return `Reading ${kind === 'wordpress' ? 'posts and pages' : 'posts'} · ${outOf(p)}`;
+    case 'folder':
+      return `Looking through the folder · ${count(p.done)} ${p.done === 1 ? 'file or folder' : 'files and folders'}`;
+    case 'files':
+      return `Reading post files · ${outOf(p)}`;
+    case 'index':
+      return `Sorting out what is there · ${outOf(p)}`;
+    case 'pictures':
+      return `Looking for the pictures · ${outOf(p)}`;
+  }
+}
+
+/** Reads the author cancelled, or another read took the place of: whatever their review answers is no one's. */
+const cancelled = new Set<string>();
+/**
+ * The read the main process has taken on most recently, known by its first report: it reads one at a time, and a read
+ * it takes on ends any earlier one. A read it refuses never reports, so it takes nothing's place.
+ */
+let following: string | null = null;
+let seq = 0;
+
+/**
+ * Read for a review with `read(requestId)`, keeping the store's `postRead` up to date with how far it has got while it
+ * runs, for the project open as `opening`. Answers what `read` does, or null when the author cancelled it meanwhile:
+ * a review that came anyway has been let go of.
+ */
+export async function withPostRead<R extends { ok: boolean; preview?: { id: string } }>(opening: string, kind: PostImportKind, read: (requestId: string) => Promise<R>): Promise<R | null> {
+  const requestId = `post-read-${Date.now().toString(36)}-${++seq}`;
+  const off = api.on('posts:readProgress', (e: PostReadProgressEvent) => {
+    if (e.requestId !== requestId || cancelled.has(requestId)) return;
+    // Taken on: an earlier read under way has been ended there, and whatever review it still answers is no one's.
+    if (following !== requestId) {
+      if (following) cancelled.add(following);
+      following = requestId;
+    }
+    setState({ postRead: { opening, requestId, kind, name: e.name, progress: e.progress } });
+  });
+  let r: R;
+  let dropped: boolean;
+  try {
+    r = await read(requestId);
+  } finally {
+    off();
+    // Only this read's own: never one a later read holds.
+    if (following === requestId) following = null;
+    if (getState().postRead?.requestId === requestId) setState({ postRead: null });
+    dropped = cancelled.delete(requestId);
+  }
+  if (!dropped) return r;
+  // Cancelled as its review came: it goes too.
+  if (r.ok && r.preview) void api.project.cancelPostImport(r.preview.id);
+  return null;
+}
+
+/** Cancel the import being read: its reader is ended, and its review, if it comes anyway, is let go of. */
+export function cancelPostRead(): void {
+  const read = getState().postRead;
+  if (!read) return;
+  cancelled.add(read.requestId);
+  setState({ postRead: null });
+  void api.project.stopPostRead(read.requestId);
+}

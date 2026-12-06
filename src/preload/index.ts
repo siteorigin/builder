@@ -32,7 +32,7 @@ const invoke = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(c
 const releaseGate = createReleaseGate(() => webFrame.clearCache());
 const opening = (channel: string) => releaseGate.during(invoke(channel));
 ipcRenderer.on('project:closed', () => releaseGate.closed());
-const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'hosting:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:view-command', 'menu:history', 'menu:paste-plain', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:downloading', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'remote:undone', 'notes:changed', 'library:changed', 'packs:changed', 'preview:reduced-motion-lost']);
+const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'posts:readProgress', 'hosting:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:view-command', 'menu:history', 'menu:paste-plain', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:downloading', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'remote:undone', 'notes:changed', 'library:changed', 'packs:changed', 'preview:reduced-motion-lost']);
 
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
@@ -95,6 +95,7 @@ const api: BuilderApi = {
     refreshPostImport: invoke('project:refreshPostImport'),
     commitPostImport: invoke('project:commitPostImport'),
     cancelPostImport: invoke('project:cancelPostImport'),
+    stopPostRead: invoke('project:stopPostRead'),
     readRecordFile: invoke('project:readRecordFile'),
     exportCollectionCsv: invoke('project:exportCollectionCsv'),
     fontFile: invoke('project:fontFile'),

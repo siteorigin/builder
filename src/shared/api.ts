@@ -1822,6 +1822,30 @@ export interface SavedInsertResult extends ComponentImportResult {
 /** Where posts are imported from (#399): a WordPress export (.xml) or a folder of Markdown posts. */
 export type PostImportKind = 'wordpress' | 'markdown';
 
+/**
+ * The steps of an import's read, in the order a read takes them (#3691): a reader skips those it has no use for, and
+ * never goes back to one. `file`: bytes of the file read; `folder`: files and folders looked through; `parse`:
+ * characters of the export's XML read; `files`: post files read; `index`: entries sorted out before their posts are
+ * read; `items`: posts and pages read; `pictures`: the pictures the posts show, looked for.
+ */
+export const POST_READ_PHASES = ['file', 'folder', 'parse', 'files', 'index', 'items', 'pictures'] as const;
+/** How far an import's read has got (#3691): the step it is on, and how much of it is done, out of `total` when known. */
+export interface PostReadProgress {
+  phase: (typeof POST_READ_PHASES)[number];
+  done: number;
+  total?: number;
+}
+/**
+ * A `posts:readProgress` event: read `requestId` (the one reviewPostImport was given, or the review being read again)
+ * of the file or folder `name` reports how far it has got, or with null that its reading is over and its review is
+ * being prepared.
+ */
+export interface PostReadProgressEvent {
+  requestId: string;
+  name: string;
+  progress: PostReadProgress | null;
+}
+
 /** One post as the import's review shows it, before anything is imported. */
 export interface PostImportPreviewPost {
   title: string;
@@ -2617,20 +2641,27 @@ export interface BuilderApi {
     /**
      * Choose a WordPress export or a folder of Markdown posts and read it, writing nothing: what importing it into
      * collection `collectionId` of the project open as `opening` would do (null: Posts, which the import makes when the
-     * project has none). The review holds until it is imported, cancelled, or another takes its place.
+     * project has none). The review holds until it is imported, cancelled, or another takes its place. With `requestId`,
+     * the read's progress comes as `posts:readProgress` events carrying it, and stopPostRead(requestId) cancels it (#3691).
      */
-    reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null): Promise<PostImportReviewResult>;
+    reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, requestId?: string): Promise<PostImportReviewResult>;
     /**
      * Read review `id`'s WordPress export again, bringing post types `postTypes` (#2132), into the same collection: a new
      * review takes its place once it is ready. Refused, with review `id` still the one to import, when it can't be read.
      * With `download`, the pictures review `id` offered to download for that way of importing the posts already here
-     * are downloaded from the old site first (#2131): the only way an import asks the web for anything.
+     * are downloaded from the old site first (#2131): the only way an import asks the web for anything. The read's
+     * progress comes as `posts:readProgress` events carrying `id`, and cancelPostImport(id) stops it (#3691).
      */
     refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean, replaceStarter?: string[]): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
-    /** Forget review `id`: nothing of it is imported. */
+    /** Forget review `id`: nothing of it is imported, and a read of it again in progress is stopped. */
     cancelPostImport(id: string): Promise<void>;
+    /**
+     * Cancel read `requestId` asked for with reviewPostImport (#3691): its reader is ended, and the review answers
+     * `{ ok: false }` with nothing to say. A read already over, or another's, is left alone.
+     */
+    stopPostRead(requestId: string): Promise<void>;
     /**
      * Choose a spreadsheet (.csv) or JSON file of records for collection `collectionId` of the project open as
      * `opening`, and read it as a table, writing nothing. The editor maps its columns and commits the import.
@@ -3230,6 +3261,8 @@ export interface BuilderApi {
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;
   /** A website export moved on to another stage (BuilderApi.project.exportStatic, #1891). */
   on(channel: 'export:progress', cb: (p: ExportProgress) => void): () => void;
+  /** An import's read moved on (BuilderApi.project.reviewPostImport and refreshPostImport, #3691). */
+  on(channel: 'posts:readProgress', cb: (p: PostReadProgressEvent) => void): () => void;
   /** A publish to a hosting provider moved on to another stage (BuilderApi.project.hostingPublish, #2492). */
   on(channel: 'hosting:progress', cb: (p: HostingProgress) => void): () => void;
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
