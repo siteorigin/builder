@@ -148,9 +148,12 @@ describe('postToFrame', () => {
   it('sends nothing to a frame still showing its first blank document, which is the editor\'s own origin (#3767)', () => {
     // A new frame holds about:blank, inheriting the editor's origin, until the preview's page arrives: a post for the
     // preview's origin is dropped there, with a console warning on every project opened.
-    const blank = { postMessage: vi.fn(), location: { origin: 'app://editor' } };
-    postToFrame({ contentWindow: blank }, ORIGIN, SESSION, 'mode', { mode: 'edit' });
-    expect(blank.postMessage).not.toHaveBeenCalled();
+    // The packaged editor's origin, the dev server's, and an opaque one.
+    for (const origin of ['app://editor', 'http://localhost:5173', 'null']) {
+      const blank = { postMessage: vi.fn(), location: { origin } };
+      postToFrame({ contentWindow: blank }, ORIGIN, SESSION, 'mode', { mode: 'edit' });
+      expect(blank.postMessage, origin).not.toHaveBeenCalled();
+    }
   });
 
   it('sends to a frame whose document the editor cannot read: another origin, as the preview page is', () => {

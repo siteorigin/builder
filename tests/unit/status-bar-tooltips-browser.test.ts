@@ -123,9 +123,14 @@ describe.skipIf(!browserInstalled)('Status bar tooltips (#2967)', { timeout: 60_
     expect(await page.locator('.status-bar button.preview-status').count()).toBe(0);
     await set({ runtime: { state: 'ready', url: 'http://127.0.0.1:5173/' } });
     expect(await status.innerText()).toBe('Opening page');
-    // Before the website tools begin, the opening is a start, never a pause.
+    // With the page as it last rendered standing in, the preview is starting until the page takes over (#1766).
+    await set({ keptPageShown: true });
+    expect(await status.innerText()).toBe('Starting preview');
+    await set({ keptPageShown: false });
+    // Before the website tools begin, the opening is a start, never a pause: reported, with nothing to open.
     await set({ runtime: { state: 'idle' } });
     expect(await status.innerText()).toBe('Starting preview');
+    expect(await page.locator('.status-bar button.preview-status').count()).toBe(0);
     await set({ openingPage: false, runtime: { state: 'ready', url: 'http://127.0.0.1:5173/' }, frameReady: true });
     expect(await status.innerText()).toBe('Preview ready');
   });

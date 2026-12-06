@@ -21,7 +21,7 @@ export interface FrameView {
 
 /** The parts of an iframe and a message event the bridge reads (an HTMLIFrameElement and a MessageEvent are these). */
 export interface BridgeFrame {
-  contentWindow: { postMessage(message: unknown, targetOrigin: string, transfer?: Transferable[]): void; location?: { origin: string } } | null;
+  contentWindow: { postMessage(message: unknown, targetOrigin: string): void; location?: { origin: string } } | null;
 }
 export interface BridgeEvent {
   source: unknown;
