@@ -28,7 +28,7 @@ import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
 import { copyNeedsDeveloperMode, copySource, isThemeCode, openCodeCopy, openDeveloperMode } from '../lib/editable-copy';
 import { editReach, reachOf } from '../lib/component-reach';
 import { contentMode } from '../lib/content-mode';
-import { isRemoteShell } from '../lib/remote-session';
+import { isRemoteShell, shellRole } from '../lib/remote-session';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
 import { NEW_HOME, planPageRemoval, reviewPageRemoval, withoutCards, type PageReplacement } from '../lib/page-removal';
 import { SECTION_NODE, sectionOptions } from '../lib/sections';

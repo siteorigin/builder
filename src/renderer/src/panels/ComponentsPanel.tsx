@@ -28,7 +28,7 @@ import { componentLibrary, type InstalledEntry, type LibraryEntry } from '../lib
 import { badgeOf, cardCopy, componentsFilters, componentsView, definitionActionsOffered, editedNote, reachLine, type CardCopy, type ComponentsFilter, type ComponentsGroup } from '../lib/components-view';
 import { codeParents, overviewPlaces, showOverviewPlace, type OverviewPlace } from '../lib/component-overview';
 import { askAiAboutComponent, openComponentStudio } from '../lib/actions';
-import { editWithAiOffered } from '../lib/remote-session';
+import { editWithAiOffered, shellRole } from '../lib/remote-session';
 import { useSavedLibrary } from '../lib/use-saved-library';
 import { openComponentEntry, pickedEntry } from '../lib/component-open';
 import { aiFeaturesOn, aiUnconnected, NO_PROVIDER_NOTE } from '../lib/ai-features';
