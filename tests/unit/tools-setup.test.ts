@@ -2145,6 +2145,18 @@ describe('one store of website tools shared by every project (#3826)', () => {
     expect(kit(moved).startsWith(realpathSync(store()))).toBe(true);
   });
 
+  it('knows its own view when the store’s folder is a link to a folder of another name', async () => {
+    const real = join(root, 'shared-deps');
+    mkdirSync(real);
+    symlinkSync(real, join(root, 'tools-link'), process.platform === 'win32' ? 'junction' : 'dir');
+    setToolsStore(join(root, 'tools-link'), () => open);
+    await install();
+    expect(toolsLocation(project).placement).toBe('external');
+    expect(await dependenciesReady(project)).toBe(true);
+    expect(toolsLocation(project).placement).toBe('external');
+    expect(npm.runs).toHaveLength(1);
+  });
+
   it('links nothing, and says so, when a project’s package files change while the store installs for them', async () => {
     let release!: () => void;
     npm.hold = new Promise<void>((r) => (release = r));

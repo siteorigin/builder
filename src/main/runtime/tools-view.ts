@@ -15,7 +15,7 @@
  * Nothing here depends on Electron, so it is unit tested directly.
  */
 import { promises as fs, realpathSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { ToolsLocation } from './project-tools';
 import { STORE_FOLDER } from './tools-store';
 
@@ -138,11 +138,16 @@ const STORE_PACKAGES = new RegExp(`[\\\\/]${STORE_FOLDER}[\\\\/]entries[\\\\/][0
  * Whether the folder `view` holds nothing but links leading into the packages of a store's entry (and, in a scope's
  * folder, such links), beside what tools write there (`.vite-temp`, `$app`): a view of installs kept in this app's
  * store or another's (a profile of its own, one moved since), or an empty folder; never packages of the project's own
- * nor links of another package manager's (pnpm's lead into the project's own `.pnpm`). A folder that cannot be read
- * throws: it says nothing either way.
+ * nor links of another package manager's (pnpm's lead into the project's own `.pnpm`). This app's store is also known
+ * by its folders `stores` (as written, and as it really is, which the links name: it may be a link to a folder of
+ * another name). A folder that cannot be read throws: it says nothing either way.
  */
-export async function isToolsView(view: string): Promise<boolean> {
-  const leadsIn = async (path: string) => STORE_PACKAGES.test(resolve(dirname(path), (await fs.readlink(path)).replace(/^\\\\\?\\/, '')));
+export async function isToolsView(view: string, stores: readonly string[] = []): Promise<boolean> {
+  const entries = stores.map((root) => spelled(join(root, 'entries')) + sep);
+  const leadsIn = async (path: string) => {
+    const target = resolve(dirname(path), (await fs.readlink(path)).replace(/^\\\\\?\\/, ''));
+    return STORE_PACKAGES.test(target) || entries.some((root) => spelled(target).startsWith(root));
+  };
   for (const entry of await fs.readdir(view, { withFileTypes: true })) {
     if (ownName(entry.name)) continue;
     const path = join(view, entry.name);

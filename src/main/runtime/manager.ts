@@ -293,6 +293,9 @@ function choiceFor(pkg: string | null, lock: string | null): StoreChoice | null 
   return { key: identity.key, files: { 'package.json': pkg, 'package-lock.json': lock } };
 }
 
+/** The store's folder, as written and as it really is (the links of a project's view name its real path). */
+const storeRoots = async (): Promise<string[]> => (store ? [store.root, await fs.realpath(store.root).catch(() => store!.root)] : []);
+
 /**
  * Whether `dir`'s node_modules is an install the app made there and nothing else: npm's record of it still the one
  * the app noted, and every package at its top (and in each scope's folder) one that record lists, beside npm's and
@@ -337,7 +340,7 @@ async function storeChoice(dir: string): Promise<StoreChoice | null> {
   const choice = choiceFor(pkg, lock);
   if (!choice || !modules) return choice;
   if (!modules.isDirectory()) return null;
-  return (await isToolsView(join(dir, 'node_modules'))) || (await appInstallOnly(dir)) ? choice : null;
+  return (await isToolsView(join(dir, 'node_modules'), await storeRoots())) || (await appInstallOnly(dir)) ? choice : null;
 }
 
 /**
@@ -418,7 +421,7 @@ async function replaceOwnInstall(dir: string, stillMine: () => Promise<void>): P
   await stillMine();
   await fs.rm(toolsMarker(dir), { force: true });
   const modules = join(dir, 'node_modules');
-  if (!(await fs.lstat(modules).catch(() => null))?.isDirectory() || (await isToolsView(modules)) || !(await appInstallOnly(dir))) return;
+  if (!(await fs.lstat(modules).catch(() => null))?.isDirectory() || (await isToolsView(modules, await storeRoots())) || !(await appInstallOnly(dir))) return;
   await stillMine();
   trace('preview', 'removing the website tools the app installed in the project: it uses the shared ones now');
   await fs.rm(modules, { recursive: true, force: true });
