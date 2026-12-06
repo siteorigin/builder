@@ -834,7 +834,9 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
       t === 'page.create'
         ? OPERATION_SCHEMAS[t].omit({ pageId: true, liveAddress: true })
         : t === 'node.insert'
-          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true })
+          ? OPERATION_SCHEMAS[t].omit({ newNodeId: true, samplePrices: true })
+          : t === 'instance.setProp'
+          ? OPERATION_SCHEMAS[t].omit({ samplePrices: true })
           : t === 'node.duplicate'
             ? OPERATION_SCHEMAS[t].omit({ index: true })
             : t === 'component.create'
@@ -2983,6 +2985,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (ops.some((o) => o.type === 'page.update' && o.liveAddress !== undefined)) return toolError('INVALID_ARGUMENT', 'page.update does not take a liveAddress.');
       // Node IDs too: the result of each node.insert names the node it made.
       if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined)) return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+      // Sample prices are named through upsert_page_with_sections alone (#3961).
+      if (ops.some((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined)) return toolError('INVALID_ARGUMENT', `${ops.find((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined)!.type} does not take samplePrices.`);
       // So are new components' IDs: the result of each component.create names the component it made.
       if (ops.some((o) => o.type === 'component.create' && o.definitionId !== undefined)) return toolError('INVALID_ARGUMENT', 'component.create does not take a definitionId.');
       // A whole design is built through a tool of its own; the raw operation is never offered.
@@ -3626,6 +3630,7 @@ async function runEditLayout(a: z.infer<(typeof TOOL_ARGS)['edit_collection_layo
   if (outside) return toolError('INVALID_ARGUMENT', `${outside.type} is not a change to a layout's sections and elements.${outside.type === 'instance.setListSource' || outside.type === 'node.setRepeatSource' ? ' Connect a list, or change a collection loop\'s entries, with connect_collection_list.' : ''}`);
   // As apply_operations holds them: the app allocates node IDs, a copy goes right after its original, and a swap keeps every piece of content.
   if (ops.some((o) => o.type === 'node.insert' && o.newNodeId !== undefined)) return toolError('INVALID_ARGUMENT', 'node.insert does not take a newNodeId.');
+  if (ops.some((o) => (o.type === 'node.insert' || o.type === 'instance.setProp') && o.samplePrices !== undefined)) return toolError('INVALID_ARGUMENT', 'Operations do not take samplePrices.');
   if (ops.some((o) => o.type === 'node.duplicate' && o.index !== undefined)) return toolError('INVALID_ARGUMENT', 'node.duplicate does not take an index.');
   if (ops.some((o) => o.type === 'instance.swapComponent' && o.allowDrops !== undefined)) return toolError('INVALID_ARGUMENT', 'instance.swapComponent does not take allowDrops.');
   const res = await host.apply(ops, a.expectedRevision, labelForOps(ops, state), callId, { collectionWrite: { kind: 'layout', owner } });

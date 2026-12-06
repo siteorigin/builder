@@ -10,7 +10,8 @@
  * operations were allowed to change, each still a value of the kind allowed. One refusal refuses the whole batch.
  */
 import type { EditOperation } from '@shared/ops';
-import type { Collection, ComponentDefinition, EntryDoc, GraphNode, ListItem, NodeTree, OwnerRef, ProjectState, PropSchema, TableColumn, TableRow } from '@shared/types';
+import type { Collection, ComponentDefinition, EntryDoc, GraphNode, ListItem, NodeTree, OwnerRef, ProjectState, PropSchema, SamplePrice, TableColumn, TableRow } from '@shared/types';
+import { priceText } from '@shared/sample-prices';
 import { isBinding } from '@shared/types';
 import { isImageBlock, isRichBlock, spanRuns, toRichText, type RichBlock } from '@shared/richtext';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
@@ -347,7 +348,13 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
     if (!leaves.some((l) => l.kind === 'text') || !sameExcept(was, now, 'text')) return COPY_ONLY;
     return valueProblem(was.rich ? 'rich' : 'text', was.text, now.text, before);
   }
-  if (was.kind !== 'instance' || now.kind !== 'instance' || !sameExcept(was, now, 'props', 'keepsText')) return COPY_ONLY;
+  if (was.kind !== 'instance' || now.kind !== 'instance' || !sameExcept(was, now, 'props', 'keepsText', 'samplePrices')) return COPY_ONLY;
+  // A sample price goes once its words are replaced (#3961): the edit lets go of it, and never gives one.
+  const same = (a: SamplePrice, b: SamplePrice) => JSON.stringify(a) === JSON.stringify(b);
+  if ((now.samplePrices ?? []).some((m) => !(was.samplePrices ?? []).some((w) => same(w, m)))) return COPY_ONLY;
+  // Only where the price it names is no longer what the placement shows.
+  const def = own(before.components, now.definitionId);
+  for (const w of was.samplePrices ?? []) if (!(now.samplePrices ?? []).some((m) => same(w, m)) && def && priceText(now, def, w) === w.value) return COPY_ONLY;
   // Text kept through a site rename (a brand property of the header or footer) stops following it once it is reworded.
   const kept = new Set(now.keepsText);
   // A kept value of a list's item (detail:…:items[id].value) goes with an edit of that item's field.
