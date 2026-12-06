@@ -1472,10 +1472,11 @@ export const asksForHistory = (text: string): boolean =>
  * step the model chose for itself, in any other words or language, asks the author first.
  */
 export const asksToStep = (text: string, direction: 'undo' | 'redo'): boolean => {
-  const said = text.replace(/"[^"]*"|“[^”]*”/g, ' ');
-  return direction === 'undo'
-    ? /\b(?:undo|undid|revert|roll\s?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change))\b/i.test(said)
-    : /\b(?:redo|redid|put (?:it |that |this )?back)\b/i.test(said);
+  // Quoted copy and @mentions name things, never ask for a step; nor does a step the request says not to take.
+  const said = text.replace(/"[^"]*"|“[^”]*”|‘[^’]*’|(?<![\w])'[^'\n]*'(?![\w])|@\[[^\]]*\]\([^)]*\)/g, ' ');
+  const step = direction === 'undo' ? String.raw`(?:undo|undid|revert|roll\s?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change))` : String.raw`(?:redo|redid|put (?:it |that |this )?back)`;
+  if (new RegExp(String.raw`\b(?:don['’]?t|do not|never|not|no need to)\s+(?:\w+\s+){0,2}${step}\b`, 'i').test(said)) return false;
+  return new RegExp(String.raw`\b${step}\b`, 'i').test(said);
 };
 
 /**

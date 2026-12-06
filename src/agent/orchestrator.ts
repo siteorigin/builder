@@ -2184,7 +2184,7 @@ export class Orchestrator extends ConversationStore {
               // author's own words waive the question only for the one step they name: "undo my last change" is no Redo.
               const canStep = !session.runChanged() && session.historyInfo().entries.filter((e) => e.applied === (direction === 'undo')).length >= count;
               const named = label ? `“${label}”` : `the ${direction === 'undo' ? 'last' : 'next'} change`;
-              const must = requested.has('undo_redo') && !(count === 1 && asksToStep(requestText, direction));
+              const must = requested.has('undo_redo') && !(count === 1 && asksToStep(maskMentions((continuing && requestGate) || gateText), direction));
               const declined = canStep ? await confirmWrite('undo_redo', `${direction === 'undo' ? 'Undo' : 'Redo'} ${named}${more}?`, yes, `${direction === 'undo' ? 'undoing' : 'redoing'} ${label ? `"${label}"` : named}`, must) : null;
               if (declined) return refused('CONFLICT', sentence(declined), false);
               const r = await session.stepHistoryForRun!(runId, direction, count);

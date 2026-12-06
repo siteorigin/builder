@@ -12,7 +12,7 @@ import type { PreviewControlResult, PreviewControlSettings } from '@shared/previ
 import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { askDestination, Orchestrator, type RunDelegation } from '@agent/orchestrator';
-import { asksAboutStopping, asksForHistory, asksForPreview, asksToShowPage, toolsForRun } from '@agent/tools';
+import { asksAboutStopping, asksForHistory, asksForPreview, asksToShowPage, asksToStep, toolsForRun } from '@agent/tools';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -995,6 +995,15 @@ describe('Chat switches the preview controls (#1405)', () => {
       expect(asksForPreview(t), t).toBe(false);
       expect(asksForHistory(t), t).toBe(false);
     }
+  });
+
+  it('knows which History step the author’s own words ask for, never a quoted, mentioned or refused one (#3863)', () => {
+    for (const t of ['Undo my last change', 'Revert that', 'Go back one step', 'Take it back']) {
+      expect(asksToStep(t, 'undo'), t).toBe(true);
+      expect(asksToStep(t, 'redo'), t).toBe(false);
+    }
+    for (const t of ['redo', 'Put it back']) expect(asksToStep(t, 'redo'), t).toBe(true);
+    for (const t of ["Don't undo anything", 'Do not undo my last change, just make it blue', 'Set the heading to "Undo"', "Set the heading to 'Undo'", 'Name the button ‘Undo’', 'Ask @[Undo button](node:abc) to be blue']) expect(asksToStep(t, 'undo'), t).toBe(false);
   });
 });
 
