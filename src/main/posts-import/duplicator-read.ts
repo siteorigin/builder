@@ -7,16 +7,22 @@
  * looked at, and a review read again reads the very file its first read did (`stamp`, pictures.ts openImportZip). A
  * backup of a WordPress network (#3710) offers its sites as its description lists them, and the one chosen is read
  * alone: its own tables (`<prefix><id>_…`), the network's users, and its own uploads.
+ *
+ * A backup protected by a password (Duplicator's archive encryption, #3711) is read only with it, checked before any of
+ * the backup is read: a DupArchive's against the hash its header keeps, a ZIP file's against the password verifier of
+ * one of its encrypted files (its description, else its database, else any). With none, or another, the read ends in
+ * a BackupLocked, and Import asks for it. The password opens the archive and goes nowhere else.
  */
 import { basename } from 'node:path';
 import type { RichPages } from '@shared/richtext';
+import { DupArchiveLocked } from '../dup-archive';
 import { ZipError } from '../unzip';
-import type { ZipArchive, ZipMember } from '../zip-members';
+import { ArchivePasswordWrong, type ZipArchive, type ZipMember } from '../zip-members';
 import { dafWithoutBackup, damagedBackup, dumpOrder, duplicatorFiles, duplicatorProblem, MAX_DESCRIPTION_BYTES, multisiteRefusal, partialBackup, readDescription, savedFile, type DuplicatorDescription, type DuplicatorRefusal } from './duplicator';
 import { keepSite, keptSite } from './kept-site';
 import { blogPrefix, offeredSite } from './network';
 import { ArchiveChanged, BACKUP_WORDING, networkScoped, openImportZip, zipLookup } from './pictures';
-import type { KnownPosts, NetworkRead, ReportProgress, SourcePost } from './source';
+import { BackupLocked, type KnownPosts, type NetworkRead, type ReportProgress, type SourcePost } from './source';
 import { DumpError } from './sql-dump';
 import { readDumpSite, type DumpSiteOptions } from './wordpress-dump';
 import type { WordPressSite } from './wordpress-site';
@@ -73,12 +79,31 @@ async function readBackupDump(archive: ZipArchive, dumps: readonly ZipMember[], 
 }
 
 /**
+ * Whether ZIP file `archive`, the Duplicator backup `files`, was protected with `password` (#3711), as the password
+ * verifier of one of its encrypted files tells: its description, else a file of its database, else any other, since
+ * Duplicator protects every file of a backup with the one password. Nothing of what they protect is read. A BackupLocked
+ * when it needs one and has none, or has another; nothing when none of its files is encrypted.
+ */
+async function unlockZip(archive: ZipArchive, files: { description: ZipMember; dumps: readonly ZipMember[] }, password: string | undefined, name: string): Promise<void> {
+  const sealed = (m: ZipMember) => m.encrypted === 'aes' && !m.directory && !m.special;
+  const asked = [files.description, ...files.dumps].find(sealed) ?? archive.members.find(sealed);
+  if (!asked) return;
+  if (password === undefined || !archive.unlocks) throw new BackupLocked(false);
+  const opens = await archive.unlocks(asked).catch(() => {
+    throw refused(damagedBackup(name));
+  });
+  if (!opens) throw new BackupLocked(true);
+}
+
+/**
  * The posts of Duplicator backup `file` (#3704), and with `withPages` its ordinary pages, as readWordPress reads an
  * export's: its database read from the ZIP file, its pictures looked for among the site's uploads in it. `keeping` is
  * readWordPress's (#3699). `stamp`: what the ZIP file was when Import looked at it, or when the review's first read read
  * it (PictureOrigin.stamp); one replaced or written to since is not read. A backup of a WordPress network (#3710) is read
  * for the site `site` names, by its blog ID; with none named, its sites are what is read (NetworkRead), as its
- * description lists them. A network of one site is that site's.
+ * description lists them. A network of one site is that site's. `password`: the one the author gave for a backup
+ * protected by one (#3711), which only ever opens it; with none, or the wrong one, rejects with a BackupLocked before
+ * anything but what tells it is read.
  */
 export async function readDuplicator(
   file: string,
@@ -90,7 +115,8 @@ export async function readDuplicator(
   progress?: ReportProgress,
   keeping?: SiteKeeping,
   stamp?: string,
-  site?: string
+  site?: string,
+  password?: string
 ): Promise<WordPressRead | NetworkRead> {
   const label = basename(file);
   const name = `“${label}”`;
@@ -100,7 +126,9 @@ export async function readDuplicator(
     listed = done;
     progress?.({ phase: 'file', done });
   };
-  const opened = await openImportZip(file, { onIndex, dupArchive: 'index', ...(stamp === undefined ? {} : { stamp }) }).catch((e: Error) => {
+  const opened = await openImportZip(file, { onIndex, dupArchive: 'index', ...(stamp === undefined ? {} : { stamp }), ...(password === undefined ? {} : { password }) }).catch((e: Error) => {
+    // A DupArchive's password, missing or not the one its header's hash was made from (#3711): asked for.
+    if (e instanceof DupArchiveLocked || e instanceof ArchivePasswordWrong) throw new BackupLocked(e instanceof ArchivePasswordWrong);
     throw new Error(e instanceof ArchiveChanged ? `${label} changed after it was chosen. Choose Import… again.` : `${label} can’t be read: ${e instanceof ZipError ? e.message.replace(/^That (?:ZIP file|backup)/, 'the backup') : e.message}`);
   });
   const { archive } = opened;
@@ -110,6 +138,8 @@ export async function readDuplicator(
     if (!files) throw archive.format === 'daf' ? refused(dafWithoutBackup(name)) : new Error(`${name} is no longer a Duplicator backup. Choose Import… again.`);
     const problem = duplicatorProblem(archive, files, name);
     if (problem || files === 'ambiguous') throw refused(problem ?? damagedBackup(name));
+    // A ZIP file's password (#3711), told before its description or anything else of it is read.
+    if (archive.format === 'zip') await unlockZip(archive, files, password, name);
     const read = await description(archive, files.description, name);
     const dumps = dumpOrder(files, read.dumpFiles);
     if (dumps === 'partial') throw refused(partialBackup(name, savedFile(archive)));
@@ -136,7 +166,8 @@ export async function readDuplicator(
       });
     }
     // The site's own files are at the top of the ZIP file, as Duplicator writes them; a network's site takes only its own pictures (#3710).
-    const lookup = zipLookup(archive, { kind: 'zip', place: BACKUP_WORDING.place, file, stamp: opened.stamp, prefix: '' }, BACKUP_WORDING);
+    // One protected by a password (#3711) is opened again for its pictures only with it, which its review holds.
+    const lookup = zipLookup(archive, { kind: 'zip', place: BACKUP_WORDING.place, file, stamp: opened.stamp, prefix: '', ...(archive.sealed ? { encrypted: true as const } : {}) }, BACKUP_WORDING);
     const place = wp.uploads?.network;
     const pictures = place ? networkScoped(lookup, place, ['wp-content']) : lookup;
     const source = await wordpressSource(wp, { label, pictures, pages, emit, known, withPages, postTypes, consume: true, progress });

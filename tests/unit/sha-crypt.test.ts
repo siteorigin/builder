@@ -19,28 +19,40 @@ const VECTORS: Array<[salt: string, password: string, hash: string]> = [
 ];
 
 describe('SHA-512 crypt', () => {
-  it('matches the spec’s vectors, and no other password', () => {
+  it('matches the spec’s vectors, and no other password', async () => {
     for (const [, password, hash] of VECTORS) {
-      expect(shaCryptMatches(password, hash)).toBe(true);
-      expect(shaCryptMatches(`${password}x`, hash)).toBe(false);
-      expect(shaCryptMatches('', hash)).toBe(false);
+      expect(await shaCryptMatches(password, hash)).toBe(true);
+      expect(await shaCryptMatches(`${password}x`, hash)).toBe(false);
+      expect(await shaCryptMatches('', hash)).toBe(false);
     }
   });
 
-  it('makes the hash crypt() makes, as Duplicator asks for one', () => {
+  it('makes the hash crypt() makes, as Duplicator asks for one', async () => {
     expect(shaCrypt('Hello world!', 'saltstringsaltstring', 10000)).toBe(VECTORS[1][2]);
     const made = shaCrypt('pässwörd ✓', 'abcdefghijklmnop', 50000);
     expect(made).toMatch(/^\$6\$rounds=50000\$abcdefghijklmnop\$[./0-9A-Za-z]{86}$/);
-    expect(shaCryptMatches('pässwörd ✓', made)).toBe(true);
-    expect(shaCryptMatches('passwort ✓', made)).toBe(false);
+    expect(await shaCryptMatches('pässwörd ✓', made)).toBe(true);
+    expect(await shaCryptMatches('passwort ✓', made)).toBe(false);
   });
 
-  it('checks no hash of another scheme, a damaged one, or one naming too many rounds', () => {
+  it('checks no hash of another scheme, a damaged one, or one naming too many rounds', async () => {
     const good = VECTORS[0][2];
     for (const bad of [good.replace('$6$', '$5$'), good.slice(0, -1), `${good}x`, '$1$salt$hash', '', `$6$rounds=${MAX_ROUNDS + 1}$salt$${good.slice(-86)}`, '$6$rounds=99999999999$salt$' + good.slice(-86)]) {
       expect(isShaCrypt(bad)).toBe(false);
-      expect(shaCryptMatches('Hello world!', bad)).toBe(false);
+      expect(await shaCryptMatches('Hello world!', bad)).toBe(false);
     }
     expect(isShaCrypt(good)).toBe(true);
+  });
+
+  it('gives way to other work while it checks a password, rather than holding the process for every round', async () => {
+    const hash = shaCrypt('correct horse', 'abcdefghijklmnop', 50000);
+    let turns = 0;
+    const ticking = setInterval(() => turns++, 0);
+    try {
+      expect(await shaCryptMatches('correct horse', hash)).toBe(true);
+    } finally {
+      clearInterval(ticking);
+    }
+    expect(turns).toBeGreaterThan(0);
   });
 });

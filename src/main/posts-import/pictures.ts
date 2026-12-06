@@ -124,11 +124,12 @@ async function readStart(source: ZipSource, length: number): Promise<Buffer> {
  * anything in it is read. With `dupArchive`, a Duplicator backup saved as a DupArchive (`.daf`, #3707) is told by its
  * start and read the same way (dup-archive.ts): its headers walked for its list of contents (`index`), or only its own
  * header read and each member found where the review found it (`locate`, ZipArchive.locate). Without it, one is only
- * ever a ZIP file that can't be read. The caller closes the archive.
+ * ever a ZIP file that can't be read. `password` opens a Duplicator backup protected by one (#3711). The caller closes
+ * the archive.
  */
 export async function openImportZip(
   file: string,
-  opts: { stamp?: string; changed?: string; signal?: AbortSignal; onIndex?: IndexProgress; dupArchive?: 'index' | 'locate' } = {}
+  opts: { stamp?: string; changed?: string; signal?: AbortSignal; onIndex?: IndexProgress; dupArchive?: 'index' | 'locate'; password?: string } = {}
 ): Promise<{ archive: ZipArchive; stamp: string }> {
   const { handle, stat } = await openRegularFile(file);
   // Closed by the archive, and by its reading when that fails.
@@ -143,7 +144,8 @@ export async function openImportZip(
     await handle.close().catch(() => undefined);
     throw e;
   }
-  const archive = daf ? await readDupArchive(source, { signal: opts.signal, onIndex: opts.onIndex, locate: opts.dupArchive === 'locate' }) : await readZipArchive(source, { signal: opts.signal, onIndex: opts.onIndex });
+  const password = opts.password === undefined ? {} : { password: opts.password };
+  const archive = daf ? await readDupArchive(source, { signal: opts.signal, onIndex: opts.onIndex, locate: opts.dupArchive === 'locate', ...password }) : await readZipArchive(source, { signal: opts.signal, onIndex: opts.onIndex, ...password });
   return { archive, stamp };
 }
 
@@ -214,10 +216,12 @@ export function zipUploadsPrefix(archive: ZipArchive, exportMember: string): str
 
 /**
  * The members of the ZIP file `origin` records, each read only when it is the very member the review found. A backup's
- * DupArchive (#3707) is not walked again for them: each is found where its stamp says the review found it.
+ * DupArchive (#3707) is not walked again for them: each is found where its stamp says the review found it. A backup
+ * protected by a password (#3711) is opened with `password`, the one its review was read with.
  */
-export async function zipReader(origin: ZipOrigin): Promise<PictureReader> {
-  const { archive } = await openImportZip(origin.file, { stamp: origin.stamp, changed: `${origin.place} changed after the review.`, dupArchive: 'locate' });
+export async function zipReader(origin: ZipOrigin, password?: string): Promise<PictureReader> {
+  if (origin.encrypted && password === undefined) throw new Error('the backup’s password is no longer known. Choose Import… again.');
+  const { archive } = await openImportZip(origin.file, { stamp: origin.stamp, changed: `${origin.place} changed after the review.`, dupArchive: 'locate', ...(origin.encrypted ? { password } : {}) });
   return {
     async read(path, stamp, maxBytes) {
       // Where the review found it, as its stamp says (memberStamp): a DupArchive is found by it.
@@ -367,13 +371,13 @@ export async function wpressReader(origin: WpressOrigin, password?: string): Pro
   };
 }
 
-/** Open the pictures `origin` records, for an import to read: an encrypted backup's with `password`, its review's (#3709). */
+/** Open the pictures `origin` records, for an import to read: an encrypted backup's with `password`, its review's (#3709, #3711). */
 export async function openPictures(origin: PictureOrigin, password?: string): Promise<PictureReader> {
   switch (origin.kind) {
     case 'folder':
       return folderReader(origin.realRoot);
     case 'zip':
-      return zipReader(origin);
+      return zipReader(origin, password);
     case 'wpress':
       return wpressReader(origin, password);
   }

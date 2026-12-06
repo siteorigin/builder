@@ -16,7 +16,7 @@ import { MANIFEST, ZipError, classifyZip, isSystemClutter } from './unzip';
 import type { ZipArchive, ZipMember } from './zip-members';
 import { openImportZip } from './posts-import/pictures';
 import type { WordPressBackup, ZipExport } from './posts-import/source';
-import { damagedBackup, duplicatorFiles, duplicatorProblem, lockedBackup } from './posts-import/duplicator';
+import { damagedBackup, duplicatorFiles, duplicatorProblem } from './posts-import/duplicator';
 import { dupArchiveHeader, isDupArchive } from './dup-archive';
 import { fileStamp } from './posts-import/files';
 import { openRegularFile } from './regular-file';
@@ -215,7 +215,7 @@ const DAF_HEADER_BYTES = 8 * 1024;
  * rather than a ZIP file, taken by its header alone, as it was when looked at (`stamp`). It has no list of contents, so
  * the files it holds are found only by walking every header in it, which the import reader does as it reads the backup
  * for its review, with its progress said and the author able to stop it; a backup it then finds no description or
- * database in is refused there. One protected by a password is refused here.
+ * database in is refused there. One protected by a password is taken the same way: its review asks for it (#3711).
  */
 async function dafKind(path: string): Promise<ImportKind> {
   const name = quoted(path);
@@ -231,7 +231,6 @@ async function dafKind(path: string): Promise<ImportKind> {
     await handle.close();
   }
   const header = await dupArchiveHeader(head);
-  if (header === 'locked') return { kind: 'other', ...lockedBackup(name, '.daf file') };
   if (header === 'damaged') return { kind: 'other', ...damagedBackup(name) };
   return { kind: 'wordpress', backup: { format: 'duplicator', stamp } };
 }

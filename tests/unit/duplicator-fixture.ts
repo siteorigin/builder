@@ -4,8 +4,9 @@
  * description carries `wp-config.php`'s keys, salts and database password, and its database private rows, each a
  * value (SECRETS) that must never come out of an import.
  */
-import { createHash } from 'node:crypto';
+import { createCipheriv, createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { crc32, deflateRawSync, gzipSync } from 'node:zlib';
+import { shaCrypt } from '../../src/main/sha-crypt';
 import { zipEntries } from '../../src/main/zip';
 
 /** Values a backup holds that an import never uses: none may come out of it anywhere. */
@@ -44,6 +45,13 @@ export interface DuplicatorFixture {
   multisite?: number | string;
   /** Files encrypted, as Duplicator's archive encryption leaves them (their flags say so): every one, or those it picks. */
   encrypted?: boolean | ((path: string) => boolean);
+  /**
+   * Protected by this password (#3711), as Duplicator's archive encryption protects its ZIP file: every file encrypted
+   * with WinZip AES-256 (aesZip), each deflated first unless that saves nothing.
+   */
+  password?: string;
+  /** For `password`: how aesZip writes it, beyond the password. */
+  aes?: AesZipOptions;
   /** Without its database. */
   noDump?: boolean;
   /** The description's text, in place of the one made. */
@@ -341,8 +349,106 @@ export function backupFiles(f: DuplicatorFixture = {}): Array<{ name: string; da
   return files;
 }
 
+/** How aesZip writes a ZIP file, beyond its password. */
+export interface AesZipOptions {
+  /** WinZip AES's version: AE-1 keeps each file's CRC-32, AE-2 (the default) keeps none. */
+  version?: 1 | 2;
+  /** The key's strength: 256 (the default, Duplicator's EM_AES_256), 192 or 128. */
+  bits?: 128 | 192 | 256;
+  /** The files left unencrypted, by their paths. */
+  plain?: (path: string) => boolean;
+  /** Change a file's stored bytes (its salt, verifier, encrypted data and authentication code) once they are made. */
+  damage?: (path: string, stored: Buffer) => Buffer;
+}
+
+/** WinZip AES's cipher, written out block by block: AES in counter mode, the counter little-endian from 1. */
+function aesCtr(key: Buffer, data: Buffer): Buffer {
+  const out = Buffer.alloc(data.length);
+  for (let block = 0; block * 16 < data.length; block++) {
+    const counter = Buffer.alloc(16);
+    counter.writeBigUInt64LE(BigInt(block + 1));
+    const cipher = createCipheriv(`aes-${key.length * 8}-ecb`, key, null).setAutoPadding(false);
+    const stream = Buffer.concat([cipher.update(counter), cipher.final()]);
+    for (let i = 0; i < 16 && block * 16 + i < data.length; i++) out[block * 16 + i] = data[block * 16 + i] ^ stream[i];
+  }
+  return out;
+}
+
+/**
+ * The ZIP file holding `files` (sorted by path) with each encrypted with WinZip AES under `password` (#3711), as libzip
+ * writes one for PHP's ZipArchive with ZipArchive::EM_AES_256: method 99 and the AES extra field naming the method
+ * inside, then a salt, the password verifier, the data encrypted, and the HMAC-SHA1 of what is encrypted.
+ */
+export function aesZip(files: ReadonlyArray<{ name: string; data: Buffer }>, password: string, o: AesZipOptions = {}): Buffer {
+  const version = o.version ?? 2;
+  const bits = o.bits ?? 256;
+  const keyLength = bits / 8;
+  const parts: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const { name: path, data } of [...files].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const name = Buffer.from(path, 'utf8');
+    const deflated = deflateRawSync(data);
+    const method = deflated.length < data.length ? 8 : 0;
+    const body = method === 8 ? deflated : data;
+    const sealed = !o.plain?.(path);
+    let stored = body;
+    let extra = Buffer.alloc(0);
+    if (sealed) {
+      const salt = randomBytes(keyLength / 2);
+      const keys = pbkdf2Sync(Buffer.from(password, 'utf8'), salt, 1000, 2 * keyLength + 2, 'sha1');
+      const encrypted = aesCtr(keys.subarray(0, keyLength), body);
+      const code = createHmac('sha1', keys.subarray(keyLength, 2 * keyLength)).update(encrypted).digest().subarray(0, 10);
+      stored = Buffer.concat([salt, keys.subarray(2 * keyLength), encrypted, code]);
+      stored = o.damage?.(path, stored) ?? stored;
+      extra = Buffer.alloc(11);
+      extra.writeUInt16LE(0x9901, 0);
+      extra.writeUInt16LE(7, 2);
+      extra.writeUInt16LE(version, 4);
+      extra.write('AE', 6, 'latin1');
+      extra[8] = bits / 64 - 1;
+      extra.writeUInt16LE(method, 9);
+    }
+    const crc = sealed && version === 2 ? 0 : crc32(data) >>> 0;
+    const fields = (header: Buffer, at: number) => {
+      header.writeUInt16LE(sealed ? 0x801 : 0x800, at);
+      header.writeUInt16LE(sealed ? 99 : method, at + 2);
+      header.writeUInt16LE(0, at + 4);
+      header.writeUInt16LE((1 << 5) | 1, at + 6);
+      header.writeUInt32LE(crc, at + 8);
+      header.writeUInt32LE(stored.length, at + 12);
+      header.writeUInt32LE(data.length, at + 16);
+      header.writeUInt16LE(name.length, at + 20);
+      header.writeUInt16LE(extra.length, at + 22);
+    };
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(51, 4);
+    fields(local, 6);
+    const header = Buffer.alloc(46);
+    header.writeUInt32LE(0x02014b50, 0);
+    header.writeUInt16LE((3 << 8) | 51, 4);
+    header.writeUInt16LE(51, 6);
+    fields(header, 8);
+    header.writeUInt32LE((0o100644 << 16) >>> 0, 38);
+    header.writeUInt32LE(offset, 42);
+    parts.push(local, name, extra, stored);
+    central.push(header, name, extra);
+    offset += local.length + name.length + extra.length + stored.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(central.length / 3, 8);
+  end.writeUInt16LE(central.length / 3, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, directory, end]);
+}
+
 /** The ZIP file Duplicator saves for the backup `f` describes. */
 export async function duplicatorZip(f: DuplicatorFixture = {}): Promise<Buffer> {
+  if (f.password !== undefined) return f.zip64 ? asZip64(aesZip(backupFiles(f), f.password, f.aes)) : aesZip(backupFiles(f), f.password, f.aes);
   let zip = await zipEntries(backupFiles(f));
   if (f.encrypted) zip = markEncrypted(zip, f.encrypted === true ? () => true : f.encrypted);
   return f.zip64 ? asZip64(zip) : zip;
@@ -364,6 +470,12 @@ export interface DafOptions {
   globSize?: number;
   /** A password's hash in the archive's header, as Duplicator's archive encryption writes it. */
   passwordHash?: string;
+  /**
+   * Protected by this password (#3711), as Duplicator's archive encryption protects it: its hash in the header (unless
+   * `passwordHash` gives another), and every file's globs encrypted (deflated first when compressed) with AES-256-CBC,
+   * each behind its own IV, under the key the password makes for the archive's version.
+   */
+  password?: string;
   /** Change a file's globs after they are written, by its path (a damaged glob, say). */
   damage?: (path: string, globs: DafGlob[]) => void;
   /** The whole file's hash as its header gives it, by its path, in place of its CRC-32. */
@@ -390,11 +502,19 @@ export function dupArchive(files: Array<{ name: string; data: Buffer }>, o: DafO
   const v5 = Number(version.split('.')[0]) >= 5;
   const compress = o.compress ?? true;
   const globSize = o.globSize ?? 1024 * 1024;
-  const flags = (compress ? 1 : 0) | (o.passwordHash ? 2 : 0);
+  const passwordHash = o.passwordHash ?? (o.password !== undefined ? shaCrypt(o.password, 'abcdefghijklmnop', 50000) : undefined);
+  const flags = (compress ? 1 : 0) | (passwordHash ? 2 : 0);
+  // From 5.0.1 the password's SHA-256 in hex, of which AES-256 takes 32 characters; before it the password, padded with NULs.
+  const key = o.password === undefined ? null : version === '5.0.0' ? Buffer.concat([Buffer.from(o.password, 'utf8'), Buffer.alloc(32)]).subarray(0, 32) : Buffer.from(createHash('sha256').update(o.password).digest('hex').slice(0, 32), 'latin1');
+  const seal = (bytes: Buffer) => {
+    const iv = randomBytes(16);
+    const cipher = createCipheriv('aes-256-cbc', key!, iv);
+    return Buffer.concat([iv, cipher.update(bytes), cipher.final()]);
+  };
   const flagBytes = (f: number) => Buffer.from([f & 0xff, f >> 8]).toString('latin1');
   const out: Buffer[] = [];
   const text = (s: string) => out.push(Buffer.from(s, 'latin1'));
-  text(v5 ? `<A><V>${version}</V><X>${flagBytes(flags)}</X><P>${o.passwordHash ?? ''}</P></A>` : `<A><V>${version}</V><C>${compress ? 'true' : 'false'}</C></A>`);
+  text(v5 ? `<A><V>${version}</V><X>${flagBytes(flags)}</X><P>${passwordHash ?? ''}</P></A>` : `<A><V>${version}</V><C>${compress ? 'true' : 'false'}</C></A>`);
   const file = (path: string, data: Buffer, fileFlags: number) => {
     const name = Buffer.from(path, 'utf8');
     const hash = o.fileHash?.(path) ?? crc32b(data);
@@ -404,7 +524,8 @@ export function dupArchive(files: Array<{ name: string; data: Buffer }>, o: DafO
     const globs: DafGlob[] = [];
     for (let at = 0; at < data.length; at += globSize) {
       const content = data.subarray(at, at + globSize);
-      const stored = fileFlags & 1 ? deflateRawSync(content, { level: 2 }) : Buffer.from(content);
+      const packed = fileFlags & 1 ? deflateRawSync(content, { level: 2 }) : Buffer.from(content);
+      const stored = fileFlags & 2 && key ? seal(packed) : packed;
       // Before version 5 a glob's hash is of its bytes as stored; from 5, of what they hold.
       globs.push({ originalSize: content.length, hash: crc32b(v5 ? content : stored), stored });
     }

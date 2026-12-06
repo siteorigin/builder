@@ -107,6 +107,11 @@ export interface ZipSource {
 export interface ZipArchive {
   /** A ZIP file, or a Duplicator backup saved as a DupArchive (`.daf`, #3707) read the same way (dup-archive.ts). */
   readonly format: 'zip' | 'daf';
+  /**
+   * Opened with the password that protects it (#3711): a DupArchive whose header keeps a password's hash, or a ZIP file
+   * holding members encrypted with WinZip AES, opened with a password.
+   */
+  readonly sealed: boolean;
   /** Every member, in central directory order. */
   readonly members: readonly ZipMember[];
   /** The member at exactly this path (as `members` spells it), if there is one. */
@@ -466,6 +471,8 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
   const opens = (member: ZipMember, placement: Placement | undefined) => member.encrypted === 'aes' && password !== undefined && !!placement?.aes && member.aesBits !== null;
   /** Every member stream still open, with the stream that reads the archive for it. */
   const reading = new Map<Readable, Readable>();
+  /** Every password check still reading the archive (unlocks): closing waits for them. */
+  const unlocking = new Set<Promise<unknown>>();
   let closed: Promise<void> | null = null;
 
   const unreadable = (member: ZipMember): string | null => {
@@ -492,6 +499,14 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
     }
     const start = member.offset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
     if (start + member.compressedSize > placement.limit) throw damagedMember(member.path);
+    if (sealed) {
+      // WinZip AES's extra field, in the local header too, says what the directory's does: its version, strength and method.
+      const extra = await readAt(source, member.offset + 30 + placement.nameLength, local.readUInt16LE(28)).catch(() => {
+        throw damagedMember(member.path);
+      });
+      const aes = extraField(extra, AES_EXTRA);
+      if (!aes || aes.length < 7 || aes.readUInt16LE(0) !== placement.aes || aes.toString('latin1', 2, 4) !== 'AE' || 64 + 64 * aes[4] !== member.aesBits || aes.readUInt16LE(5) !== member.method) throw damagedMember(member.path);
+    }
     return start;
   }
 
@@ -534,6 +549,7 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
 
   const archive: ZipArchive = {
     format: 'zip',
+    sealed: members.some((m) => opens(m, placements.get(m))),
     members,
     get: (path) => byPath.get(path),
     unreadable,
@@ -617,7 +633,13 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
             if (closed) throw new ZipError('That ZIP file has been closed.');
             const placement = placements.get(member);
             if (!placement || !opens(member, placement)) throw new ZipError(unreadable(member) ?? `${quote(member.path)} in that ZIP file is not encrypted.`);
-            return (await aesHead(member, await dataStart(member, placement))).verified;
+            const checked = (async () => (await aesHead(member, await dataStart(member, placement))).verified)();
+            unlocking.add(checked);
+            try {
+              return await checked;
+            } finally {
+              unlocking.delete(checked);
+            }
           }
         }
       : {}),
@@ -635,8 +657,10 @@ export async function readZipArchive(source: ZipSource, opts: { signal?: AbortSi
         for (const [out] of open) {
           out.destroy(new ZipError('That ZIP file has been closed.'));
         }
-        // Each read in flight finishes before its stream closes, so the source is closed only once nothing reads it.
+        // Each read in flight finishes before its stream closes, and each password check before it, so the source is
+        // closed only once nothing reads it.
         await Promise.all(open.map(([, raw]) => (raw.closed ? null : new Promise((resolve) => raw.once('close', resolve)))));
+        await Promise.allSettled(unlocking);
         await source.close();
       })();
       return closed;

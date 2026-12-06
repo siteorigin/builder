@@ -139,25 +139,35 @@ export const damagedBackup = (name: string): DuplicatorRefusal => ({ looks: `${n
 /** A backup (saved as a `file`, savedFile) that holds only part of its database (some of its tables' files left out of it). */
 export const partialBackup = (name: string, file = 'ZIP file'): DuplicatorRefusal => ({ looks: `${name} is a Duplicator backup that holds only part of the site’s database.`, instead: `In Duplicator, make a full backup of the site, then import its ${file}.` });
 
-/** A backup (saved as a `file`, savedFile) protected by a password: Duplicator's archive encryption. */
+/**
+ * A backup (saved as a `file`, savedFile) protected by a password in a way Import can't open: encrypted other than as
+ * Duplicator's archive encryption encrypts it (WinZip AES), which Import opens with the backup's password (#3711).
+ */
 export const lockedBackup = (name: string, file = 'ZIP file'): DuplicatorRefusal => ({
-  looks: `${name} is a Duplicator backup protected by a password.`,
-  instead: `Import can’t open a password-protected backup yet. In Duplicator, make the backup again without archive encryption, then import its ${file}.`
+  looks: `${name} is a Duplicator backup protected by a password in a way Import can’t open.`,
+  instead: `In Duplicator, make the backup again, with or without its archive encryption, then import its ${file} as Duplicator saved it.`
 });
 
 /**
+ * Whether `member` of `archive` can be read, once any password it needs is given: one encrypted as Duplicator's archive
+ * encryption encrypts it (WinZip AES, #3711) is, when it is kept in a way Import reads.
+ */
+const readable = (archive: ZipArchive, member: ZipMember) => (member.encrypted === 'aes' && member.aesBits !== null && !member.directory && !member.special ? member.method === 0 || member.method === 8 : !archive.unreadable(member));
+
+/**
  * Why Import can't take the Duplicator backup `files` of `archive` (named `name`, quoted) as its list of contents shows
- * it, or null when it may: protected by a password, with no database, or holding more than one backup. Nothing in it
- * is read.
+ * it, or null when it may: protected by a password in a way Import can't open, with no database, or holding more than
+ * one backup. Nothing in it is read; one protected by Duplicator's own archive encryption asks for its password as it is
+ * read (#3711).
  */
 export function duplicatorProblem(archive: ZipArchive, files: DuplicatorFiles | 'ambiguous', name: string): DuplicatorRefusal | null {
   const file = savedFile(archive);
   if (files === 'ambiguous') return { looks: `${name} holds more than one Duplicator backup.`, instead: `Import the ${file} Duplicator saved for the one backup, as it saved it.` };
   const { description, dumps } = files;
-  // Duplicator's archive encryption encrypts every file of the backup, its description and database first.
-  if (description.encrypted || dumps.some((m) => m.encrypted)) return lockedBackup(name, file);
+  // Duplicator's archive encryption encrypts every file of the backup with WinZip AES; any other is not its own.
+  if ([description, ...dumps].some((m) => m.encrypted && (m.encrypted !== 'aes' || m.aesBits === null))) return lockedBackup(name, file);
   if (!dumps.length) return { looks: `${name} is a Duplicator backup without the site’s database.`, instead: `In Duplicator, make the backup again with its database, then import its ${file}.` };
-  if (archive.unreadable(description) || description.size > MAX_DESCRIPTION_BYTES || dumps.some((m) => archive.unreadable(m))) return damagedBackup(name);
+  if (!readable(archive, description) || description.size > MAX_DESCRIPTION_BYTES || dumps.some((m) => !readable(archive, m))) return damagedBackup(name);
   return null;
 }
 

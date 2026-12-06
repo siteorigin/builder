@@ -29,7 +29,7 @@ import { createDecipheriv, createHash } from 'node:crypto';
 import { Readable, addAbortSignal } from 'node:stream';
 import { promisify } from 'node:util';
 import { crc32, inflateRaw, type ZlibOptions } from 'node:zlib';
-import { isShaCrypt, shaCryptMatches } from './sha-crypt';
+import { shaCryptMatches } from './sha-crypt';
 import { NameTree, ZipError, safeEntryPath } from './unzip';
 import { ArchivePasswordWrong, MAX_MEMBERS, MAX_NAMES, type IndexProgress, type ZipArchive, type ZipMember, type ZipSource } from './zip-members';
 
@@ -73,6 +73,11 @@ const WINDOW = 64 * 1024;
 /** A CRC-32 as Duplicator writes it (PHP's `crc32b`); a file too large to hash has 32 zeros in its place. */
 const CRC = /^[0-9a-f]{8}$/i;
 const UNHASHED = '0'.repeat(32);
+/**
+ * A password's hash as Duplicator writes one (`crypt()` with its `$6$rounds=50000$` and a salt of 16): it checks a
+ * password only by making that same hash again, so one of any other shape opens with no password.
+ */
+const PASSWORD_HASH = /^\$6\$rounds=50000\$[./0-9A-Za-z]{16}\$[./0-9A-Za-z]{86}$/;
 const NUMBER = /^\d{1,15}$/;
 
 /** What the index keeps about a file beyond what its member shows. */
@@ -206,10 +211,10 @@ async function readHeader(c: Cursor, password?: string): Promise<{ v5: boolean; 
     flags = await c.flags();
     const hash = (await c.field('P')).toString('latin1');
     if (hash.length) {
-      if (!isShaCrypt(hash)) throw c.fail();
+      if (!PASSWORD_HASH.test(hash)) throw c.fail();
       await c.expect('</A>');
       if (password === undefined) throw new DupArchiveLocked();
-      if (!shaCryptMatches(password, hash)) throw new ArchivePasswordWrong();
+      if (!(await shaCryptMatches(password, hash))) throw new ArchivePasswordWrong();
       return { v5, flags, key: globKey(password, version) };
     }
     if (flags & FLAG_CRYPT) throw c.fail();
@@ -462,6 +467,7 @@ export async function readDupArchive(source: ZipSource, opts: { signal?: AbortSi
 
   const archive: ZipArchive = {
     format: 'daf',
+    sealed: key !== null,
     members,
     get: (path) => byPath.get(path),
     ...(opts.locate ? { locate } : {}),
