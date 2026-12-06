@@ -34,11 +34,14 @@ const INDEX = /^index\.(md|markdown|mdx)$/i;
  */
 const TRANSLATION = /^(.+)\.([^.]+)\.(md|markdown|mdx)$/i;
 const LANGUAGES = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
-/** A language's code, as a translation's file name gives it: a known language (`ja`, `fr`), not a word (`old`, `v2`). */
+/**
+ * A language's code, as a translation's file name gives it: a known language with a two-letter code (`ja`, `fr`,
+ * `zh-hant-tw`), not a word (`old`, `v2`), nor a three-letter one that is also one (`new`, `bak`, `min`).
+ */
 function languageCode(code: string): boolean {
-  if (!isLanguageCode(code)) return false;
+  if (!isLanguageCode(code) || !/^[a-z]{2}(-|$)/i.test(code)) return false;
   try {
-    return LANGUAGES.of(code.split('-')[0]) !== undefined;
+    return LANGUAGES.of(code) !== undefined;
   } catch {
     return false;
   }
@@ -179,13 +182,31 @@ async function findPostsIn(root: string, at: string[], skipped: string[], walk: 
    * The post `name` (a file among `entries`, in the folder `segs`) is a translation of, said in `skipped`: Hugo's
    * `<name>.<language>.md` beside `<name>.md`. An import brings each post in one language, the one its own file is in.
    */
+  const stems = new WeakMap<object, Map<string, string>>();
+  /** The Markdown files among `entries` by their names without the extension, and lowercased as Hugo reads them. */
+  const stemsOf = (entries: Awaited<ReturnType<typeof list>>): Map<string, string> => {
+    let known = stems.get(entries);
+    if (!known) {
+      known = new Map();
+      for (const o of entries) {
+        if (!o.isFile() || !MARKDOWN.test(o.name)) continue;
+        const stem = o.name.replace(MARKDOWN, '');
+        if (!known.has(stem)) known.set(stem, o.name);
+        if (!known.has(stem.toLowerCase())) known.set(stem.toLowerCase(), o.name);
+      }
+      stems.set(entries, known);
+    }
+    return known;
+  };
   const translated = (segs: string[], name: string, entries: Awaited<ReturnType<typeof list>>): boolean => {
     const stem = translationOf(name);
-    const of = stem !== undefined && entries.find((o) => o.isFile() && MARKDOWN.test(o.name) && o.name.replace(MARKDOWN, '') === stem);
+    if (stem === undefined) return false;
+    const known = stemsOf(entries);
+    const of = known.get(stem) ?? known.get(stem.toLowerCase());
     if (!of) return false;
     const rel = (n: string) => [...segs, n].join('/');
     // A shallow walk only looks for the folder's own posts, and the walk that brings them says so.
-    if (walk.deep) skipped.push(`${rel(name)}: it is a translation of ${rel(of.name)}, and an import brings each post in one language.`);
+    if (walk.deep) skipped.push(`${rel(name)}: it is a translation of ${rel(of)}, and an import brings each post in one language.`);
     return true;
   };
   const visit = async (path: string, segs: string[], entries: Awaited<ReturnType<typeof list>>): Promise<void> => {

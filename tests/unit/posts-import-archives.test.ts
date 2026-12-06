@@ -166,21 +166,36 @@ describe('page bundles', () => {
     });
 
     it('leaves out a loose translation beside its post, in a folder or a site', async () => {
-      const loose = { 'winter.md': post('Winter'), 'winter.fr.md': post('Hiver'), 'summer.en-us.md': post('Summer'), 'notes.md': post('Notes'), 'notes.old.md': post('Old notes'), 'notes.v2.md': post('Notes 2') };
+      const loose = {
+        'winter.md': post('Winter'),
+        'winter.fr.md': post('Hiver'),
+        'Spring.md': post('Spring'),
+        'spring.de.md': post('Frühling'),
+        'summer.en-us.md': post('Summer'),
+        ...Object.fromEntries(['notes', 'notes.old', 'notes.new', 'notes.v2', 'notes.fr-v2'].map((n) => [`${n}.md`, post(n)]))
+      };
       const source = await readMarkdownFolder(folder(loose), {});
-      // A name with a language in it but no post of that name beside it is a post, and so is one whose suffix is no language.
-      const posts = ['notes.md', 'notes.old.md', 'notes.v2.md', 'summer.en-us.md', 'winter.md'];
+      // A name with a language in it but no post of that name beside it is a post, and so is one whose suffix is a word or
+      // no language at all.
+      const posts = ['Spring.md', 'notes.fr-v2.md', 'notes.md', 'notes.new.md', 'notes.old.md', 'notes.v2.md', 'summer.en-us.md', 'winter.md'];
       expect(source.posts.map((p) => p.from)).toEqual(posts);
-      expect(source.skipped).toEqual(['winter.fr.md: it is a translation of winter.md, and an import brings each post in one language.']);
+      // Hugo reads a file's name in lowercase, so `spring.de.md` is `Spring.md`'s.
+      expect(source.skipped).toEqual([
+        'spring.de.md: it is a translation of Spring.md, and an import brings each post in one language.',
+        'winter.fr.md: it is a translation of winter.md, and an import brings each post in one language.'
+      ]);
       const inSite = await readMarkdownFolder(folder({ 'hugo.toml': '', ...Object.fromEntries(Object.entries(loose).map(([k, v]) => [`content/posts/${k}`, v])) }), {});
       expect(inSite.posts.map((p) => p.from)).toEqual(posts.map((f) => `content/posts/${f}`));
-      expect(inSite.skipped).toEqual(['content/posts/winter.fr.md: it is a translation of content/posts/winter.md, and an import brings each post in one language.']);
+      expect(inSite.skipped).toEqual(source.skipped.map((s) => `content/posts/${s.replace(' of ', ' of content/posts/')}`));
     });
 
     it('takes a site’s translated home page for no post of its own', async () => {
       const source = await readMarkdownFolder(folder({ 'index.md': post('Home'), 'index.ja.md': post('ホーム'), 'content/post/real.md': post('Real') }), {});
       expect(source.posts.map((p) => p.from)).toEqual(['content/post/real.md']);
       expect(source.skipped).toEqual([]);
+      // A word after the name is no translation: the folder's posts are its own.
+      const own = await readMarkdownFolder(folder({ 'index.md': post('Home'), 'index.new.md': post('New'), 'content/post/real.md': post('Real') }), {});
+      expect(own.posts.map((p) => p.from)).toEqual(['index.md', 'index.new.md']);
     });
   });
 
