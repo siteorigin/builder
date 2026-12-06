@@ -118,7 +118,7 @@ describe('staging a review build', () => {
     expect(Object.keys(files)).toEqual(expect.arrayContaining([PUBLISHED_FILE]));
     expect(Object.keys(files).some((f) => f.startsWith('.siteorigin/versions/'))).toBe(true);
     const before = publication(c);
-    const noted = vi.spyOn(c as unknown as { notePublished: () => Promise<void> }, 'notePublished');
+    const noted = vi.spyOn((c as unknown as { exports: { notePublished: () => Promise<void> } }).exports, 'notePublished');
     const dest = join(temp('out'), 'review');
     const r = await c.stageReviewBuild(dest);
     expect(r).toMatchObject({ ok: true, path: dest, message: 'Built 4 pages for review.', revision: c.snapshot()!.revision, basePath: '' });

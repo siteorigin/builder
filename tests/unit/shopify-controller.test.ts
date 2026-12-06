@@ -230,15 +230,15 @@ describe('delivering a demo store’s website', () => {
     // A switch to a demo store lands just as the snapshot is taken, after the request's own check passed, and is
     // switched back to the live store at once: the open project is a live store's, the snapshot a demo's.
     await connect(c, LIVE);
-    const proto = Object.getPrototypeOf(c) as { snapshotSource: (...a: unknown[]) => Promise<unknown> };
+    const proto = Object.getPrototypeOf((c as unknown as { exports: object }).exports) as { snapshotSource: (...a: unknown[]) => Promise<unknown> };
     const take = proto.snapshotSource;
     let switched = false;
-    vi.spyOn(proto, 'snapshotSource').mockImplementation(async function (this: C, ...args: unknown[]) {
+    vi.spyOn(proto, 'snapshotSource').mockImplementation(async function (this: unknown, ...args: unknown[]) {
       if (switched) return take.apply(this, args);
       switched = true;
-      expect((await connect(this, DEMO)).ok).toBe(true);
+      expect((await connect(c, DEMO)).ok).toBe(true);
       const snap = await take.apply(this, args);
-      expect((await connect(this, LIVE)).ok).toBe(true);
+      expect((await connect(c, LIVE)).ok).toBe(true);
       return snap;
     });
     const r = await c.exportStatic('folder');
