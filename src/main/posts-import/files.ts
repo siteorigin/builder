@@ -43,6 +43,12 @@ export function safeSegments(ref: string): string[] | null {
 export const fileStamp = (st: Pick<BigIntStats, 'dev' | 'ino' | 'size' | 'mtimeNs'>) => `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}`;
 
 /**
+ * What a backup is (#3703), as fileStamp says, and when its inode last changed: a backup written over in place, at the
+ * same size, with its modification time put back, has another.
+ */
+export const archiveStamp = (st: Pick<BigIntStats, 'dev' | 'ino' | 'size' | 'mtimeNs' | 'ctimeNs'>) => `${fileStamp(st)}:${st.ctimeNs}`;
+
+/**
  * A regular file at `base`/`segments` inside `realRoot` (the chosen folder's real path), with its stamp (fileStamp), or
  * null. Nothing is opened.
  */

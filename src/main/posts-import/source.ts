@@ -193,9 +193,9 @@ export interface KnownPosts {
 /**
  * Where an import's pictures are kept (#3692), as the review records it so the import can open them again when the
  * author clicks Import: the folder the chosen file is in (or the chosen folder), or the members of a ZIP file the
- * export came in (#3702). It is plain data, sent from the import reader and kept with the review; nothing is held open
- * by it, so letting go of a review leaves nothing of it to clean up (pictures.ts opens it for the import, and closes it
- * after).
+ * export came in (#3702) or of a backup of the whole site (#3704, #3703). It is plain data, sent from the import reader
+ * and kept with the review; nothing is held open by it, so letting go of a review leaves nothing of it to clean up
+ * (pictures.ts opens it for the import, and closes it after).
  */
 export type PictureOrigin =
   | {
@@ -216,6 +216,16 @@ export type PictureOrigin =
       stamp: string;
       /** The folder inside it its uploads are in ("" at its top, or "site/"), ending in a slash. */
       prefix: string;
+    }
+  | {
+      /** An All-in-One WP Migration backup (#3703): its pictures are its members under `uploads/`, read in place. */
+      kind: 'wpress';
+      /** "the backup". */
+      place: string;
+      /** The backup, as it was chosen. */
+      file: string;
+      /** What the backup was when it was read (archiveStamp): the import reads its pictures only from that very file. */
+      stamp: string;
     };
 
 /**
@@ -228,11 +238,13 @@ export interface ZipExport {
 }
 
 /**
- * A backup of a whole WordPress site Import recognised (#3704): its format, and what its file was when Import looked at
- * it (fileStamp), so that only that very file is read for its review, and read again as the review's choices change.
+ * A backup of a whole WordPress site Import recognised: its format, a Duplicator backup (#3704) or an All-in-One WP
+ * Migration one (`.wpress`, #3703), and what its file was when Import looked at it (a Duplicator backup's fileStamp, a
+ * `.wpress` one's archiveStamp), so that only that very file is read for its review, and read again as the review's
+ * choices change.
  */
 export interface WordPressBackup {
-  format: 'duplicator';
+  format: 'duplicator' | 'wpress';
   stamp: string;
 }
 
@@ -245,7 +257,8 @@ export interface SourceMedia {
   picture?: string;
   /**
    * Where its file is in the import's pictures: for a folder, the file, absolute, checked to be inside it (or,
-   * `downloaded`, inside the review's downloads folder). Its last segment is the file's name.
+   * `downloaded`, inside the review's downloads folder); for a backup, its member's path (`uploads/2019/03/a.jpg`).
+   * Its last segment is the file's name.
    */
   path?: string;
   /** What its file was when the review found it, for the import to read only that very file (pictures.ts). */

@@ -1,14 +1,15 @@
 /**
- * Import reader (Electron utility process): reads a WordPress export, database dump or backup (#3704), or a folder of
- * Markdown posts, for the import, so
- * the editor's main process never parses a file from elsewhere. Started for each read by client.ts.
+ * Import reader (Electron utility process): reads a WordPress export, database dump or backup (Duplicator's, #3704, or
+ * All-in-One WP Migration's, #3703), or a folder of Markdown posts, for the import, so the editor's main process never
+ * parses a file from elsewhere. Started for each read by client.ts.
  */
 import { throttledProgress, type ReadReply, type ReadRequest } from './client';
-import { readWordPress } from './wxr';
+import { readWordPress, type WordPressRead } from './wxr';
 import { readWordPressDump } from './wordpress-dump';
 import { readDuplicator } from './duplicator-read';
+import { readWpressBackup } from './wpress-backup';
 import { readMarkdownFolder } from './folder';
-import type { SourcePost } from './source';
+import type { ReportProgress, SourcePost, WordPressBackup } from './source';
 
 const port = (process as unknown as { parentPort: { on: (e: 'message', cb: (ev: { data: ReadRequest }) => void) => void; postMessage: (m: ReadReply) => void } }).parentPort;
 
@@ -24,7 +25,7 @@ port.on('message', async ({ data: m }) => {
       m.kind !== 'wordpress'
         ? await readMarkdownFolder(m.path, m.pages, emit, progress, m.known)
         : m.backup
-          ? await readDuplicator(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.backup.stamp)
+          ? await readBackup(m, m.backup, emit, progress)
           : m.dump
             ? await readWordPressDump(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping)
             : await readWordPress(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, m.zip);
@@ -35,3 +36,13 @@ port.on('message', async ({ data: m }) => {
     port.postMessage({ id: m.id, ok: false, error: e instanceof Error ? e.message : 'The posts could not be read.' });
   }
 });
+
+/** A backup of a whole WordPress site, read by its format's reader: only the very file Import looked at (`stamp`). */
+function readBackup(m: ReadRequest, backup: WordPressBackup, emit: (posts: SourcePost[]) => void, progress: ReportProgress): Promise<WordPressRead> {
+  switch (backup.format) {
+    case 'duplicator':
+      return readDuplicator(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp);
+    case 'wpress':
+      return readWpressBackup(m.path, m.pages, emit, m.known, !!m.withPages, m.postTypes, progress, m.keeping, backup.stamp);
+  }
+}

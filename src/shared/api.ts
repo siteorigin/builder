@@ -1904,16 +1904,20 @@ export interface SavedInsertResult extends ComponentImportResult {
   gone?: boolean;
 }
 
-/** Where posts are imported from (#399): a WordPress export (.xml) or a folder of Markdown posts. */
+/**
+ * Where posts are imported from (#399): a WordPress site (its export, .xml, a database dump, or a backup of it:
+ * Duplicator's .zip, All-in-One WP Migration's .wpress) or a folder of Markdown posts.
+ */
 export type PostImportKind = 'wordpress' | 'markdown';
 
 /**
  * The steps of an import's read, in the order a read takes them (#3691): a reader skips those it has no use for, and
- * never goes back to one. `file`: bytes of the file read; `folder`: files and folders looked through; `parse`:
- * characters of the export's XML read; `files`: post files read; `index`: entries sorted out before their posts are
- * read; `items`: posts and pages read; `pictures`: the pictures the posts show, looked for.
+ * never goes back to one. `file`: bytes of the file read; `archive`: bytes of a backup walked past, header by header
+ * (#3703); `folder`: files and folders looked through; `parse`: characters of the export's XML read; `database`: bytes
+ * of a backup's database read, over both its reads; `files`: post files read; `index`: entries sorted out before their
+ * posts are read; `items`: posts and pages read; `pictures`: the pictures the posts show, looked for.
  */
-export const POST_READ_PHASES = ['file', 'folder', 'parse', 'keep', 'files', 'index', 'items', 'pictures'] as const;
+export const POST_READ_PHASES = ['file', 'archive', 'folder', 'parse', 'database', 'keep', 'files', 'index', 'items', 'pictures'] as const;
 /** How far an import's read has got (#3691): the step it is on, and how much of it is done, out of `total` when known. */
 export interface PostReadProgress {
   phase: (typeof POST_READ_PHASES)[number];
@@ -2024,6 +2028,8 @@ export interface PostImportPreview {
   kind: PostImportKind;
   /** The chosen file or folder's name. */
   source: string;
+  /** Read from a backup of the whole site (Duplicator’s, #3704, or All-in-One WP Migration’s, #3703) rather than its export: the review calls it so. */
+  backup?: true;
   /** The old site's address, when the export says. */
   site?: string;
   /** The WordPress site was read from a database dump (`.sql`, `.sql.gz`) rather than an export (#3701). */

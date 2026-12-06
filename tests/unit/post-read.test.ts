@@ -55,6 +55,9 @@ describe('what the status bar says of a read', () => {
     const t = m.postReadProgressText;
     expect(t({ phase: 'file', done: 30, total: 120 }, 'wordpress')).toBe('Opening the file · 25%');
     expect(t({ phase: 'parse', done: 0, total: 10 }, 'wordpress')).toBe('Reading the export · 0%');
+    // A backup (#3703): walked header by header, then its database read.
+    expect(t({ phase: 'archive', done: 50, total: 200 }, 'wordpress')).toBe('Looking through the backup · 25%');
+    expect(t({ phase: 'database', done: 3, total: 4 }, 'wordpress')).toBe('Reading the site’s database · 75%');
     expect(t({ phase: 'items', done: 1200, total: 2400 }, 'wordpress')).toBe('Reading posts and pages · 1,200 of 2,400');
     expect(t({ phase: 'items', done: 3, total: 9 }, 'markdown')).toBe('Reading posts · 3 of 9');
     expect(t({ phase: 'folder', done: 1 }, 'markdown')).toBe('Looking through the folder · 1 file or folder');

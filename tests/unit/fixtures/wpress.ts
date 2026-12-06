@@ -1,0 +1,263 @@
+/**
+ * All-in-One WP Migration backups (`.wpress`, #3703) built from files, as the plugin's own `Ai1wm_Compressor` writes
+ * them: each member a 4377-byte header (`a255` name, `a14` size, `a12` modified time, `a4088` folder, `a8` CRC-32)
+ * then its bytes, and an end-of-file block (`a255a14a4100a8`: the size before it and the CRC-32 of all of that). And a
+ * small WordPress site to put in one: its `package.json`, its database as the plugin dumps it (every table's prefix
+ * written as `SERVMASK_PREFIX_`, one INSERT per row with no column list), its pictures under `uploads/`, and some of
+ * the rest of `wp-content` a backup carries.
+ */
+import { crc32 } from 'node:zlib';
+
+export interface WpressFile {
+  /** Its path in the archive (`uploads/2019/03/loaf.jpg`, `package.json`). */
+  name: string;
+  bytes: Buffer | string;
+  mtime?: number;
+}
+
+export interface WpressShape {
+  /** `v2` (the default): the CRC-32 in each header and the end-of-file block; `v1`: as older versions wrote it, with neither. */
+  version?: 'v1' | 'v2';
+  /** Leave the end-of-file block off, as a backup cut short is. */
+  noEnd?: boolean;
+}
+
+/** A NUL-padded field, as PHP's `pack('a<n>')` writes one. */
+function field(text: string | number, length: number): Buffer {
+  const out = Buffer.alloc(length);
+  Buffer.from(String(text), 'utf8').copy(out, 0, 0, length);
+  return out;
+}
+
+/** The backup of `files`, in order. */
+export function wpress(files: WpressFile[], { version = 'v2', noEnd = false }: WpressShape = {}): Buffer {
+  const parts: Buffer[] = [];
+  for (const f of files) {
+    const bytes = typeof f.bytes === 'string' ? Buffer.from(f.bytes, 'utf8') : f.bytes;
+    const slash = f.name.lastIndexOf('/');
+    const name = f.name.slice(slash + 1);
+    const folder = slash < 0 ? '.' : f.name.slice(0, slash);
+    const crc = version === 'v2' ? (crc32(bytes) >>> 0).toString(16).padStart(8, '0') : '';
+    const header = version === 'v2' ? Buffer.concat([field(name, 255), field(bytes.length, 14), field(f.mtime ?? 1_700_000_000, 12), field(folder, 4088), field(crc, 8)]) : Buffer.concat([field(name, 255), field(bytes.length, 14), field(f.mtime ?? 1_700_000_000, 12), field(folder, 4096)]);
+    parts.push(header, bytes);
+  }
+  const body = Buffer.concat(parts);
+  if (noEnd) return body;
+  const end = version === 'v2' ? Buffer.concat([field('', 255), field(body.length, 14), field('', 4100), field((crc32(body) >>> 0).toString(16).padStart(8, '0'), 8)]) : Buffer.alloc(4377);
+  return Buffer.concat([body, end]);
+}
+
+// ---------------------------------------------------------------------------
+// A WordPress site's database, as the plugin dumps it
+// ---------------------------------------------------------------------------
+
+type Value = number | string | null;
+interface Table {
+  name: string;
+  columns: Array<[string, 'num' | 'text']>;
+  rows: Value[][];
+}
+
+const sqlString = (v: string) => `'${v.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r')}'`;
+/** Columns by name, `#` marking a numeric one. */
+const cols = (spec: string) => spec.split(' ').map((c): [string, 'num' | 'text'] => (c.startsWith('#') ? [c.slice(1), 'num'] : [c, 'text']));
+
+/** `Ai1wm_Database::export`: each table dropped, created, then its rows one INSERT each, inside transactions. */
+export function ai1wmDump(tables: Table[]): string {
+  const out: string[] = [];
+  for (const t of tables) {
+    const name = `SERVMASK_PREFIX_${t.name}`;
+    out.push(`\nDROP TABLE IF EXISTS \`${name}\`;\n`);
+    out.push(`CREATE TABLE \`${name}\` (\n${t.columns.map(([c, kind]) => `  \`${c}\` ${kind === 'num' ? 'bigint(20) unsigned NOT NULL' : 'longtext NOT NULL'}`).join(',\n')}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;\n\n`);
+    if (t.rows.length) out.push('START TRANSACTION;\n');
+    for (const row of t.rows) out.push(`INSERT INTO \`${name}\` VALUES (${row.map((v, k) => (v === null ? 'NULL' : t.columns[k][1] === 'num' ? String(v) : sqlString(String(v)))).join(',')});\n`);
+    if (t.rows.length) out.push('COMMIT;\n');
+  }
+  return out.join('');
+}
+
+/** A value as PHP's serialize() writes it: lengths in bytes. */
+export function ser(v: unknown): string {
+  if (v === null || v === undefined) return 'N;';
+  if (typeof v === 'boolean') return `b:${v ? 1 : 0};`;
+  if (typeof v === 'number') return Number.isInteger(v) ? `i:${v};` : `d:${v};`;
+  if (typeof v === 'string') return `s:${Buffer.byteLength(v, 'utf8')}:"${v}";`;
+  const entries = Array.isArray(v) ? v.map((x, i) => [i, x] as const) : Object.entries(v as Record<string, unknown>);
+  return `a:${entries.length}:{${entries.map(([k, x]) => `${typeof k === 'number' ? `i:${k};` : ser(k)}${ser(x)}`).join('')}}`;
+}
+
+/** Values only the backup holds, which the import never uses: none may come out of it anywhere. */
+export const PRIVATE = {
+  hash: '$P$BPRIVATEhashOfThePassword1',
+  email: 'person@private-example.test',
+  option: 'PRIVATE-option-value',
+  comment: 'PRIVATE-comment-email@example.test'
+};
+
+/** A Page Builder layout: one row, one column, a text widget. */
+const PANELS = ser({
+  widgets: [{ title: 'Our story', text: '<p>Baking since 1990.</p>', filter: true, panels_info: { class: 'SiteOrigin_Widget_Editor_Widget', grid: 0, cell: 0, id: 0, widget_index: 0 } }],
+  grids: [{ cells: 1 }],
+  grid_cells: [{ grid: 0, weight: 1 }]
+});
+
+export interface SiteShape {
+  /** The site's address. */
+  home?: string;
+  /** The uploads folder's `upload_path` option (`files`), when it is not WordPress's own `wp-content/uploads`. */
+  uploadPath?: string;
+  /** The uploads folder's own address (`upload_url_path`: a CDN's), when it has one. */
+  uploadUrl?: string;
+  /** The post's title, for a backup of the same site made later. */
+  winterTitle?: string;
+  /** The Team page's text, likewise. */
+  teamText?: string;
+}
+
+interface Post {
+  id: number;
+  type: string;
+  status: string;
+  slug: string;
+  title: string;
+  date: string;
+  content?: string;
+  parent?: number;
+  mime?: string;
+  terms?: number[];
+  meta?: Array<[string, string]>;
+}
+
+/** The site's terms: term ID, taxonomy, slug, name. Each is filed by its term taxonomy ID, its term ID + 100. */
+const TERMS: Array<[number, string, string, string]> = [
+  [1, 'category', 'uncategorized', 'Uncategorized'],
+  [2, 'category', 'news', 'News'],
+  [3, 'post_tag', 'bread', 'Bread']
+];
+
+/** The site's database tables, with something private in each a database has. */
+export function siteTables({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '', winterTitle = 'Winter workshop', teamText = 'Sam and Alex.' }: SiteShape = {}): Table[] {
+  const uploads = uploadUrl || (uploadPath ? `${home}/${uploadPath}` : `${home}/wp-content/uploads`);
+  const posts: Post[] = [
+    {
+      id: 5,
+      type: 'attachment',
+      status: 'inherit',
+      slug: 'loaf',
+      title: 'Loaf',
+      date: '2019-03-01 09:00:00',
+      parent: 10,
+      mime: 'image/jpeg',
+      meta: [
+        ['_wp_attached_file', '2019/03/loaf.jpg'],
+        ['_wp_attachment_metadata', ser({ width: 1200, height: 800, file: '2019/03/loaf.jpg', sizes: { medium: { file: 'loaf-300x200.jpg', width: 300, height: 200 } } })],
+        ['_wp_attachment_image_alt', 'A crusty loaf']
+      ]
+    },
+    {
+      id: 6,
+      type: 'attachment',
+      status: 'inherit',
+      slug: 'snow',
+      title: 'Snow',
+      date: '2019-03-01 09:00:00',
+      parent: 10,
+      mime: 'image/jpeg',
+      meta: [['_wp_attached_file', '2019/03/snow.jpg']]
+    },
+    {
+      id: 10,
+      type: 'post',
+      status: 'publish',
+      slug: 'winter-workshop',
+      title: winterTitle,
+      date: '2019-03-01 10:00:00',
+      // A resized copy of a picture, at the site's uploads address.
+      content: `<!-- wp:paragraph -->\n<p>Join us for the workshop.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:image {"id":5} -->\n<figure class="wp-block-image"><img src="${uploads}/2019/03/loaf-300x200.jpg" alt="A loaf" class="wp-image-5"/></figure>\n<!-- /wp:image -->`,
+      terms: [3, 2],
+      meta: [
+        ['_thumbnail_id', '6'],
+        ['_yoast_wpseo_title', 'Bread workshop'],
+        ['_yoast_wpseo_metadesc', 'Learn to bake bread with us.'],
+        ['_edit_lock', PRIVATE.option]
+      ]
+    },
+    { id: 11, type: 'post', status: 'publish', slug: 'spring-menu', title: 'Spring menu', date: '2019-04-02 08:30:00', content: '<p>Asparagus tart.</p>', terms: [2] },
+    { id: 20, type: 'page', status: 'publish', slug: 'about', title: 'About us', date: '2019-01-01 00:00:00', content: '<p>Copy the builder keeps of its text.</p>', meta: [['panels_data', PANELS]] },
+    { id: 21, type: 'page', status: 'publish', slug: 'team', title: 'Team', date: '2019-01-02 00:00:00', content: `<p>${teamText}</p>`, parent: 20 },
+    { id: 50, type: 'revision', status: 'inherit', slug: '10-revision-v1', title: 'Winter', date: '2019-03-01 10:00:00', content: PRIVATE.option, parent: 10 }
+  ];
+  const options: Array<[string, string]> = [
+    ['siteurl', home],
+    ['home', home],
+    ['blogname', 'Riverside Bakery'],
+    ['blogdescription', 'Bread and cakes'],
+    ['admin_email', PRIVATE.email],
+    ['permalink_structure', '/%year%/%monthnum%/%postname%/'],
+    ['default_category', '1'],
+    ['active_plugins', ser(['wordpress-seo/wp-seo.php', 'siteorigin-panels/siteorigin-panels.php'])],
+    ['upload_path', uploadPath],
+    ['upload_url_path', uploadUrl],
+    ['SERVMASK_PREFIX_user_roles', ser({ administrator: { name: 'Administrator' } })],
+    ['mailserver_pass', PRIVATE.option]
+  ];
+  return [
+    {
+      name: 'posts',
+      columns: cols('#ID #post_author post_date post_date_gmt post_content post_title post_excerpt post_status comment_status ping_status post_password post_name to_ping pinged post_modified post_modified_gmt post_content_filtered #post_parent guid #menu_order post_type post_mime_type #comment_count'),
+      rows: posts.map((p) => [p.id, 1, p.date, p.date, p.content ?? '', p.title, '', p.status, 'open', 'open', '', p.slug, '', '', p.date, p.date, '', p.parent ?? 0, `${home}/?p=${p.id}`, 0, p.type, p.mime ?? '', 0])
+    },
+    { name: 'postmeta', columns: cols('#meta_id #post_id meta_key meta_value'), rows: posts.flatMap((p) => (p.meta ?? []).map(([k, v]) => [p.id, k, v])).map((r, i) => [i + 1, ...r]) },
+    { name: 'terms', columns: cols('#term_id name slug #term_group'), rows: TERMS.map(([id, , slug, name]) => [id, name, slug, 0]) },
+    { name: 'term_taxonomy', columns: cols('#term_taxonomy_id #term_id taxonomy description #parent #count'), rows: TERMS.map(([id, taxonomy]) => [id + 100, id, taxonomy, '', 0, 0]) },
+    { name: 'term_relationships', columns: cols('#object_id #term_taxonomy_id #term_order'), rows: posts.flatMap((p) => (p.terms ?? []).map((t) => [p.id, t + 100, 0])) },
+    { name: 'users', columns: cols('#ID user_login user_pass user_nicename user_email user_url user_registered user_activation_key #user_status display_name'), rows: [[1, 'sam', PRIVATE.hash, 'sam', PRIVATE.email, '', '2019-01-01 00:00:00', '', 0, 'Sam Baker']] },
+    { name: 'options', columns: cols('#option_id option_name option_value autoload'), rows: options.map(([name, value], i) => [i + 1, name, value, 'yes']) },
+    { name: 'comments', columns: cols('#comment_ID #comment_post_ID comment_author comment_author_email comment_content'), rows: [[1, 10, 'A reader', PRIVATE.comment, 'Lovely!']] }
+  ];
+}
+
+/** `package.json` as `Ai1wm_Export_Config` writes it, with `over` merged in (`Encrypted`, `Compression`, …). */
+export function packageJson({ home = 'https://riverside.example', uploadPath = '', uploadUrl = '' }: SiteShape = {}, over: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    SiteURL: home,
+    HomeURL: home,
+    InternalSiteURL: home,
+    InternalHomeURL: home,
+    Plugin: { Version: '7.114' },
+    WordPress: {
+      Version: '6.7.1',
+      Absolute: '/var/www/html/',
+      Content: '/var/www/html/wp-content',
+      Plugins: '/var/www/html/wp-content/plugins',
+      Themes: ['/var/www/html/wp-content/themes'],
+      Uploads: uploadPath ? `/var/www/html/${uploadPath}` : '/var/www/html/wp-content/uploads',
+      UploadsURL: uploadUrl ? `${uploadUrl}/` : uploadPath ? `${home}/${uploadPath}/` : `${home}/wp-content/uploads/`
+    },
+    Database: { Version: '8.0.36', Charset: 'utf8mb4', Collate: 'utf8mb4_unicode_520_ci', Prefix: 'wp_' },
+    PHP: { Version: '8.2.12', System: 'Linux', Integer: 8 },
+    Plugins: ['wordpress-seo/wp-seo.php', 'siteorigin-panels/siteorigin-panels.php'],
+    Template: 'bakery',
+    Stylesheet: 'bakery',
+    Uploads: uploadPath,
+    UploadsURL: uploadUrl,
+    Server: { '.htaccess': '', 'web.config': '' },
+    ...over
+  });
+}
+
+/**
+ * The files of a backup of the site: `package.json` first, then the rest of `wp-content` (a theme, a plugin), its
+ * pictures under `uploads/` (whatever its uploads folder was on the server), and its database last, as the plugin
+ * writes them. `pictures` are the pictures' bytes by their path under `uploads/`.
+ */
+export function siteFiles(pictures: Record<string, Buffer>, shape: SiteShape = {}, over: Record<string, unknown> = {}): WpressFile[] {
+  return [
+    { name: 'package.json', bytes: packageJson(shape, over) },
+    { name: 'index.php', bytes: '<?php // Silence is golden.' },
+    { name: 'themes/bakery/style.css', bytes: '/* Theme Name: Bakery */' },
+    { name: 'plugins/siteorigin-panels/siteorigin-panels.php', bytes: '<?php /* Plugin Name: Page Builder by SiteOrigin */' },
+    ...Object.entries(pictures).map(([path, bytes]) => ({ name: `uploads/${path}`, bytes })),
+    { name: 'database.sql', bytes: ai1wmDump(siteTables(shape)) }
+  ];
+}

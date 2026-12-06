@@ -6,7 +6,7 @@ import { app, dialog } from 'electron';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { WordPressStart } from '@shared/api';
-import type { ContentImportResult, ContentImportSource, ContentImportTarget, PostImportDestination, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
+import type { ContentImportResult, ContentImportSource, ContentImportTarget, PostImportDestination, PostImportExisting, PostImportKind, PostImportPreview, PostImportResult, PostImportReviewResult, PostReadProgress, PostReadProgressEvent } from '@shared/api';
 import type { AssetRecord } from '@shared/types';
 import { ProjectSession } from '../project/session';
 import { importFileBytes, importPackageImage, libraryFileKind, originalNameOf, pictureMime } from '../project/assets';
@@ -253,7 +253,7 @@ export class PostsImport {
     if (generation !== this.postReviews) return { ok: false };
     const c = into();
     const records = !target.pages && !!c && collectionKind(c.settings) === 'structured';
-    if (kind.kind === 'other') return { ok: false, message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : 'Import takes a WordPress export or database dump, or a folder of Markdown posts, here.')}` };
+    if (kind.kind === 'other') return { ok: false, message: `${kind.looks} ${kind.instead ?? (records ? 'Import takes a spreadsheet (.csv) or JSON file of records here.' : 'Import takes a WordPress export, database dump or backup, or a folder of Markdown posts, here.')}` };
     if (kind.kind === 'records') {
       const what = `“${basename(path)}” looks like ${kind.format === 'json' ? 'a JSON file' : 'a spreadsheet'} of records.`;
       if (!records || !c) return { ok: false, message: `${what} Records are imported into a collection of records: choose Import… in its options in Content.` };
@@ -416,8 +416,11 @@ export class PostsImport {
         const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
         // Said before the reader starts, so the author can cancel a read that never gets as far as its first report.
         report({ phase: kind === 'wordpress' ? 'file' : 'folder', done: 0 });
-        // Every read of a review reads the very ZIP file Import looked at (#3702).
+        // Every read of a review reads the very ZIP file or backup Import looked at (#3702, #3703, #3704).
         const got = await postReader.read(kind, file, pages, knownPosts(s.state, collectionId), withPages, postTypes, { signal, onProgress: report, ...(keeping ? { keeping } : {}), ...(zip ? { zip } : {}), ...(dump ? { dump } : {}), ...(backup ? { backup } : {}) });
+        // Its pictures are where what was read keeps them: an All-in-One WP Migration backup's members, of the file read
+        // and no other (#3703), or wherever an export's or another backup's are.
+        if (backup?.format === 'wpress' ? got.pictures?.kind !== 'wpress' || got.pictures.file !== file : got.pictures?.kind === 'wpress') throw new Error(`${basename(file)} could not be read.`);
         if (ownSite) {
           // What the reader says it wrote, taken only as a size and a digest: the file is the one made here.
           const { kept } = got;
@@ -497,7 +500,7 @@ export class PostsImport {
       }
       // What the review shows, then the engine's check, which spends the plan's posts: only its problems are read after.
       // With posts or pages already in the project, skipping them and updating them are each checked, the second spending them.
-      const preview = postImportPreview(id, plan);
+      const preview: PostImportPreview = { ...postImportPreview(id, plan), ...(backup ? { backup: true as const } : {}) };
       const skip = selectPlan(plan, 'skip');
       const update = preview.update ? selectPlan(plan, 'update') : null;
       // The addresses the review offers to download for each way of importing, and only those (#2131).

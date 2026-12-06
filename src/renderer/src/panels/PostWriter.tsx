@@ -393,7 +393,7 @@ function PostWriterBody({ hidden }: { hidden: boolean }) {
                 </div>
                 <AddCollection state={state} onMade={onCollectionMade} />
                 <div className="content-start-import" role="group" aria-label="Import content">
-                  <p>Already have a site? Bring its posts and pages in from a WordPress export or database dump, or a folder of Markdown posts.</p>
+                  <p>Already have a site? Bring its posts and pages in from a WordPress export, database dump or backup, or a folder of Markdown posts.</p>
                   <div className="content-start-import-actions">
                     {/* Import (#3695) tells the export and the folder apart by what they hold. */}
                     <button className="btn btn-sm" data-testid="content-import" onClick={() => void importIntoSite()}>

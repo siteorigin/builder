@@ -13,7 +13,7 @@ import './ImportDialog.css';
  * Import (#3695): the one dialog every import of content starts from, wherever it was asked for (Content's header,
  * its empty state, a collection's options, Pages' options, the assistant). The author drops or chooses a file or a
  * folder; the main process tells what it is from what it holds and reads it, and its own review takes the dialog's
- * place: a WordPress export or a folder of Markdown posts the posts review, a spreadsheet or JSON file of records the
+ * place: a WordPress export, database dump or backup, or a folder of Markdown posts, the posts review, a spreadsheet or JSON file of records the
  * records review. Anything else is named in the dialog, which stays for another try. Where it was opened only suggests
  * where what it reads goes.
  */
@@ -46,7 +46,10 @@ function destination(state: ProjectState, target: ContentImportTarget): string {
 
 /** Each format as the dialog lists it: its name and where to get it. */
 function formatLine(f: ImportFormat, target: ContentImportTarget, state: ProjectState): { name: string; how: string } {
-  if (f === 'wordpress') return { name: 'A WordPress export or database dump', how: `In WordPress: Tools → Export; or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin.${target.pages || target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID ? ' Its pages come in as pages of the site.' : ''} For its pictures, put the site’s uploads folder beside it, or an export and its uploads in one ZIP file; or choose a Duplicator backup (.zip) instead.` };
+  if (f === 'wordpress') {
+    const pages = target.pages || target.collectionId === null || target.collectionId === POSTS_COLLECTION_ID ? ' Its pages come in as pages of the site.' : '';
+    return { name: 'A WordPress export, database dump or backup', how: `In WordPress: Tools → Export; or the site’s database dump (.sql or .sql.gz) from its host or a backup plugin.${pages} For its pictures, put the site’s uploads folder beside it, or an export and its uploads in one ZIP file; or choose a backup that holds them instead: Duplicator’s (.zip) or All-in-One WP Migration’s (.wpress).` };
+  }
   if (f === 'markdown') return { name: 'A folder of Markdown posts', how: `Jekyll, Hugo, Eleventy or Astro posts, with their pictures.${target.pages ? ` They come in as posts in ${postsName(state)}.` : ''}` };
   return { name: 'A spreadsheet (.csv) or JSON file', how: 'A row for each entry: new ones are added, and those already here skipped or updated.' };
 }
