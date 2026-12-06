@@ -13,7 +13,7 @@ export interface ChatModel {
   localServer?: string | null;
 }
 
-const PROVIDERS: readonly ProviderId[] = ['openai', 'anthropic', 'local'];
+const PROVIDERS: readonly ProviderId[] = ['siteorigin', 'openai', 'anthropic', 'local'];
 const pickKey = (conversationId: string) => `chat-model:${conversationId}`;
 
 /**

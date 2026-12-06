@@ -23,6 +23,8 @@ const hosted = (id: 'openai' | 'anthropic', configured: boolean): ProviderStatus
   storage: 'local-file',
   models: id === 'openai' ? [{ id: 'gpt-a', label: 'GPT A' }] : [{ id: 'claude-a', label: 'Claude A' }]
 });
+// The free SiteOrigin AI tier (#3865): always listed, choosable with nothing set up, and not a provider set up by the author.
+const free = (serviceCheck?: ProviderStatus['serviceCheck']): ProviderStatus => ({ id: 'siteorigin', label: 'SiteOrigin AI', configured: true, source: null, storage: 'local-file', models: [{ id: 'siteorigin-qwen4-35b-a4b', label: 'Qwen 4 35B-A4B' }], disclosure: 'SiteOrigin receives your messages.', ...(serviceCheck ? { serviceCheck } : {}) });
 const local = (check?: ProviderStatus['check']): ProviderStatus => ({ id: 'local', label: 'Local model', configured: true, source: null, storage: 'local-file', models: [], ...(check ? { check } : {}) });
 
 const ENTRY = [
@@ -36,7 +38,7 @@ const ENTRY = [
   'window.mount = (providers, provider, viewed, { enabled = true, baseURL = "http://127.0.0.1:9/v1", toolMode = "native", localModels, holdFirst = false } = {}) => {',
   '  window.bridge.held = holdFirst;',
   '  if (localModels) window.bridge.answers["ai.localModels"] = () => localModels;',
-  "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL, allowRemote: false, toolMode, contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...(enabled ? {} : { enabled: false }) } };",
+  "  const settings = { appearance: 'system', developerMode: false, externalEditor: { kind: 'system' }, gitSnapshots: false, liveRelayUrl: null, shortcuts: { askAi: 'Mod+J' }, ai: { provider, models: { siteorigin: 'siteorigin-qwen4-35b-a4b', openai: 'gpt-a', anthropic: 'claude-a', local: '' }, local: { baseURL, allowRemote: false, toolMode, contextWindow: null, modelsByServer: {} }, sendOnEnter: true, setupAcknowledged: false, ...(enabled ? {} : { enabled: false }) } };",
   '  window.bridge.settings = settings;',
   '  window.bridge.providers = providers;',
   "  flushSync(() => useStore.setState({ settings, providers, modal: { kind: 'settings', tab: 'ai', ...(viewed ? { provider: viewed } : {}) } }));",
@@ -170,7 +172,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('makes Anthropic the default once its key connects while OpenAI has none, so Share can allow AI editing', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai');
     expect(await shareProblem()).toBe('Connect an AI provider in App settings to let collaborators use AI.');
     await defaultRow().filter({ hasText: 'OpenAI isn’t set up, so new chats can’t start.' }).waitFor();
 
@@ -194,7 +196,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('scrolls an expanded provider into view and offers no futile Try again for another provider\u2019s key (#3771)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
     // The harness has no stylesheet, so what is asked of the browser is what counts: the opened body, nearest edge.
     await page.evaluate(
       "window.scrolled = []; Element.prototype.scrollIntoView = function (o) { window.scrolled.push(this.id + ':' + (typeof o === 'object' ? o.block : o)); };"
@@ -224,7 +226,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     })()`);
   const setProviders = (list: ProviderStatus[]) => page.evaluate((l) => (globalThis as unknown as { so: { setProviders(p: unknown): void } }).so.setProviders(l), list);
   const unset = (p: ProviderStatus): ProviderStatus => ({ ...p, configured: false });
-  const nothingSetUp = () => [hosted('openai', false), hosted('anthropic', false), unset(local())];
+  const nothingSetUp = () => [free(), hosted('openai', false), hosted('anthropic', false), unset(local())];
 
   it('opens the default provider’s setup, ahead of the Default model row, when nothing is set up (#3772)', async () => {
     await mount(nothingSetUp(), 'openai');
@@ -261,7 +263,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('leaves saved keys that can’t be read to their own repair, opening nothing by itself (#3772)', async () => {
-    await mount([{ ...hosted('openai', false), keysProblem: 'Your saved keys are locked.' }, hosted('anthropic', false), unset(local())], 'openai');
+    await mount([free(), { ...hosted('openai', false), keysProblem: 'Your saved keys are locked.' }, hosted('anthropic', false), unset(local())], 'openai');
     await toggle('openai').filter({ hasText: 'Key can’t be read' }).waitFor();
     expect(await expanded()).toEqual([]);
   });
@@ -282,7 +284,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   const answerListing = (models: string[]) => page.evaluate((m) => (globalThis as unknown as { bridge: { list(a: unknown): void } }).bridge.list({ ok: true, models: m, server: 'http://127.0.0.1:9/v1' }), models);
 
   it('opens nothing while a set-up local server is still listing, and nothing once it lists models (#3772)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
     await held();
     expect(await expanded()).toEqual([]);
     await answerListing(['first-model']);
@@ -292,7 +294,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('opens the default provider’s setup once a set-up local server lists no models (#3772)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
     await held();
     expect(await expanded()).toEqual([]);
     await answerListing([]);
@@ -302,7 +304,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('never overrides a row opened by hand, or one asked for, while the local server was still listing (#3772)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', undefined, HELD_LISTING);
     await held();
     await toggle('anthropic').click();
     await answerListing([]);
@@ -310,7 +312,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     expect(await expanded()).toEqual(['anthropic']);
     await context.close();
 
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic', HELD_LISTING);
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic', HELD_LISTING);
     await held();
     await answerListing([]);
     await defaultRow().filter({ hasText: 'Add one above' }).waitFor();
@@ -319,14 +321,14 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   it('opens nothing by itself once any provider is set up, with the Default model row first (#3393, #3772)', async () => {
     // Anthropic is set up while the default stays on OpenAI, which has no key.
-    await mount([hosted('openai', false), hosted('anthropic', true), unset(local())], 'openai');
+    await mount([free(), hosted('openai', false), hosted('anthropic', true), unset(local())], 'openai');
     await defaultOption('Claude A').waitFor({ state: 'attached' });
     expect(await expanded()).toEqual([]);
     expect(await providersFirst()).toBe(false);
   });
 
   it('asks a set-up local server for its models again when AI features come back on, and not while they are off (#3772)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local');
     await expect.poll(defaultChoice).toBe('Automatic');
     const before = await asked('ai.localModels');
     const master = page.getByRole('switch', { name: 'AI features' });
@@ -340,7 +342,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('leaves a default that is set up alone, and changes it only from the Default model menu', async () => {
-    await mount([hosted('openai', true), hosted('anthropic', false), local()], 'openai', 'anthropic');
+    await mount([free(), hosted('openai', true), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);
     await connect();
     await defaultOption('Claude A').waitFor({ state: 'attached' });
@@ -354,7 +356,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('makes a local server the default only once its saved setup passes a connection test', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
     // The address alone is not proof: the server answers, but nothing is switched until the test passes.
     await reachable();
     await page.evaluate("bridge.test = { ok: false, stage: 'chat', message: 'The model did not answer.' }");
@@ -370,7 +372,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('says a saved key works only once the model has answered, and sends an account with no credit to billing (#3388, #3387)', async () => {
-    await mount([hosted('openai', false), { ...hosted('anthropic', true), keyHint: 'Ab3d' }, local()], 'anthropic', 'anthropic');
+    await mount([free(), hosted('openai', false), { ...hosted('anthropic', true), keyHint: 'Ab3d' }, local()], 'anthropic', 'anthropic');
     const status = page.locator('.settings-status');
     // Nothing is checked on open: a saved key is just saved until asked.
     await status.filter({ hasText: 'Not checked since SiteOrigin Builder started.' }).waitFor();
@@ -395,7 +397,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('saves nothing the provider refused, and saves a key it couldn’t reach only by Save anyway, without switching Chat (#3387)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);
     await page.evaluate("bridge.connect = { ok: false, reason: 'key', message: 'Incorrect API key provided.' }");
     await connect();
@@ -417,7 +419,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('never switches to a local server for its key alone', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'local');
     await reachable();
     // Opened however it starts: clicking its summary would close it if it were open already.
     await page.evaluate("document.querySelector('details.settings-advanced').open = true");
@@ -429,7 +431,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('turns AI features off from the first row, folding the provider away and keeping it for when they come back (#3385)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
     await expect.poll(defaultChoice).toBe('Automatic');
     // The inline Turn off AI button of #2906 is gone: the switch is the one way to turn AI off.
     expect(await page.getByRole('button', { name: 'Turn off AI', exact: true }).count()).toBe(0);
@@ -458,30 +460,30 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
     const said = () => page.locator('.settings-providers [role="status"]').textContent();
 
     it('is not set up yet at the untouched default on a first run, not one that stopped answering', async () => {
-      await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: offline(DEFAULT_URL) });
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: offline(DEFAULT_URL) });
       await expect.poll(said).toBe('Local model: Not set up.');
       expect(await toggle('local').textContent()).toContain('Not set up');
       expect(await toggle('local').textContent()).not.toContain('Not answering');
     });
 
     it('is not answering once it is the provider in use', async () => {
-      await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: offline(DEFAULT_URL) });
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: offline(DEFAULT_URL) });
       await expect.poll(said).toBe('Local model: Not answering.');
     });
 
     it('is not answering at an address the user saved', async () => {
-      await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { toolMode: 'auto', localModels: offline('http://127.0.0.1:9/v1') });
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { toolMode: 'auto', localModels: offline('http://127.0.0.1:9/v1') });
       await expect.poll(said).toBe('Local model: Not answering.');
     });
 
     it('lists the models of a server already running at the default', async () => {
-      await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: { ok: true, models: ['first-model'], server: DEFAULT_URL } });
+      await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { baseURL: DEFAULT_URL, toolMode: 'auto', localModels: { ok: true, models: ['first-model'], server: DEFAULT_URL } });
       await expect.poll(said).toBe('Local model: 1 model.');
     });
   });
 
   it('asks nothing of the local server while AI features are off, and asks afresh when they come back (#3769)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { enabled: false });
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { enabled: false });
     const master = page.getByRole('switch', { name: 'AI features' });
     expect(await master.getAttribute('aria-checked')).toBe('false');
     await page.waitForTimeout(200);
@@ -495,7 +497,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
 
   it('drops a listing asked before AI features went off, and asks afresh when they come back (#3769)', async () => {
     // The first question about the server is held until after AI features are off and on again.
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { holdFirst: true });
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai', undefined, { holdFirst: true });
     await expect.poll(() => toggle('local').textContent()).toContain('Checking server');
     const master = page.getByRole('switch', { name: 'AI features' });
     await master.click();
@@ -510,7 +512,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('forgets what the server said when AI features go off, and checks it again when they come back (#3769)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'openai');
     await expect.poll(() => toggle('local').textContent()).toContain('1 model');
     const master = page.getByRole('switch', { name: 'AI features' });
     await master.click();
@@ -524,7 +526,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('drops a connection test that started before AI features were turned off (#3385)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'local', 'local');
     await page.evaluate("bridge.test = new Promise((r) => (bridge.release = r)); 0");
     await page.locator('.settings-status').getByRole('button', { name: /Test connection|Try again/ }).click();
     await expect.poll(() => page.evaluate(() => (globalThis as unknown as { bridge: { calls: Call[] } }).bridge.calls.some((c) => c[0] === 'ai.testProvider'))).toBe(true);
@@ -542,7 +544,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('drops a Connect that AI features stopped, and keeps the key typed for when they are back (#3385, #3387)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.evaluate("bridge.connect = new Promise((r) => (bridge.release = r)); 0");
     await page.locator('#settings-api-key').fill(KEY);
     await connect();
@@ -560,7 +562,7 @@ describe.skipIf(!browserInstalled)('the provider in use, from Settings (#1855)',
   });
 
   it('closes with a typed key only to discard it, never saving a key nothing checked (#3387)', async () => {
-    await mount([hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
+    await mount([free(), hosted('openai', false), hosted('anthropic', false), local()], 'openai', 'anthropic');
     await page.locator('#settings-api-key').fill(KEY);
     await page.locator('button.btn', { hasText: /^Close$/ }).click();
     await page.getByRole('button', { name: 'Keep editing', exact: true }).click();

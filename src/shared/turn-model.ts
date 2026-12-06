@@ -70,7 +70,8 @@ export function providerLabel(provider: ProviderId, localServer?: string | null)
   return host ? `Remote server (${host})` : PROVIDER_LABELS[provider];
 }
 
-export const PROVIDER_LABELS: Record<ProviderId, string> = { openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' };
+/** In the order Settings and the model menu list them: the free tier first, since it needs no setup (#3865). */
+export const PROVIDER_LABELS: Record<ProviderId, string> = { siteorigin: 'SiteOrigin AI', openai: 'OpenAI', anthropic: 'Anthropic', local: 'Local model' };
 
 /** How many earlier messages of a conversation each new request carries to the model. */
 export const REPLAYED_MESSAGES = 12;

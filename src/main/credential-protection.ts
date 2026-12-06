@@ -178,7 +178,8 @@ const LABELS: Record<string, string> = {
   'source-secrets': 'Your saved source secrets',
   'remote-credentials': 'Your saved publishing credentials',
   'hosting-credentials': 'Your saved hosting connections',
-  'web-server-credentials': 'Your saved web server passwords'
+  'web-server-credentials': 'Your saved web server passwords',
+  'siteorigin-ai-session': 'Your SiteOrigin AI session'
 };
 const filesIn = (dir: string) => CREDENTIAL_STEMS.map((stem) => ({ file: join(dir, `${stem}.json`), label: LABELS[stem] ?? 'Your saved credentials' }));
 
